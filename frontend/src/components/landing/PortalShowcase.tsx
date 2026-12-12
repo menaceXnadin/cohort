@@ -191,7 +191,7 @@ const PortalShowcase: React.FC = () => {
       <div className="mt-12 border-b border-border-subtle lg:mt-16">
         <div
           role="tablist"
-          aria-label="AttendAI portals"
+          aria-label="Cohort portals"
           className="-mx-3 -mb-px flex overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {PORTALS.map((portal, index) => {

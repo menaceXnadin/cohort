@@ -9,7 +9,7 @@ import {
   SignOut20Regular,
 } from '@fluentui/react-icons';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import logo from '@/assets/main.png';
+import { CohortMark } from '@/components/brand/CohortMark';
 import { cn } from '@/lib/utils';
 import type { NavGroup, ShellUser } from './shell-types';
 import { ShellNav } from './ShellNav';
@@ -48,8 +48,8 @@ const titleBarButtonClass =
 
 const Brand: React.FC<{ roleLabel: string; showRole?: boolean }> = ({ roleLabel, showRole = true }) => (
   <div className="flex min-w-0 items-center gap-2">
-    <img src={logo} alt="" aria-hidden="true" className="h-6 w-6 shrink-0 object-contain" />
-    <span className="truncate text-body-strong text-text-primary">AttendAI</span>
+    <CohortMark className="h-6 w-6" />
+    <span className="truncate text-body-strong text-text-primary">Cohort</span>
     {showRole && (
       <>
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-border-default md:block" />

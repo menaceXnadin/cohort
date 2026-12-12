@@ -62,7 +62,7 @@ const StudentSidebar = ({ children }: StudentSidebarProps) => {
     if (path.includes('/student/notifications')) return { title: 'Notifications', description: 'Student announcements and alerts' };
     if (path.includes('/student/profile')) return { title: 'My Profile', description: 'Student record and personal details' };
     if (path.includes('/student/face-registration') || path === '/face-registration') return { title: 'Face Registration', description: 'Biometric registration for automated check-in' };
-    return { title: 'Student Portal', description: 'Welcome to AttendAI Student Portal' };
+    return { title: 'Student Portal', description: 'Welcome to Cohort Student Portal' };
   };
 
   const pageInfo = getPageInfo();

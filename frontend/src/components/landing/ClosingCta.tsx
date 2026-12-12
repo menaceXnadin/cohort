@@ -31,7 +31,7 @@ const ClosingCta: React.FC = () => {
                 className="h-11 bg-surface-default px-5 text-[15px] text-brand-foreground hover:bg-surface-hover active:bg-surface-pressed"
               >
                 <Link to={user ? '/dashboard' : '/login'}>
-                  <span>{user ? 'Open your dashboard' : 'Sign in to AttendAI'}</span>
+                  <span>{user ? 'Open your dashboard' : 'Sign in to Cohort'}</span>
                   <ArrowRight20Regular aria-hidden />
                 </Link>
               </Button>

@@ -1,5 +1,5 @@
 /**
- * Real screenshots of the AttendAI portals, captured from the running app in
+ * Real screenshots of the Cohort portals, captured from the running app in
  * light and dark themes. Files live in `src/assets/landing/screens/`. Owned by the screenshot pass.
  *
  * Captured 2026-10-18 at a 1440x900 viewport, DPR 2, then resized to 2000px (and 1000px) wide WebP.
@@ -69,7 +69,7 @@ export const studentDashboard: ProductScreen = screen(
   studentDashboardLight1000,
   studentDashboardDark,
   studentDashboardDark1000,
-  "AttendAI student dashboard showing an 89.7% attendance rate, today's class schedule and an open check-in window for Data Structures 1",
+  "Cohort student dashboard showing an 89.7% attendance rate, today's class schedule and an open check-in window for Data Structures 1",
 );
 
 export const studentCheckin: ProductScreen = screen(
@@ -77,7 +77,7 @@ export const studentCheckin: ProductScreen = screen(
   studentCheckinLight1000,
   studentCheckinDark,
   studentCheckinDark1000,
-  'AttendAI face check-in for Data Structures 1, asking for the six-digit class code and guiding the student through a head-turn liveness check',
+  'Cohort face check-in for Data Structures 1, asking for the six-digit class code and guiding the student through a head-turn liveness check',
 );
 
 export const studentAttendance: ProductScreen = screen(
@@ -85,7 +85,7 @@ export const studentAttendance: ProductScreen = screen(
   studentAttendanceLight1000,
   studentAttendanceDark,
   studentAttendanceDark1000,
-  'AttendAI student attendance calendar for October 2026, marking each day present, partial, holiday or day off, with term attendance of 89.8%',
+  'Cohort student attendance calendar for October 2026, marking each day present, partial, holiday or day off, with term attendance of 89.8%',
 );
 
 export const teacherRegister: ProductScreen = screen(
@@ -93,7 +93,7 @@ export const teacherRegister: ProductScreen = screen(
   teacherRegisterLight1000,
   teacherRegisterDark,
   teacherRegisterDark1000,
-  'AttendAI teacher register for Programming Fundamentals 1, listing 12 students marked present, late, absent or not marked',
+  'Cohort teacher register for Programming Fundamentals 1, listing 12 students marked present, late, absent or not marked',
 );
 
 export const adminAttendance: ProductScreen = screen(
@@ -101,7 +101,7 @@ export const adminAttendance: ProductScreen = screen(
   adminAttendanceLight1000,
   adminAttendanceDark,
   adminAttendanceDark1000,
-  'AttendAI admin view of six unrecorded class sessions awaiting a decision, each with "Resolve as held" and "Not held" actions',
+  'Cohort admin view of six unrecorded class sessions awaiting a decision, each with "Resolve as held" and "Not held" actions',
 );
 
 export const adminAnalytics: ProductScreen = screen(
@@ -109,5 +109,5 @@ export const adminAnalytics: ProductScreen = screen(
   adminAnalyticsLight1000,
   adminAnalyticsDark,
   adminAnalyticsDark1000,
-  'AttendAI analytics showing attendance for today, this week and this month, with a daily present, absent and late breakdown',
+  'Cohort analytics showing attendance for today, this week and this month, with a daily present, absent and late breakdown',
 );

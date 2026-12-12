@@ -1,10 +1,14 @@
-# AttendAI
+<p align="center"><img src="frontend/public/cohort-icon-512.png" alt="Cohort logo" width="96"></p>
 
-**Class-session attendance for universities and colleges.** Students check in with their face and the code shown in the classroom. Teachers keep the register, and administrators see which classes still need attention. Every change leaves an audit trail.
+<h1 align="center">Cohort</h1>
 
-<img src="docs/images/screenshots/landing-hero.webp" alt="AttendAI landing page: 'Every class, accounted for.' beside a classroom photo and the student check-in panel" width="100%">
+<p align="center"><b>The campus platform for universities and colleges.</b></p>
 
-> **About this repository.** AttendAI began as a final-year project. It is **not deployed or hosted anywhere**, so the screenshots below are how you can see it working. They were taken from a local run on 18 October 2026 using **dummy data**; personal details are placeholders.
+Cohort runs the day-to-day academic side of a campus. Its core is face-verified class attendance: students check in with their face and the code shown in the classroom, teachers keep the register, and administrators see which classes still need attention, with an audit trail for every change. Around that core it manages terms, timetables and the academic calendar, and provides analytics, notifications, streaks and badges, live monitoring and a separate portal for each role.
+
+<img src="docs/images/screenshots/landing-hero.webp" alt="Cohort landing page: 'Every class, accounted for.' beside a classroom photo and the student check-in panel" width="100%">
+
+> **About this repository.** Cohort (formerly *AttendAI*) began as a final-year project. It is **not deployed or hosted anywhere**, so the screenshots below are how you can see it working. They were taken from a local run on 18 October 2026, before the rename, so they still show the old name; they use **dummy data**, and personal details are placeholders.
 
 ---
 
@@ -34,6 +38,8 @@
 | **Students** | Check in to the class they're in, during a short window, with their face and the rotating classroom code. They see attendance per subject and overall, whether they meet the minimum, a calendar of every day's status, and streaks. They register (or delete) their own face data. |
 | **Teachers** | Today's classes, a register for the sessions they teach (present / late / absent, only changed rows saved), a QR check-in code for the classroom screen, cancel and make-up classes, and per-subject analytics. |
 | **Administrators** | Terms, timetables and the academic calendar (holidays and exams cancel affected classes automatically), a queue of classes nobody recorded, corrections with reasons and an audit log, face-verification settings, thresholds and analytics. |
+
+Beyond attendance: in-app notifications in every portal, streaks and badges for students, live monitoring of classes in progress for administrators, and a system status page.
 
 A few rules shape everything (full spec: [`docs/system/domain-rules.md`](docs/system/domain-rules.md)):
 - **Attendance belongs to a class session**: one timetable slot on one date.
@@ -219,7 +225,8 @@ You need **Python 3.13**, **Node 18+** (npm) and **PostgreSQL 17**.
 ### 1. Backend
 
 ```bash
-cd backend
+git clone https://github.com/menaceXnadin/cohort.git
+cd cohort/backend
 python -m venv venv
 venv/Scripts/activate            # Windows (Git Bash); on Linux/macOS: source venv/bin/activate
 pip install -r requirements.txt

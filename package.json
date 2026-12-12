@@ -1,7 +1,7 @@
 {
-  "name": "ai-attendance-management-system",
+  "name": "cohort",
   "version": "1.0.0",
-  "description": "AI-powered attendance management system with facial recognition",
+  "description": "Cohort: a campus platform for universities, built around face-verified class attendance",
   "private": true,
   "scripts": {
     "dev:frontend": "cd frontend && npm run dev",
@@ -10,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/menaceXnadin/Ai-Attendance-Management-System.git"
+    "url": "https://github.com/menaceXnadin/cohort.git"
   },
   "author": "MenaceXnadin",
   "license": "MIT"

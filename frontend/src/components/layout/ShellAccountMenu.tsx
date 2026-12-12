@@ -116,7 +116,7 @@ export const ShellAccountMenu: React.FC<ShellAccountMenuProps> = ({
         className="w-[min(320px,calc(100vw-16px))] rounded-lg border-border-subtle bg-surface-raised p-0 text-text-primary shadow-lg"
       >
         <div className="flex items-center justify-between gap-2 px-4 pt-3">
-          <span className="text-caption-strong text-text-secondary">AttendAI</span>
+          <span className="text-caption-strong text-text-secondary">Cohort</span>
           <span className="truncate text-caption text-text-muted">{roleLabel}</span>
         </div>
 

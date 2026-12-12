@@ -1,6 +1,6 @@
 # System architecture
 
-AttendAI is a face-recognition attendance system for a university. It started as a final-year project and is not deployed. The local database holds dummy data only.
+Cohort is a face-recognition attendance system for a university. It started as a final-year project and is not deployed. The local database holds dummy data only.
 
 ## Components
 

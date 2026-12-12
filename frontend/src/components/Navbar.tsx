@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Navigation20Regular, Dismiss20Regular, ArrowRight16Regular } from '@fluentui/react-icons';
-import logo from '@/assets/main.png';
+import { CohortMark } from '@/components/brand/CohortMark';
 import { useAuth } from '@/contexts/useAuth';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { cn } from '@/lib/utils';
@@ -55,9 +55,9 @@ const Navbar: React.FC = () => {
       <nav aria-label="Main" className="lp-container">
         <div className="flex h-14 items-center justify-between gap-4">
           <div className="flex h-full min-w-0 items-center gap-8">
-            <Link to="/" className="flex shrink-0 items-center gap-2 rounded-sm" aria-label="AttendAI home">
-              <img src={logo} alt="" className="h-7 w-7 object-contain" />
-              <span className="text-[17px] font-semibold leading-6 tracking-[-0.01em] text-text-primary">AttendAI</span>
+            <Link to="/" className="flex shrink-0 items-center gap-2 rounded-sm" aria-label="Cohort home">
+              <CohortMark className="h-7 w-7" />
+              <span className="text-[17px] font-semibold leading-6 tracking-[-0.01em] text-text-primary">Cohort</span>
             </Link>
 
             <ul className="hidden h-full items-center gap-1 md:flex">

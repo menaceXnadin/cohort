@@ -10,7 +10,7 @@ import { useToast } from '@/hooks/use-toast';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/contexts/useAuth';
-import logo from '@/assets/main.png';
+import { CohortMark } from '@/components/brand/CohortMark';
 import {
   ErrorCircle20Filled,
   HatGraduation16Regular,
@@ -167,8 +167,8 @@ const LoginPage = () => {
           <div className="w-full rounded-lg bg-surface-default p-8 shadow-xl sm:p-11">
             {/* Brand */}
             <div className="flex items-center gap-2">
-              <img src={logo} alt="" className="h-6 w-6 object-contain" />
-              <span className="text-subheading text-text-primary">AttendAI</span>
+              <CohortMark className="h-6 w-6" />
+              <span className="text-subheading text-text-primary">Cohort</span>
             </div>
 
             <h1 className="mt-6 text-page-title text-text-primary">Sign in</h1>

@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     frontend_port: int = 8080
     
     # Application
-    project_name: str = "AttendAI"
+    project_name: str = "Cohort"
     version: str = "1.0.0"
     debug: bool = True
     

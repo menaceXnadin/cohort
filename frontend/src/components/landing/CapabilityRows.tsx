@@ -399,7 +399,7 @@ const AuditPreview: React.FC = () => (
       </ol>
     </div>
     <figcaption className="mt-3 text-caption text-text-muted">
-      Illustrative example with placeholder names. The fields are the ones AttendAI keeps for each change.
+      Illustrative example with placeholder names. The fields are the ones Cohort keeps for each change.
     </figcaption>
   </figure>
 );
@@ -449,7 +449,7 @@ const CapabilityRows: React.FC = () => (
       id="capabilities-title"
       eyebrow="For the people who run the term"
       title="Set up the term once, and the rules handle the routine"
-      lede="Administrators define the term, the timetable and the calendar. AttendAI works out which classes should happen, who may record them and what changes when plans do, and it keeps a record of every decision."
+      lede="Administrators define the term, the timetable and the calendar. Cohort works out which classes should happen, who may record them and what changes when plans do, and it keeps a record of every decision."
     />
     <div className="mt-16 space-y-24 lg:mt-24 lg:space-y-36">
       <CalendarRow />

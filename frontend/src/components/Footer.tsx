@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import logo from '@/assets/main.png';
+import { CohortMark } from '@/components/brand/CohortMark';
 import '@/components/landing/landing.css';
 
 export interface FooterCredit {
@@ -32,7 +32,7 @@ const COLUMNS: { title: string; links: { label: string; to: string }[] }[] = [
     links: [
       { label: 'Sign in', to: '/login' },
       { label: 'Reset your password', to: '/forgot-password' },
-      { label: 'About AttendAI', to: '/about' },
+      { label: 'About Cohort', to: '/about' },
     ],
   },
 ];
@@ -58,9 +58,9 @@ const Footer: React.FC<{ credits?: FooterCredit[] }> = ({ credits }) => (
     <div className="lp-container pb-8 pt-14">
       <div className="grid gap-10 md:grid-cols-12">
         <div className="md:col-span-5 lg:col-span-4">
-          <Link to="/" className="inline-flex items-center gap-2 rounded-sm" aria-label="AttendAI home">
-            <img src={logo} alt="" className="h-6 w-6 object-contain" />
-            <span className="text-subheading text-text-primary">AttendAI</span>
+          <Link to="/" className="inline-flex items-center gap-2 rounded-sm" aria-label="Cohort home">
+            <CohortMark className="h-6 w-6" />
+            <span className="text-subheading text-text-primary">Cohort</span>
           </Link>
           <p className="mt-3 max-w-xs text-body text-text-muted">
             Class-session attendance with face check-in, teacher registers and an audit trail for every change.
@@ -86,7 +86,7 @@ const Footer: React.FC<{ credits?: FooterCredit[] }> = ({ credits }) => (
       </div>
 
       <div className="mt-12 flex flex-col gap-3 border-t border-border-subtle pt-6 text-caption text-text-muted md:flex-row md:items-start md:justify-between md:gap-10">
-        <p className="shrink-0">&copy; {new Date().getFullYear()} AttendAI</p>
+        <p className="shrink-0">&copy; {new Date().getFullYear()} Cohort</p>
         {credits && credits.length > 0 && (
           <p className="md:text-right">
             {groupCredits(credits).map((group, gi) => (

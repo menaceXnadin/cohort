@@ -14,7 +14,7 @@ const CONSTRAINTS: MediaStreamConstraints = {
 };
 
 const INSECURE_MESSAGE =
-  'Camera access needs a secure connection. Open AttendAI over https (or on this computer via localhost) and try again.';
+  'Camera access needs a secure connection. Open Cohort over https (or on this computer via localhost) and try again.';
 
 /** Plain-language reason a camera couldn't start. */
 export const cameraErrorMessage = (err: unknown): string => {

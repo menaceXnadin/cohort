@@ -32,7 +32,7 @@ const TeacherSidebar = ({ children }: TeacherSidebarProps) => {
     if (path.includes('/teacher/schedule')) return { title: 'My Schedule', description: 'Weekly teaching timetable and sessions' };
     if (path.includes('/teacher/subjects')) return { title: 'Subject Details', description: 'Course and curriculum resources' };
     if (path.includes('/teacher/profile')) return { title: 'My Profile', description: 'Personal account and preferences' };
-    return { title: 'Teacher Portal', description: 'Welcome to AttendAI Teacher Portal' };
+    return { title: 'Teacher Portal', description: 'Welcome to Cohort Teacher Portal' };
   };
 
   const pageInfo = getPageInfo();

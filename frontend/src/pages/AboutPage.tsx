@@ -77,19 +77,19 @@ const AboutHero: React.FC = () => {
     <section aria-labelledby="about-title" className="bg-surface-default">
       <Container className="grid items-center gap-y-12 pb-16 pt-10 sm:pt-14 lg:grid-cols-12 lg:gap-x-10 lg:pb-24 lg:pt-16 xl:gap-x-16">
         <div className="lg:col-span-6 xl:col-span-5">
-          <Eyebrow>About AttendAI</Eyebrow>
+          <Eyebrow>About Cohort</Eyebrow>
           <h1 id="about-title" className="lp-display mt-4 text-text-primary">
             Class time belongs to teaching.
           </h1>
           <p className="lp-lede mt-6 max-w-[34rem] text-text-secondary">
-            AttendAI began as a final-year university project with one goal: take attendance off the teacher’s plate
+            Cohort began as a final-year university project with one goal: take attendance off the teacher’s plate
             without making the record any less trustworthy. Students check in with their face and the code shown in the
             room; teachers and administrators get a register they can rely on.
           </p>
           <div className="mt-9 flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-7">
             <Button asChild size="lg" className="h-11 px-5 text-[15px]">
               <Link to={user ? '/dashboard' : '/login'}>
-                <span>{user ? 'Open your dashboard' : 'Sign in to AttendAI'}</span>
+                <span>{user ? 'Open your dashboard' : 'Sign in to Cohort'}</span>
                 <ArrowRight20Regular aria-hidden />
               </Link>
             </Button>
@@ -134,7 +134,7 @@ const Story: React.FC = () => (
           reading a list, and still be accurate enough to make that decision.
         </p>
         <p className="lp-body max-w-[40rem] text-text-secondary">
-          AttendAI is the answer we built for our final-year project. We treated it like a system an institution would
+          Cohort is the answer we built for our final-year project. We treated it like a system an institution would
           actually depend on: the attendance rules are written down, tested, and enforced on the server rather than
           hidden in the interface.
         </p>
@@ -149,7 +149,7 @@ const Goals: React.FC = () => (
       id="goals-title"
       eyebrow="What we set out to get right"
       title="Four things we wouldn’t compromise on"
-      action={<ArrowLink to="/#trust">See every rule AttendAI follows</ArrowLink>}
+      action={<ArrowLink to="/#trust">See every rule Cohort follows</ArrowLink>}
     />
     <ol className="mt-12 grid gap-x-10 gap-y-10 border-t border-border-subtle pt-10 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4">
       {GOALS.map((goal, i) => (
@@ -170,8 +170,8 @@ const Team: React.FC = () => (
     <SectionHeader
       id="team-title"
       eyebrow="The team"
-      title="The people behind AttendAI"
-      lede="AttendAI was designed and built as our final-year project."
+      title="The people behind Cohort"
+      lede="Cohort was designed and built as our final-year project."
     />
     <ul className="mt-12 grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:mt-16 lg:grid-cols-3">
       {TEAM.map((member) => (

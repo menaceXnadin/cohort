@@ -1,4 +1,4 @@
-# AttendAI system documentation
+# Cohort system documentation
 
 This is the current reference for the codebase. It was written after the 2026-10 attendance redesign and UI revamp. Start with the root [AGENTS.md](../../AGENTS.md) for the quick orientation, then read whichever of these you need:
 

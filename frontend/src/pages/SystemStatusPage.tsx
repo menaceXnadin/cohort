@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useAuth } from '@/contexts/useAuth';
-import logo from '@/assets/main.png';
+import { CohortMark } from '@/components/brand/CohortMark';
 import {
   CheckmarkCircle16Filled,
   CheckmarkCircle20Filled,
@@ -57,9 +57,9 @@ const SystemStatusPage: React.FC = () => {
       <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface-default">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <Link to="/" className="flex shrink-0 items-center gap-2.5 rounded-sm" aria-label="AttendAI home">
-              <img src={logo} alt="" className="h-7 w-7 object-contain" />
-              <span className="text-[18px] font-semibold leading-6 text-text-primary">AttendAI</span>
+            <Link to="/" className="flex shrink-0 items-center gap-2.5 rounded-sm" aria-label="Cohort home">
+              <CohortMark className="h-7 w-7" />
+              <span className="text-[18px] font-semibold leading-6 text-text-primary">Cohort</span>
             </Link>
             <span className="mx-2 hidden h-5 w-px bg-border-default sm:block" aria-hidden />
             <span className="hidden truncate text-body text-text-secondary sm:block">Service health</span>

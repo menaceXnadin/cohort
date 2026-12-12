@@ -1,4 +1,4 @@
-# AttendAI backend dependencies. Targets Python 3.13 (backend/venv); versions are the ones
+# Cohort backend dependencies. Targets Python 3.13 (backend/venv); versions are the ones
 # installed and tested there. Only packages the code imports are listed; pip resolves the rest.
 # Install: venv/Scripts/python.exe -m pip install -r requirements.txt
 

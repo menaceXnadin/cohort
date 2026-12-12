@@ -1,9 +1,9 @@
-# AGENTS.md: AttendAI
+# AGENTS.md: Cohort
 
 This is the orientation for AI coding agents and new developers. Read it first, then open the matching file in [`docs/system/`](docs/system/README.md) instead of re-exploring the codebase.
 
 ## What this is
-AttendAI is a university attendance system built around face recognition. It began as a final-year project and is **not deployed**. The local PostgreSQL database holds **dummy data only**, and the owner doesn't mind losing it, so you don't need backups before migrations.
+Cohort (formerly AttendAI) is a campus platform for universities, built around face-verified class attendance. Around that core it covers scheduling and the academic calendar, analytics, notifications, streaks and badges, and system monitoring. It began as a final-year project and is **not deployed**. The local PostgreSQL database holds **dummy data only**, and the owner doesn't mind losing it, so you don't need backups before migrations.
 
 - **Roles:** admin, teacher (the DB role is `faculty`; the profile lives in `teachers`) and student.
 - **Students** check in with their face during a time window around each class.
@@ -61,6 +61,7 @@ AttendAI is a university attendance system built around face recognition. It beg
 - **Frontend auth token:** read and write the JWT only through `frontend/src/lib/authToken.ts` (`getAuthToken`, `setAuthToken`, `clearAuthToken`). It may live in localStorage or sessionStorage.
 - **Frontend API base:** call the backend through `api.*` or relative `/api/...` URLs, never `http://localhost:8000`.
 - **App import is slow:** importing `app.main` loads the InsightFace models (about 6 s). Tests stub it.
+- **Old name in identifiers:** the product is now called **Cohort**, but internal identifiers keep the old `attendai` name: the localStorage keys `attendai-theme` and `attendai-shell-collapsed`, the `attendai-presence:` HMAC label (renaming it would change every presence code), the `ATTENDAI_TEST_DB_NAME` env var, the `attendancedb*` databases and the npm package name. Use "Cohort" in user-facing text, and don't rename these identifiers.
 - **Git ignores:** `.gitignore` ignores `*.md` except README, AGENTS, CLAUDE and `docs/system/`, and ignores root `tests/`. `backend/tests/` is re-included.
 
 ## Keeping docs current (part of every change)

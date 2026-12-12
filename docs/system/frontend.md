@@ -44,6 +44,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `src/integrations/api/types.ts` | Older shared types (`User`, `Student`, `Attendance`, ...) |
 | `src/contexts/` | `AuthContext.ts` (type and context), `AuthProvider.tsx`, `useAuth.ts`. `AuthContext.tsx` and `SimpleAuthProvider.tsx` are stubs |
 | `src/components/layout/` | `AppShell`, `ShellNav`, `ShellCommandPalette`, `ShellAccountMenu`, `shell-types.ts`, `FullPageLoader`, `TermStateBanner` |
+| `src/components/brand/` | `CohortMark`, the logo mark (seven circles forming a "C") as inline SVG in `currentColor` |
 | `src/components/ui/` | shadcn/Radix primitives restyled to Fluent (button, badge, alert, dialog, table, tabs, select, command, chart, ...) |
 | `src/components/feedback/` | `EmptyState`, `ErrorState`, `LoadingState` (plus `Spinner`) |
 | `src/components/attendance-admin/` | Contract-v1 attendance tooling: session register, unrecorded panel, dialogs, `errors.ts`, `metrics.ts`, `shared.tsx` |
@@ -131,6 +132,8 @@ Adding an admin screen takes three steps: add a `<Route>` under `/app` in `App.t
 The design system has two layers. `src/index.css` defines CSS variables in `:root` (light) and `.dark`. `tailwind.config.ts` maps them to classes. Semantic tokens are **hex** values, and opacity modifiers work through `color-mix` (for example `bg-brand/10`). The shadcn compatibility tokens (`--background`, `--primary`, `--muted`, `--card`, ...) are **HSL triplets** used as `hsl(var(--x))`. Never wrap a semantic token in `hsl()`.
 
 **Rule: no raw Tailwind palette colors** (`bg-blue-500`, `text-gray-600`, `#hex` in class names). Use the semantic classes below so light and dark both work. The codebase currently has none; keep it that way. The static `brand-50` to `brand-900` ramp is not theme-aware, so avoid it for text and surfaces.
+
+**Logo.** The product is called **Cohort**. Wherever the logo appears (navbar, footer, app shell, sign-in and password pages, status page), render `<CohortMark className="h-6 w-6" />` next to the word "Cohort" set as text in the app font. The mark defaults to `text-brand-foreground` (#5B5FC7 light, #7F85F5 dark). Static copies in `public/`: `cohort-mark.svg` (brand colour), `favicon.svg` (switches with `prefers-color-scheme`), `favicon-48.png`, `apple-touch-icon.png` and `cohort-icon-512.png` (white mark on a brand tile). If the geometry changes, update the component and these files together. The original AI-generated drafts are kept in `docs/images/brand/` for reference only.
 
 | Group | Classes |
 |---|---|
@@ -229,7 +232,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 **Public site (`/`, `/about`, `/login`, ...)**
 - `components/Navbar.tsx` and `components/Footer.tsx` are shared by every public page. Navbar section links (`/#product`, `/#how-it-works`, `/#trust`) work from any page because `HomePage` scrolls to `location.hash` itself (react-router doesn't). `Footer` takes optional `credits` (photo attribution).
 - `pages/HomePage.tsx` assembles the landing sections from `components/landing/`: `Hero` (h1, classroom photo plus a composed check-in panel), `PortalShowcase` (`#product`, ARIA tabs over real screenshots), `SessionTimeline` (`#how-it-works`, the life of one class session), `EditorialBand`, `CapabilityRows` (calendar, register, audit trail), `Principles` (`#trust`) and `ClosingCta`.
-- `pages/AboutPage.tsx` uses the same primitives: hero (`teacherFront`), story, design goals, team (photos in `public/team/`), how it's built, and the shared `ClosingCta`. It states only true things: AttendAI began as a final-year project; no usage figures or founding claims.
+- `pages/AboutPage.tsx` uses the same primitives: hero (`teacherFront`), story, design goals, team (photos in `public/team/`), how it's built, and the shared `ClosingCta`. It states only true things: Cohort began as a final-year project; no usage figures or founding claims.
 - **Copy must stay true to the rules.** Only state policy defaults (check-in window 10/10/20 minutes, 15-minute grace, 7-day teacher edit window, 75% minimum, 30-second classroom code) and label them as defaults. Composed previews (hero check-in panel, calendar, audit log) are captioned as illustrative. No testimonials, customer names, statistics or certifications.
 - Marketing type uses the `lp-display`, `lp-h2`, `lp-h3`, `lp-lede`, `lp-body` and `lp-eyebrow` classes from `landing.css` (scoped; the app's type ramp is unchanged). Colours still come only from the semantic tokens.
 - `ScreenFrame` renders the light or dark screenshot to match the theme. Re-capture `assets/landing/screens/` when the portals change visibly, with personal data anonymised.

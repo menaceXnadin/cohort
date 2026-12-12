@@ -73,7 +73,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     if (path.includes('/app/notifications')) return { title: 'Notifications', description: 'System notifications and alerts management' };
     if (path.includes('/app/tools/reset-link')) return { title: 'Password Reset', description: 'Generate secure password reset links for users' };
     if (path.includes('/app/settings')) return { title: 'Settings', description: 'System configuration and preferences' };
-    return { title: 'Dashboard', description: 'Welcome to AttendAI' };
+    return { title: 'Dashboard', description: 'Welcome to Cohort' };
   };
 
   const pageInfo = getPageInfo();

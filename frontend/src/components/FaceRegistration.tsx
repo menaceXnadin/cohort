@@ -496,7 +496,7 @@ const FaceRegistration: React.FC<FaceRegistrationProps> = ({ resetByAdmin, onSuc
             <div className="flex items-start gap-3">
               <Checkbox id="face-consent" checked={consent} onCheckedChange={(v) => setConsent(v === true)} className="mt-0.5" />
               <Label htmlFor="face-consent" className="text-body text-text-primary">
-                I agree to AttendAI storing a face template of me, used only for attendance check-in.
+                I agree to Cohort storing a face template of me, used only for attendance check-in.
               </Label>
             </div>
 

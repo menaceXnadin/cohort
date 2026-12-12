@@ -146,7 +146,7 @@ export const ShellCommandPalette: React.FC<ShellCommandPaletteProps> = ({
             'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0'
           )}
         >
-          <DialogPrimitive.Title className="sr-only">Search AttendAI</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">Search Cohort</DialogPrimitive.Title>
           <Command
             loop
             filter={scoreItem}

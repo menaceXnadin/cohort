@@ -81,7 +81,7 @@ const BlogPage = () => {
         <div className="mx-auto max-w-3xl text-center">
           <p className="text-caption-strong text-brand-foreground">Blog</p>
           <h1 className="mt-2 text-display text-text-primary lg:text-[40px] lg:leading-[52px]">
-            AttendAI Blog
+            Cohort Blog
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-[16px] leading-6 text-text-secondary">
             Insights, updates, and resources about AI in education and attendance tracking.

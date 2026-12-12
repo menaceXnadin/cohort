@@ -120,14 +120,14 @@ const Hero: React.FC = () => {
             Every class, accounted for.
           </h1>
           <p className="lp-lede mt-6 max-w-[34rem] text-text-secondary">
-            AttendAI turns your timetable into class sessions. Students check in with their face and the code shown in
+            Cohort turns your timetable into class sessions. Students check in with their face and the code shown in
             the room, teachers keep the register, and administrators see which classes still need attention.
           </p>
 
           <div className="mt-9 flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-7">
             <Button asChild size="lg" className="h-11 px-5 text-[15px]">
               <Link to={user ? '/dashboard' : '/login'}>
-                <span>{user ? 'Open your dashboard' : 'Sign in to AttendAI'}</span>
+                <span>{user ? 'Open your dashboard' : 'Sign in to Cohort'}</span>
                 <ArrowRight20Regular aria-hidden />
               </Link>
             </Button>

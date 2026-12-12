@@ -28,7 +28,7 @@ const PRINCIPLES: Principle[] = [
     title: 'Faces are matched on your own server',
     body: (
       <>
-        The browser only guides framing and the head-turn prompt (with MediaPipe). Your institution’s AttendAI server
+        The browser only guides framing and the head-turn prompt (with MediaPipe). Your institution’s Cohort server
         does the matching with InsightFace, comparing a student only with their own enrolled face. Nothing is sent to a
         third-party AI service.
       </>
@@ -108,10 +108,10 @@ const Principles: React.FC = () => (
         </h2>
         <p className="lp-lede mt-5 max-w-[34rem] text-text-secondary">
           Attendance affects whether students are eligible, so the system has to be predictable. These are the rules
-          AttendAI follows. They’re written down, tested and enforced on the server.
+          Cohort follows. They’re written down, tested and enforced on the server.
         </p>
         <div className="mt-8">
-          <ArrowLink to="/about">About AttendAI</ArrowLink>
+          <ArrowLink to="/about">About Cohort</ArrowLink>
         </div>
       </div>
 

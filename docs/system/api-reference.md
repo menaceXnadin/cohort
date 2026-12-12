@@ -1,4 +1,4 @@
-# AttendAI API reference
+# Cohort API reference
 
 Endpoint map for the FastAPI backend, written for developers and AI coding agents who need to find
 or change an endpoint without reading the whole backend. The route inventory below was generated

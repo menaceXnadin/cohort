@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import logo from '@/assets/main.png';
+import { CohortMark } from '@/components/brand/CohortMark';
 import {
   CheckmarkCircle16Filled,
   CheckmarkCircle20Filled,
@@ -49,8 +49,8 @@ const AuthShell: React.FC<{ children: React.ReactNode; below?: React.ReactNode }
       <div className="relative w-full max-w-[440px] space-y-3">
         <div className="w-full rounded-lg bg-surface-default p-8 shadow-xl sm:p-11">
           <div className="flex items-center gap-2">
-            <img src={logo} alt="" className="h-6 w-6 object-contain" />
-            <span className="text-subheading text-text-primary">AttendAI</span>
+            <CohortMark className="h-6 w-6" />
+            <span className="text-subheading text-text-primary">Cohort</span>
             <span className="mx-1 h-4 w-px bg-border-default" aria-hidden />
             <span className="text-body text-text-secondary">Security</span>
           </div>
