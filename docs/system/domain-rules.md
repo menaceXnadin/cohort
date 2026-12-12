@@ -84,6 +84,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - partial unique `(schedule_id, session_date)` for regular sessions, so editing a timetable time on the same day can't create a duplicate. Time edits take effect from the next day's sessions.
 - **Creating sessions:**
   - The scheduler creates every expected session for dates in `[max(tracking_start_date, today − lookback_days), today]`. It skips cohorts with no enrolled active students.
+  - **Catch-up after downtime:** if the last successful run (`job_runs`) materialized only up to an earlier date, the window starts from that date instead, still never before `tracking_start_date`. So a server that was off for longer than the look-back still creates the missed sessions, and they surface as unrecorded rather than silently never existing. The first run ever uses the plain look-back.
   - Request paths call `ensure_sessions_for(...)` to create them on demand; this is idempotent. Today's classes, unrecorded lists and metrics read `class_sessions`, never the timetable multiplied by dates.
   - A regular or make-up session can never be created before `tracking_start_date` (error `before_tracking_start`).
 - **Status transitions:**

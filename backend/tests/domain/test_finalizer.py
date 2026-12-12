@@ -56,6 +56,11 @@ class TestPureHelpers:
         assert materialization_window(date(2026, 3, 4), p) == (date(2026, 3, 1), date(2026, 3, 4))
         # a manual target date extends the window but never before tracking_start_date
         assert materialization_window(date(2026, 3, 20), p, date(2026, 2, 20)) == (date(2026, 3, 1), date(2026, 3, 20))
+        # resuming after downtime extends the start to the previous run's end, still clamped
+        assert materialization_window(date(2026, 4, 20), p, resume_from=date(2026, 3, 25)) == (date(2026, 3, 25), date(2026, 4, 20))
+        assert materialization_window(date(2026, 4, 20), p, resume_from=date(2026, 2, 1)) == (date(2026, 3, 1), date(2026, 4, 20))
+        # a recent previous run never shrinks the normal look-back
+        assert materialization_window(date(2026, 3, 20), p, resume_from=date(2026, 3, 20)) == (date(2026, 3, 13), date(2026, 3, 20))
 
     def test_manual_target_date_rules(self):
         terms = [Term(id=1, name="T", start_date=date(2026, 1, 5), end_date=date(2026, 5, 29))]
@@ -230,6 +235,22 @@ class TestFinalizeEligibility:
             {"f": env.faculty.id})).all()]
         assert dates == [WED, date(2026, 3, 9), date(2026, 3, 11)]
         assert result["sessions_materialized"] == 3
+
+    async def test_catches_up_sessions_missed_while_server_was_off(self, db, env, frozen_now):
+        """Downtime longer than the look-back must not leave expected sessions uncreated (and
+        therefore invisible to the unrecorded queue): the next run resumes from the last one."""
+        clock = frozen_now(at(date(2026, 2, 9), 18))  # Mon; first run: window Feb 2..Feb 9
+        await auto_absent_service.run(db)
+        clock.set(at(MON, 18))  # 3 weeks later (Mar 2); plain look-back would start Feb 23
+        result = await auto_absent_service.run(db)
+        assert result["materialization_window"] == {"start": "2026-02-09", "end": "2026-03-02"}
+        dates = {r[0] for r in (await db.execute(text(
+            "SELECT session_date FROM class_sessions WHERE faculty_id = :f"), {"f": env.faculty.id})).all()}
+        for gap_day in (date(2026, 2, 11), date(2026, 2, 16), date(2026, 2, 18)):
+            assert gap_day in dates, f"{gap_day} fell in the downtime gap and was never materialized"
+        assert result["unrecorded_sessions"] >= 3
+        assert await count(db, "SELECT count(*) FROM attendance_records ar JOIN class_sessions cs ON cs.id = ar.session_id "
+                               "WHERE cs.faculty_id = :f", f=env.faculty.id) == 0, "catch-up must never create absences"
 
 
 # ============================================================================ lock + job_runs (§13.11)

@@ -85,12 +85,21 @@ SCHEDULE_DESCRIPTION = "Every 10 minutes, all day ({tz})"
 # ============================================================================ pure helpers
 
 
-def materialization_window(today: date, policy: AttendancePolicy, target_date: Optional[date] = None) -> tuple[date, date]:
-    """Rule §13.1: ``[max(tracking_start_date, today - lookback), today]``; a valid manual
-    ``target_date`` earlier than that extends the start (never before ``tracking_start_date``)."""
+def materialization_window(
+    today: date,
+    policy: AttendancePolicy,
+    target_date: Optional[date] = None,
+    resume_from: Optional[date] = None,
+) -> tuple[date, date]:
+    """Rule §13.1: ``[max(tracking_start_date, today - lookback), today]``. Two things extend the
+    start backwards (never before ``tracking_start_date``): a valid manual ``target_date``, and
+    ``resume_from``, the last day the previous successful run materialized. The latter closes
+    the gap after the server was off for longer than the look-back, so no expected session is
+    silently never created (and never surfaced as unrecorded)."""
     start = today - timedelta(days=policy.auto_absent_lookback_days)
-    if target_date is not None and target_date < start:
-        start = target_date
+    for earlier in (target_date, resume_from):
+        if earlier is not None and earlier < start:
+            start = earlier
     if policy.tracking_start_date is not None and policy.tracking_start_date > start:
         start = policy.tracking_start_date
     return start, today
@@ -213,7 +222,8 @@ class AutoAbsentService:
                 result["job_run_id"] = job_id
 
                 # 1) materialize expected sessions (Rule §13.1)
-                win_start, win_end = materialization_window(today, policy, target_date)
+                resume_from = await self.last_materialized_through(db, exclude_job_id=job_id)
+                win_start, win_end = materialization_window(today, policy, target_date, resume_from)
                 mat = await materialize_sessions(db, win_start, win_end, policy=policy, now=now,
                                                  skip_empty_cohorts=True)
                 await db.commit()
@@ -401,6 +411,24 @@ class AutoAbsentService:
         }
 
     # ------------------------------------------------------------------ status / history
+    async def last_materialized_through(self, db, *, exclude_job_id: Optional[int] = None) -> Optional[date]:
+        """End of the materialization window of the most recent successful run, or ``None`` if
+        no run has succeeded yet (then the plain look-back applies)."""
+        stmt = (
+            select(JobRun.result)
+            .where(JobRun.job_name == JOB_NAME, JobRun.status == JobRunStatus.success.value)
+            .order_by(JobRun.started_at.desc(), JobRun.id.desc())
+            .limit(1)
+        )
+        if exclude_job_id is not None:
+            stmt = stmt.where(JobRun.id != exclude_job_id)
+        result = (await db.execute(stmt)).scalar()
+        end = ((result or {}).get("materialization_window") or {}).get("end")
+        try:
+            return date.fromisoformat(end) if isinstance(end, str) else None
+        except ValueError:
+            return None
+
     async def get_last_run(self, db) -> Optional[dict[str, Any]]:
         """Most recent ``job_runs`` row for this job (Rule §7 observability)."""
         row = (await db.execute(
