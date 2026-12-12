@@ -56,11 +56,11 @@ A few rules shape everything (full spec: [`docs/system/domain-rules.md`](docs/sy
 <table>
   <tr>
     <td width="50%"><img src="docs/images/screenshots/landing-how-it-works.webp" alt="Landing page timeline of one class from first check-in to final record"></td>
-    <td width="50%"><img src="docs/images/screenshots/login.webp" alt="Sign-in page with Student, Teacher and Admin tabs"></td>
+    <td width="50%"><img src="docs/images/screenshots/login.webp" alt="Sign-in page"></td>
   </tr>
   <tr>
     <td><b>How it works.</b> The landing page explains the life of a single class: check-in window, late marks, grace period, and what happens if nobody records it.</td>
-    <td><b>Sign in.</b> One sign-in page; each role lands in its own portal.</td>
+    <td><b>Sign in.</b> One sign-in form for everyone, with no role to pick; each person lands in their own portal based on their account.</td>
   </tr>
 </table>
 

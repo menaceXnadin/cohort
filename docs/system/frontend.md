@@ -79,6 +79,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 - `ProtectedRoute` shows `FullPageLoader` while `loading`, sends anonymous users to `/login` (with `state.from`), and enforces the portal for the path: `/app*` → admin, `/teacher*` → teacher/faculty, `/student*` and `/face-registration` → student. A user on the wrong portal is sent to **their own** home (`/app`, `/teacher` or `/student`), so redirects can't loop.
 - `AdminRoute` sends non-admins to their own home (teachers to `/teacher`, students to `/student`).
 - `RoleRedirect` (`/dashboard`) sends admins to `/app`, teachers and faculty to `/teacher`, and everyone else to `/student`. After login, go through `/dashboard`.
+- `LoginPage` is a **single sign-in form** (email and password) for every role. There are no role tabs: the user never picks a role, and the role the server returns decides the destination (`admin` → `/app`, `teacher`/`faculty` → `/teacher`, otherwise `/student`). If `ProtectedRoute` sent the user to `/login` from a page in that same portal, they go back to it (with its query string); otherwise they go to the portal home. Errors show inline in the alert above the form.
 
 **Layouts:**
 - **Admin** routes are nested under `/app` and render through `DashboardLayout` (an `<Outlet/>` inside `DashboardSidebar`, which renders `AppShell`). Admin pages do **not** wrap themselves.
