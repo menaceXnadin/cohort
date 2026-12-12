@@ -22,8 +22,8 @@ class SystemSetting(Base):
     data_type = Column(String, nullable=False)  # json, string, number, boolean
     is_active = Column(Boolean, default=True)
     updated_by = Column(Integer, nullable=True)  # User ID who last updated
-    created_at = Column(DateTime, server_default=func.now())
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class AttendanceThreshold(Base):
@@ -43,5 +43,5 @@ class AttendanceThreshold(Base):
     description = Column(Text)  # Description of what this tier means
     order = Column(Integer, nullable=False)  # Display order (1=best, 4=worst)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, server_default=func.now())
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

@@ -1,16 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from typing import List
+from sqlalchemy import select, func, text, and_, or_
+from typing import List, Optional
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from app.core.clock import app_today
 
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, require_admin_role, has_role, get_teacher_for_user, get_teacher_cohorts
 from app.models import User, Student, Subject, Mark, AttendanceRecord, Notification, AIInsight
-from app.services.accurate_attendance_calculator import countable_student_day_rows, counts_by_date, metric_fields
+from app.models import ClassSession, SessionStatus
+from app.services.accurate_attendance_calculator import _countable_filters, counts_by_date, metric_fields
 from app.services.attendance_metrics import Counts, attended_statuses, summarize_counts
 from app.services.attendance_policy import get_attendance_policy
 from app.services.health_checker import ServiceHealthChecker
@@ -52,19 +53,42 @@ async def _count(db: AsyncSession, column) -> int:
     return int((await db.execute(select(func.count(column)))).scalar() or 0)
 
 
+# Tables at least this large report PostgreSQL's row estimate instead of an exact COUNT(*):
+# an exact count of a multi-million-row table is a full scan (seconds), and these counters are
+# informational. Smaller tables (every test database, a fresh install) are counted exactly.
+ROW_ESTIMATE_THRESHOLD = 100_000
+
+
+async def table_row_count(db: AsyncSession, model) -> int:
+    """Row count of ``model``'s table: exact below :data:`ROW_ESTIMATE_THRESHOLD` rows, otherwise
+    the planner's estimate (``reltuples`` scaled to the current table size, as the planner does)."""
+    estimate = (await db.execute(
+        text(
+            "SELECT CASE WHEN c.reltuples < 0 OR c.relpages = 0 THEN NULL "
+            "ELSE (c.reltuples / c.relpages) * (pg_relation_size(c.oid) / current_setting('block_size')::int) END "
+            "FROM pg_class c WHERE c.oid = to_regclass(:name)"
+        ),
+        {"name": model.__table__.name},
+    )).scalar()
+    if estimate is not None and estimate >= ROW_ESTIMATE_THRESHOLD:
+        return int(estimate)
+    return await _count(db, model.__table__.c.id)
+
+
 @router.get("/dashboard/stats")
 async def get_dashboard_stats(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin_role)
 ):
-    """Row counts of the main tables (admin only). COUNT queries, no full-table loads."""
+    """Row counts of the main tables (admin only). Very large tables report an estimate
+    (see :func:`table_row_count`)."""
     return {
-        "total_students": await _count(db, Student.id),
-        "total_subjects": await _count(db, Subject.id),
-        "total_attendance_records": await _count(db, AttendanceRecord.id),
-        "total_marks": await _count(db, Mark.id),
-        "total_notifications": await _count(db, Notification.id),
-        "total_ai_insights": await _count(db, AIInsight.id),
+        "total_students": await table_row_count(db, Student),
+        "total_subjects": await table_row_count(db, Subject),
+        "total_attendance_records": await table_row_count(db, AttendanceRecord),
+        "total_marks": await table_row_count(db, Mark),
+        "total_notifications": await table_row_count(db, Notification),
+        "total_ai_insights": await table_row_count(db, AIInsight),
         "message": "All table relationships are synced! Data automatically cascades between related tables."
     }
 
@@ -80,13 +104,22 @@ async def get_sidebar_stats(
     policy = await get_attendance_policy(db)
     today = app_today()
     summary = summarize_counts((await counts_by_date(db, today, today)).get(today, Counts()), policy)
-    ok = attended_statuses(policy)
-    present_today = len({sid for sid, _, st in await countable_student_day_rows(db, today, today) if st in ok})
+    # Distinct students with an attended, countable record in a held class today: the same
+    # filters as ``countable_student_day_rows``, counted in SQL instead of loading every row.
+    ok = sorted(attended_statuses(policy))
+    present_today = int((await db.execute(
+        select(func.count(func.distinct(AttendanceRecord.student_id)))
+        .select_from(AttendanceRecord)
+        .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
+        .join(Student, Student.id == AttendanceRecord.student_id)
+        .where(*_countable_filters(today, today), ClassSession.status == SessionStatus.held.value,
+               AttendanceRecord.status.in_(ok))
+    )).scalar() or 0)
     return {
-        "total_students": await _count(db, Student.id),
-        "total_classes": await _count(db, Subject.id),
+        "total_students": await table_row_count(db, Student),
+        "total_classes": await table_row_count(db, Subject),
         "present_today": present_today,
-        "total_attendance_records": await _count(db, AttendanceRecord.id),
+        "total_attendance_records": await table_row_count(db, AttendanceRecord),
         "attendance_rate": summary["attendance_rate"],
         **metric_fields(summary, include_term=False),
     }
@@ -176,86 +209,102 @@ async def get_system_health(
         }
 
 # ============ ATTENDANCE WITH RELATIONSHIPS ============
+DETAILS_DEFAULT_LIMIT = 100
+DETAILS_MAX_LIMIT = 1000
+
+
 @router.get("/attendance-with-details/")
 async def get_attendance_with_details(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(DETAILS_DEFAULT_LIMIT, ge=1, le=DETAILS_MAX_LIMIT),
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get attendance records with student and subject relationships."""
-    
-    # For students, only show their own attendance
+    """Attendance records with student and subject details, newest first, one page at a time
+    (``skip``/``limit``, default 100, max 1000; optional ``start_date``/``end_date`` on the record
+    date). ``total_records`` is the number of matching records (an estimate for an unfiltered
+    admin listing of a very large table, see :func:`table_row_count`)."""
+    filters = []
+    join_student = False  # only the teacher scope filters on the student's cohort
     if has_role(current_user, "student"):
-        student_result = await db.execute(
+        student = (await db.execute(
             select(Student).filter(Student.user_id == current_user.id)
-        )
-        student = student_result.scalars().first()
+        )).scalars().first()
         if not student:
             return {"message": "Student profile not found", "attendance": []}
-        
-        attendance_result = await db.execute(
-            select(AttendanceRecord).filter(AttendanceRecord.student_id == student.id)
-        )
+        filters.append(AttendanceRecord.student_id == student.id)
     elif has_role(current_user, "admin"):
-        # Admins can see all attendance
-        attendance_result = await db.execute(select(AttendanceRecord))
+        pass  # admins see all attendance
     elif has_role(current_user, "faculty"):
         # Teachers: only students of cohorts (faculty_id + semester) they teach
         teacher = await get_teacher_for_user(db, current_user)
         cohorts = await get_teacher_cohorts(db, teacher.id) if teacher else set()
         if not cohorts:
             return {"attendance": [], "total_records": 0, "message": "No classes assigned"}
-        from sqlalchemy import or_, and_
-        cohort_filter = or_(*[
-            and_(Student.faculty_id == fid, Student.semester == sem) for fid, sem in cohorts
-        ])
-        attendance_result = await db.execute(
-            select(AttendanceRecord)
-            .join(Student, AttendanceRecord.student_id == Student.id)
-            .where(cohort_filter)
-        )
+        filters.append(or_(*[and_(Student.faculty_id == fid, Student.semester == sem) for fid, sem in sorted(cohorts)]))
+        join_student = True
     else:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
-    
-    attendance_records = attendance_result.scalars().all()
+    if start_date:
+        filters.append(AttendanceRecord.date >= start_date)
+    if end_date:
+        filters.append(AttendanceRecord.date <= end_date)
 
-    # Related rows in two batch queries (was 3 queries per record).
-    student_ids = {r.student_id for r in attendance_records}
-    subject_ids = {r.subject_id for r in attendance_records if r.subject_id}
-    students = {}
-    if student_ids:
-        for st, full_name, email in (await db.execute(
-            select(Student, User.full_name, User.email)
-            .join(User, User.id == Student.user_id, isouter=True)
-            .where(Student.id.in_(student_ids))
-        )).all():
-            students[st.id] = (st, full_name, email)
-    subjects = {}
-    if subject_ids:
-        subjects = {sub.id: sub for sub in (await db.execute(select(Subject).where(Subject.id.in_(subject_ids)))).scalars().all()}
+    def _scoped(stmt):
+        stmt = stmt.select_from(AttendanceRecord)
+        if join_student:
+            stmt = stmt.join(Student, AttendanceRecord.student_id == Student.id)
+        return stmt.where(*filters)
 
-    detailed_attendance = []
-    for record in attendance_records:
-        student, full_name, email = students.get(record.student_id, (None, None, None))
-        subject = subjects.get(record.subject_id) if record.subject_id else None
-        detailed_attendance.append({
+    if filters:
+        total = int((await db.execute(_scoped(select(func.count())))).scalar() or 0)
+    else:
+        total = await table_row_count(db, AttendanceRecord)
+
+    page = (
+        _scoped(select(AttendanceRecord.id))
+        .order_by(AttendanceRecord.date.desc(), AttendanceRecord.id.desc())
+        .offset(skip).limit(limit)
+        .subquery("page")
+    )
+    rows = (await db.execute(
+        select(AttendanceRecord, Student.student_id, User.full_name, User.email, Subject.name, Subject.code)
+        .select_from(page)
+        .join(AttendanceRecord, AttendanceRecord.id == page.c.id)
+        .outerjoin(Student, Student.id == AttendanceRecord.student_id)
+        .outerjoin(User, User.id == Student.user_id)
+        .outerjoin(Subject, Subject.id == AttendanceRecord.subject_id)
+        .order_by(AttendanceRecord.date.desc(), AttendanceRecord.id.desc())
+    )).all()
+
+    detailed_attendance = [
+        {
             "id": record.id,
             "date": record.date,
             "status": record.status,
             "student_name": full_name or "Unknown",
             "student_email": email or "Unknown",
-            "student_id": student.student_id if student else "Unknown",
-            "subject_name": subject.name if subject else "General",
-            "subject_code": subject.code if subject else "N/A",
+            "student_id": student_number or "Unknown",
+            "subject_name": subject_name or "General",
+            "subject_code": subject_code or "N/A",
             "confidence_score": record.confidence_score,
             "notes": record.notes,
             "session_id": record.session_id,
             "source": record.source,
             "excluded_from_metrics": bool(record.excluded_from_metrics),
-        })
+        }
+        for record, student_number, full_name, email, subject_name, subject_code in rows
+    ]
 
     return {
         "attendance": detailed_attendance,
-        "total_records": len(detailed_attendance),
+        "total_records": total,
+        "skip": skip,
+        "limit": limit,
+        "returned": len(detailed_attendance),
+        "has_more": skip + len(detailed_attendance) < total,
         "message": "Attendance data with full relationships loaded"
     }
 

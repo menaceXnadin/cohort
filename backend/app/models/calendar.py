@@ -6,9 +6,13 @@ Creates tables for calendar events, holidays, exams, and class schedules
 
 from sqlalchemy import Column, Integer, String, Text, Date, Time, DateTime, Boolean, ForeignKey, Enum as SQLEnum, JSON, CheckConstraint
 from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import relationship
+from sqlalchemy import func, text
 import enum
 from datetime import datetime
+
+from app.core.clock import utc_now
 
 # Import the existing Base from core database
 from app.core.database import Base
@@ -42,7 +46,7 @@ class AcademicEvent(Base):
     """
     __tablename__ = "academic_events"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     event_type = Column(SQLEnum(EventType), nullable=False)
@@ -69,8 +73,8 @@ class AcademicEvent(Base):
     
     # Administrative fields
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
     is_active = Column(Boolean, default=True)
     
     # Additional metadata
@@ -91,7 +95,7 @@ class EventSession(Base):
     """
     __tablename__ = "event_sessions"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     parent_event_id = Column(Integer, ForeignKey("academic_events.id"), nullable=False)
     
     # Session details
@@ -114,8 +118,8 @@ class EventSession(Base):
     attendance_required = Column(Boolean, default=False)
     
     # Timestamps
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
     
     # Relationships
     parent_event = relationship("AcademicEvent", back_populates="event_sessions")
@@ -127,13 +131,13 @@ class SessionAttendance(Base):
     """
     __tablename__ = "session_attendance"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     session_id = Column(Integer, ForeignKey("event_sessions.id"), nullable=False)
     student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
     
     # Attendance information
     status = Column(SQLEnum(EventAttendanceStatus, name="attendancestatus"), default=EventAttendanceStatus.PENDING)
-    marked_at = Column(DateTime, nullable=True)
+    marked_at = Column(DateTime(timezone=True), nullable=True)
     marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     
     # Session-specific info
@@ -141,8 +145,8 @@ class SessionAttendance(Base):
     notes = Column(Text, nullable=True)
     
     # Timestamps
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
     
     # Relationships
     session = relationship("EventSession", back_populates="session_attendance")
@@ -153,13 +157,13 @@ class EventAttendance(Base):
     """
     __tablename__ = "event_attendance"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     event_id = Column(Integer, ForeignKey("academic_events.id"), nullable=False)
     student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
     
     # Attendance information
     status = Column(SQLEnum(EventAttendanceStatus, name="attendancestatus"), default=EventAttendanceStatus.PENDING)
-    marked_at = Column(DateTime, nullable=True)
+    marked_at = Column(DateTime(timezone=True), nullable=True)
     marked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     
     # Face verification details
@@ -171,8 +175,8 @@ class EventAttendance(Base):
     device_info = Column(JSON, nullable=True)
     
     # Administrative fields
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
     
     # Relationships
     event = relationship("AcademicEvent", back_populates="attendance_records")
@@ -185,7 +189,7 @@ class CalendarSetting(Base):
     """
     __tablename__ = "calendar_settings"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, unique=True)
     
     # View preferences
@@ -202,8 +206,8 @@ class CalendarSetting(Base):
     show_weekends = Column(Boolean, default=True)
     
     # Administrative fields
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
     
     # Relationships
     user = relationship("User")
@@ -214,7 +218,7 @@ class AcademicYear(Base):
     """
     __tablename__ = "academic_years"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     year_name = Column(String(50), nullable=False)  # e.g., "2024-2025"
     start_date = Column(Date, nullable=False)
     end_date = Column(Date, nullable=False)
@@ -228,8 +232,8 @@ class AcademicYear(Base):
     is_active = Column(Boolean, default=True)
     
     # Administrative fields
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
 
 
 class SemesterConfiguration(Base):
@@ -249,7 +253,7 @@ class SemesterConfiguration(Base):
     """
     __tablename__ = "semester_configurations"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     
     # Period identification
     semester_number = Column(Integer, nullable=False)  # Reference semester (NOT NULL in DB) (e.g., 5 for "typical 3rd year Fall")
@@ -271,8 +275,8 @@ class SemesterConfiguration(Base):
     
     # Administrative fields
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
     
     # Relationships
     created_by_user = relationship("User", foreign_keys=[created_by])
@@ -283,6 +287,14 @@ class SemesterConfiguration(Base):
         CheckConstraint("semester_number BETWEEN 1 AND 8", name="valid_semester_number"),
         # End date after start date
         CheckConstraint("end_date > start_date", name="valid_date_range"),
+        # Active terms never overlap (q20261212_schema_cleanup); term_service also checks first
+        # so users get a friendly error, but the database is the guarantee.
+        ExcludeConstraint(
+            (func.daterange(start_date, end_date, text("'[]'")), "&&"),
+            name="ex_semester_configurations_no_overlap",
+            using="gist",
+            where=text("is_active IS NOT FALSE"),
+        ),
     )
 
 
@@ -325,9 +337,9 @@ class AcademicCalendarConfig(Base):
     
     # Audit Trail
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now())
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now(), onupdate=utc_now)
     
     # Emergency Flag
     is_emergency_override = Column(Boolean, default=False)
@@ -359,7 +371,7 @@ class ClassScheduleTemplate(Base):
     """
     __tablename__ = "class_schedule_templates"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     
@@ -382,8 +394,8 @@ class ClassScheduleTemplate(Base):
     
     # Administrative fields
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(), onupdate=utc_now)
     is_active = Column(Boolean, default=True)
     
     # Relationships

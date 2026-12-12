@@ -3,6 +3,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from datetime import timedelta, datetime
+from app.core.clock import utc_now
 from app.core.database import get_db
 from app.core.security import verify_password, create_access_token, get_password_hash
 from app.core.config import settings
@@ -138,14 +139,14 @@ async def forgot_password(
     - Returns generic success regardless of user existence.
     """
     import secrets, asyncio
-    start_time = datetime.utcnow()
+    start_time = utc_now()
     normalized_email = request.email.strip().lower()
     result = await db.execute(
         select(User).where(func.lower(User.email) == normalized_email)
     )
     user = result.scalar_one_or_none()
     if user:
-        now = datetime.utcnow()
+        now = utc_now()
         existing = (await db.execute(
             select(PasswordResetToken)
             .where(PasswordResetToken.user_id == user.id)
@@ -162,7 +163,7 @@ async def forgot_password(
         db.add(new_token)
         await db.commit()
     # Constant response time padding (basic side-channel noise)
-    elapsed = (datetime.utcnow() - start_time).total_seconds()
+    elapsed = (utc_now() - start_time).total_seconds()
     if elapsed < 0.25:
         await asyncio.sleep(0.25 - elapsed)
     return PasswordResetResponse(success=True, message="If the account exists, a reset request was recorded.")
@@ -182,7 +183,7 @@ async def admin_generate_reset_link(
     user = result.scalar_one_or_none()
     if not user:
         return PasswordResetResponse(success=False, message="User not found")
-    now = datetime.utcnow()
+    now = utc_now()
     prev = (await db.execute(
         select(PasswordResetToken)
         .where(PasswordResetToken.user_id == user.id)
@@ -207,7 +208,7 @@ async def admin_list_reset_requests(
     current_admin: Admin = Depends(get_current_admin)
 ):
     """Admin-only: List all unused tokens with server-evaluated expiry flag."""
-    now = datetime.utcnow()
+    now = utc_now()
     result = await db.execute(
         select(PasswordResetToken, User)
         .join(User, PasswordResetToken.user_id == User.id)
@@ -256,7 +257,7 @@ async def reset_password(
         )
     
     # Check if token is expired
-    if datetime.utcnow() > token_record.expires_at:
+    if utc_now() > token_record.expires_at:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Reset token has expired. Please request a new one."

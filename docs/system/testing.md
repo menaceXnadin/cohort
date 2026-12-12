@@ -15,7 +15,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
   3. `alembic stamp n20251103_payload_receipts`;
   4. `alembic upgrade head`, so every run also exercises the latest migration.
 
-  The database is dropped afterwards unless you pass `--keep-test-db`. A name guard allows only names like `attendancedb_test*` and `attendancedb_migtest*`, and a connection guard refuses any other database.
+  The database is dropped afterwards unless you pass `--keep-test-db`. A name guard allows only `attendancedb_test`, `attendancedb_migtest` and `attendancedb_load`, each optionally with a `_gw<N>` suffix, and a connection guard refuses any other database.
 - **Parallel runs:** when several agents or terminals run tests at once, give each its own database, e.g. `ATTENDAI_TEST_DB_NAME=attendancedb_test_gw42 venv/Scripts/python.exe -m pytest -q`. Otherwise one run drops the database under another. `ATTENDAI_TEST_PG_URL` overrides the server.
 - **Isolation:** each test runs in an outer transaction and the routes' commits release savepoints (`join_transaction_mode="create_savepoint"`); everything is rolled back afterwards. An error response rolls back the shared session and expires ORM objects, so capture ids before making a call that may fail. Tests that hit sync `get_sync_db` routes need `@pytest.mark.committing`; the database is then truncated and re-seeded.
 - **App import:** InsightFace is stubbed in `sys.modules` before the app is imported, every Settings env var is set explicitly (nothing falls back to `backend/.env`), and the scheduler never starts. httpx's `ASGITransport` doesn't run the app's lifespan.
@@ -78,3 +78,11 @@ These exist only in the local dummy database. When you capture screenshots for t
 
 ## Legacy scripts
 `tests/backend/**` (repo root) holds old ad-hoc scripts: analysis, data population and migrations that run against a live DB. They are not a test suite, are git-ignored, and describe pre-redesign behaviour.
+
+## Load testing (`backend/scripts/loadtest/`)
+Not part of pytest; run them by hand to measure the schema and endpoints at university scale.
+- `build_load_db.py` builds `attendancedb_load` through the test harness (baseline + migrations) and fills it with about 50,000 students, 600 teachers, 960 subjects, 3,840 weekly slots and one term of class sessions and attendance (~12M records; takes over an hour). Logins use the password `LoadTest123!` (`admin@load.test`, `t<n>@load.test`, `s<n>@load.test`). Run from `backend/`: `venv/Scripts/python.exe -m scripts.loadtest.build_load_db`.
+- `profile_endpoints.py` calls every GET route in-process as admin, teacher and student against that database and reports the time and SQL statement count per request (`--out`, `--only`, `--repeat`, `--flag-ms`, `--flag-sql`).
+- Drop the database when you're done: `DROP DATABASE attendancedb_load`.
+- Scale regressions are also covered in pytest: `tests/domain/test_large_id_lists.py` (metrics batches with 40,000 ids, school-wide shortcuts equal the scoped forms), `tests/test_routes_scale.py` (pagination, row-count estimates, cascade-preview counts) and `tests/test_routes_serialization_regressions.py` (null `marked_by`, event dates, notification 403s).
+

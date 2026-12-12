@@ -18,14 +18,14 @@ from tests.support.factories import WEEKDAY_ENUM, day_of_week_label
 @pytest.mark.parametrize(
     "name",
     ["attendancedb", "attendancedb_prod", "attendancedb_test2", "attendancedb_testx", "postgres",
-     "attendancedb_test_gw", "xattendancedb_test", "", None],
+     "attendancedb_test_gw", "xattendancedb_test", "attendancedb_loadx", "", None],
 )
 def test_db_name_guard_rejects_non_test_names(name):
     with pytest.raises(testenv.UnsafeDatabaseError):
         testenv.assert_safe_db_name(name)
 
 
-@pytest.mark.parametrize("name", ["attendancedb_test", "attendancedb_migtest", "attendancedb_test_gw3"])
+@pytest.mark.parametrize("name", ["attendancedb_test", "attendancedb_migtest", "attendancedb_test_gw3", "attendancedb_load"])
 def test_db_name_guard_accepts_test_names(name):
     assert testenv.assert_safe_db_name(name) == name
 
@@ -113,7 +113,7 @@ async def test_alembic_at_head_and_reference_rows_seeded(db):
 
 
 @pytest.mark.integration
-async def test_schema_has_key_enums_constraints_triggers_and_view(db):
+async def test_schema_has_key_enums_constraints_and_triggers(db):
     enums = dict(
         (await db.execute(text(
             "SELECT t.typname, array_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_type t "
@@ -137,10 +137,17 @@ async def test_schema_has_key_enums_constraints_triggers_and_view(db):
 
     triggers = set((await db.execute(text("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal"))).scalars())
     assert {"trigger_sync_student_name", "update_attendance_records_updated_at"} <= triggers
+    # q20261212_schema_cleanup: the legacy summary view (wrong numbers) and dead tables are gone,
+    # and the database enforces the rules that used to live only in code.
     views = set((await db.execute(text("SELECT viewname FROM pg_views WHERE schemaname = 'public'"))).scalars())
-    assert "student_attendance_summary" in views
-    backups = (await db.execute(text("SELECT count(*) FROM pg_tables WHERE tablename LIKE 'students_backup_%'"))).scalar_one()
-    assert backups == 0
+    assert "student_attendance_summary" not in views
+    dead = set((await db.execute(text(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND "
+        "(tablename LIKE 'students_backup_%' OR tablename IN ('classes', 'face_recognition_logs'))"
+    ))).scalars())
+    assert dead == set(), dead
+    constraints = set((await db.execute(text("SELECT conname FROM pg_constraint"))).scalars())
+    assert {"ck_audit_action", "ex_semester_configurations_no_overlap", "fk_attendance_session_snapshot"} <= constraints
 
 
 @pytest.mark.integration

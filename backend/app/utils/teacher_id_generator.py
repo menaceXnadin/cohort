@@ -8,6 +8,7 @@ If a faculty is provided, you can optionally include faculty code in the
 future; for now we keep a short, faculty-agnostic format.
 """
 from datetime import datetime
+from app.core.clock import app_today
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Teacher, Faculty
@@ -39,7 +40,7 @@ async def generate_teacher_id(db: AsyncSession, faculty_id: int | None = None, m
     Raises:
         RuntimeError: If unable to generate unique ID after max_retries
     """
-    year = datetime.now().year
+    year = app_today().year
     prefix = "TCHR"
 
     for attempt in range(max_retries):

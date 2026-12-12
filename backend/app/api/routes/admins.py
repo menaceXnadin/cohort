@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from typing import List
 from datetime import datetime
+from app.core.clock import utc_now
 from app.core.database import get_db
 from app.core.security import get_password_hash
 from app.models import User, Admin, UserRole
@@ -93,8 +94,8 @@ async def create_admin(
             hashed_password=get_password_hash(admin_data.user.password),
             role=UserRole.admin,
             is_active=True,
-            created_at=datetime.now(),
-            updated_at=datetime.now()
+            created_at=utc_now(),
+            updated_at=utc_now()
         )
         
         db.add(user)
@@ -114,8 +115,8 @@ async def create_admin(
                 "view_reports",
                 "manage_attendance"
             ],
-            created_at=datetime.now(),
-            updated_at=datetime.now()
+            created_at=utc_now(),
+            updated_at=utc_now()
         )
         
         db.add(admin_profile)
@@ -177,8 +178,8 @@ async def update_admin(
         if admin_data.permissions is not None:
             admin.permissions = admin_data.permissions
         
-        admin.updated_at = datetime.now()
-        admin.user.updated_at = datetime.now()
+        admin.updated_at = utc_now()
+        admin.user.updated_at = utc_now()
         
         await db.commit()
         await db.refresh(admin, ["user"])

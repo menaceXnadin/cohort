@@ -21,7 +21,7 @@ from typing import List, Optional, Dict, Any
 from datetime import date, datetime, time, timedelta
 from pydantic import BaseModel, Field
 
-from app.core.clock import app_today
+from app.core.clock import app_today, utc_now
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, require_admin_role, has_role
 from app.models import User, UserRole, Student, Faculty, Subject
@@ -511,7 +511,7 @@ async def update_event(
 
     for field, value in update_data.items():
         setattr(event, field, value)
-    event.updated_at = datetime.utcnow()
+    event.updated_at = utc_now()
     impact = None
     try:
         await db.flush()
@@ -539,7 +539,7 @@ async def delete_event(
     try:
         if event.is_active is not False:
             event.is_active = False
-            event.updated_at = datetime.utcnow()
+            event.updated_at = utc_now()
             await db.flush()
         impact = await class_sessions.restore_sessions_for_event(db, event, current_user)
         await db.commit()
@@ -638,7 +638,7 @@ async def mark_attendance(
     if existing_attendance:
         # Update existing attendance
         existing_attendance.status = attendance_data.status
-        existing_attendance.marked_at = datetime.utcnow()
+        existing_attendance.marked_at = utc_now()
         existing_attendance.face_verification_used = attendance_data.face_verification_used
         existing_attendance.verification_confidence = attendance_data.verification_confidence
         existing_attendance.marked_by = current_user.id
@@ -648,7 +648,7 @@ async def mark_attendance(
             event_id=event_id,
             student_id=student_id,
             status=attendance_data.status,
-            marked_at=datetime.utcnow(),
+            marked_at=utc_now(),
             face_verification_used=attendance_data.face_verification_used,
             verification_confidence=attendance_data.verification_confidence,
             marked_by=current_user.id
@@ -702,7 +702,7 @@ async def update_calendar_settings(
     for field, value in settings_data.dict().items():
         setattr(settings, field, value)
     
-    settings.updated_at = datetime.utcnow()
+    settings.updated_at = utc_now()
     await db.commit()
     await db.refresh(settings)
     
@@ -726,7 +726,7 @@ async def create_or_update_calendar_settings(
     # Update settings
     for field, value in settings_data.dict().items():
         setattr(settings, field, value)
-    settings.updated_at = datetime.utcnow()
+    settings.updated_at = utc_now()
     await db.commit()
     await db.refresh(settings)
     return CalendarSettingsResponse(**settings.__dict__)

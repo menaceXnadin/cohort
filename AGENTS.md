@@ -15,7 +15,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `p20261018_face_verification`) |
+| `backend/alembic/` | Migrations (head `s20261212_scale_indexes`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |
 | `frontend/src/` | React app: `App.tsx` (routes), `components/layout/` (Teams-style shell), `components/ui/` (Fluent-styled primitives), `components/attendance-admin/`, `components/landing/` (public landing page), `pages/`, `integrations/api/client.ts` (the `api` client), `index.css` + `tailwind.config.ts` (design tokens) |
@@ -25,7 +25,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 ## Commands
 - **Backend dev server:** `cd backend && venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000`. On Linux or macOS use `venv/bin/python`.
 - **Migrations:** `cd backend && venv/Scripts/python.exe -m alembic upgrade head`
-- **Backend tests:** `cd backend && venv/Scripts/python.exe -m pytest -q`. They build a throwaway `attendancedb_test`. When running tests in parallel, give each run its own database with `ATTENDAI_TEST_DB_NAME=attendancedb_test_gw<N>` (the harness only accepts names matching `^attendancedb_(test|migtest)(_gw\d+)?$`).
+- **Backend tests:** `cd backend && venv/Scripts/python.exe -m pytest -q`. They build a throwaway `attendancedb_test`. When running tests in parallel, give each run its own database with `ATTENDAI_TEST_DB_NAME=attendancedb_test_gw<N>` (the harness only accepts names matching `^attendancedb_(test|migtest|load)(_gw\d+)?$`).
 - **Frontend:** `cd frontend && npm run dev` (:8080, proxies `/api` to :8000), `npm run build`, `npm run lint`, `npx tsc -p tsconfig.app.json --noEmit` (must report 0 errors). Use **npm**, not bun.
 
 ## Golden rules
@@ -60,6 +60,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 - **tsconfig:** if `frontend/tsconfig.app.json` gains `"ignoreDeprecations": "6.0"`, remove it. TypeScript 5.6 rejects it.
 - **Frontend auth token:** read and write the JWT only through `frontend/src/lib/authToken.ts` (`getAuthToken`, `setAuthToken`, `clearAuthToken`). It may live in localStorage or sessionStorage.
 - **Frontend API base:** call the backend through `api.*` or relative `/api/...` URLs, never `http://localhost:8000`.
+- **Design for a large university** (about 50,000 students, 10M+ attendance records). Never put an id list that grows with students, sessions or records into `.in_(...)`: asyncpg caps a statement at 32,767 parameters. Filter in SQL or use `in_ids()` from `app/core/sql_utils.py`. Chunk multi-row inserts. Never return unbounded lists. Measure with `backend/scripts/loadtest/` (see `docs/system/testing.md`).
 - **App import is slow:** importing `app.main` loads the InsightFace models (about 6 s). Tests stub it.
 - **Old name in identifiers:** the product is now called **Cohort**, but internal identifiers keep the old `attendai` name: the localStorage keys `attendai-theme` and `attendai-shell-collapsed`, the `attendai-presence:` HMAC label (renaming it would change every presence code), the `ATTENDAI_TEST_DB_NAME` env var, the `attendancedb*` databases and the npm package name. Use "Cohort" in user-facing text, and don't rename these identifiers.
 - **Git ignores:** `.gitignore` ignores `*.md` except README, AGENTS, CLAUDE and `docs/system/`, and ignores root `tests/`. `backend/tests/` is re-included.

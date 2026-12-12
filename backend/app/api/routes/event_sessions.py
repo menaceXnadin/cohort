@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 from typing import List, Optional
 from datetime import datetime, time
+from app.core.clock import utc_now
 
 from app.core.database import get_db
 from app.models.calendar import EventSession, SessionAttendance, AcademicEvent
@@ -135,7 +136,7 @@ async def get_event_with_sessions(
         end_time=parent_event.end_time,
         is_all_day=parent_event.is_all_day,
         color_code=parent_event.color_code,
-        sessions=[EventSessionResponse.from_attributes(session) for session in sessions]
+        sessions=[EventSessionResponse.model_validate(session) for session in sessions]
     )
     
     return event_response
@@ -161,7 +162,7 @@ async def update_event_session(
     for field, value in update_data.items():
         setattr(session, field, value)
     
-    session.updated_at = datetime.utcnow()
+    session.updated_at = utc_now()
     await db.commit()
     await db.refresh(session)
     
@@ -183,7 +184,7 @@ async def delete_event_session(
         )
     
     session.is_active = False
-    session.updated_at = datetime.utcnow()
+    session.updated_at = utc_now()
     await db.commit()
     
     return {"message": "Session deleted successfully"}
@@ -226,7 +227,7 @@ async def mark_session_attendance(
         existing_attendance.status = attendance_data.status
         existing_attendance.participation_score = attendance_data.participation_score
         existing_attendance.notes = attendance_data.notes
-        existing_attendance.marked_at = datetime.utcnow()
+        existing_attendance.marked_at = utc_now()
         existing_attendance.marked_by = current_user.id
         
         await db.commit()
@@ -240,7 +241,7 @@ async def mark_session_attendance(
             status=attendance_data.status,
             participation_score=attendance_data.participation_score,
             notes=attendance_data.notes,
-            marked_at=datetime.utcnow(),
+            marked_at=utc_now(),
             marked_by=current_user.id
         )
         

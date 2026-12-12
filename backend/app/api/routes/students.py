@@ -233,7 +233,7 @@ async def create_student(
             faculty_id=student_data.faculty_id,  # Set faculty_id (foreign key)
             semester=student_data.semester or 1,  # Add semester field
             year=student_data.year or 1,           # Keep year field
-            batch=student_data.batch or datetime.now().year,  # Add batch field with current year default
+            batch=student_data.batch or app_today().year,  # Add batch field with current year default
             phone_number=student_data.phone_number,
             emergency_contact=student_data.emergency_contact
         )

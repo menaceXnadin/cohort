@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Date, Boolean, Text, Float, ForeignKey, JSON, Enum, ARRAY, Numeric, Index, UniqueConstraint, CheckConstraint, text
+from sqlalchemy import Column, Integer, String, DateTime, Date, Boolean, Text, Float, ForeignKey, ForeignKeyConstraint, JSON, Enum, ARRAY, Numeric, Index, UniqueConstraint, CheckConstraint, text
 from sqlalchemy.dialects.postgresql import ENUM as PGEnum
 from sqlalchemy.orm import relationship, backref
 from sqlalchemy.sql import func
@@ -64,8 +64,8 @@ class User(Base):
     hashed_password = Column(String, nullable=False)
     role = Column(Enum(UserRole, name="user_role", native_enum=False), nullable=False, default=UserRole.student)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, server_default=func.now())
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     # Relationships - User can be student, admin, or teacher
     # No ORM delete cascade to students: users->students is ON DELETE CASCADE in the DB and
@@ -86,11 +86,11 @@ class User(Base):
 # Faculty model
 class Faculty(Base):
     __tablename__ = "faculties"
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     name = Column(String, unique=True, nullable=False)
     code = Column(String(50), unique=True, nullable=True)  # Faculty code for student IDs (e.g., CSCI, ITEC)
     description = Column(Text)
-    created_at = Column(DateTime, server_default=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
     # Relationships
     # The DB decides (students_faculty_id_fkey is NO ACTION -> faculty with students cannot be deleted).
     students = relationship("Student", back_populates="faculty_rel", passive_deletes="all")
@@ -137,9 +137,9 @@ class Student(Base):
     event_attendance = relationship("EventAttendance", back_populates="student")
 
     __table_args__ = (
-        # Indexes present in the live DB (the duplicate students_user_id_idx is intentionally not modelled).
-        Index("idx_students_student_id", "student_id"),
-        Index("idx_students_user_id", "user_id"),
+        # student_id and user_id are covered by their UNIQUE constraints (duplicates dropped in q20261212).
+        # Roster lookups filter by cohort (faculty_id + semester); added in s20261212_scale_indexes.
+        Index("ix_students_cohort", "faculty_id", "semester"),
         Index("idx_students_class_year", "faculty", "year"),
         Index("students_face_encoding_not_null_idx", "id", postgresql_where=text("face_encoding IS NOT NULL")),
         CheckConstraint("face_enrollment_status IN ('none', 'enrolled', 'reset', 'deleted')", name="ck_students_face_enrollment_status"),
@@ -154,8 +154,8 @@ class Admin(Base):
     name = Column(String, nullable=False)  # Direct name column for better performance
     department = Column(String)
     permissions = Column(ARRAY(String))  # Store permissions as array of strings
-    created_at = Column(DateTime, server_default=func.now())
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
     user = relationship("User", back_populates="admin_profile")
@@ -171,8 +171,8 @@ class Teacher(Base):
     department = Column(String)
     phone_number = Column(String)
     office_location = Column(String)
-    created_at = Column(DateTime, server_default=func.now())
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     
     # Relationships
     user = relationship("User", back_populates="teacher_profile")
@@ -182,14 +182,14 @@ class Teacher(Base):
 class Subject(Base):
     __tablename__ = "subjects"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     name = Column(String, nullable=False, index=True)
     code = Column(String, unique=True, nullable=False, index=True)
     description = Column(Text)
     credits = Column(Integer, default=3)
     class_schedule = Column(JSON)  # Store schedule as JSON
-    created_at = Column(DateTime, server_default=func.now())
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     faculty_id = Column(Integer, ForeignKey("faculties.id"), nullable=True)
 
@@ -249,7 +249,7 @@ class AttendanceRecord(Base):
     # Relationships
     student = relationship("Student", back_populates="attendance_records")
     subject = relationship("Subject", backref=backref("attendance_records", passive_deletes="all"))
-    session = relationship("ClassSession", back_populates="attendance_records")
+    session = relationship("ClassSession", back_populates="attendance_records", foreign_keys=[session_id])
     marked_by_user = relationship("User", foreign_keys=[marked_by], back_populates="attendance_marked")
 
     __table_args__ = (
@@ -261,28 +261,37 @@ class AttendanceRecord(Base):
             "source IN ('teacher', 'admin', 'student_face', 'system_auto', 'legacy')",
             name="ck_attendance_source",
         ),
+        # The denormalized subject/date copies must match the session (q20261212_schema_cleanup).
+        ForeignKeyConstraint(
+            ["session_id", "subject_id", "date"],
+            ["class_sessions.id", "class_sessions.subject_id", "class_sessions.session_date"],
+            ondelete="RESTRICT", name="fk_attendance_session_snapshot",
+        ),
         Index("idx_attendance_session_id", "session_id"),
-        Index("idx_attendance_date", "date"),
-        Index("idx_attendance_date_subject_period", "date", "subject_id", "period"),
         Index("idx_attendance_student_date", "student_id", "date"),
-        Index("idx_attendance_status", "status"),
-        Index("idx_attendance_method", "method"),
-        Index("idx_attendance_location", "location",
-              postgresql_where=text("location::text = 'AUTO_ABSENT_SYSTEM'::text")),
+        # Scale indexes (s20261212_scale_indexes): paged listings, subject filters, daily counts and
+        # index-only batch metrics. The partial predicates must match the metrics queries exactly.
+        Index("ix_attendance_date_id", "date", "id"),
+        Index("ix_attendance_subject_date", "subject_id", "date"),
+        Index("ix_attendance_records_day_session_status", "date", "session_id", "status",
+              postgresql_where=text("excluded_from_metrics IS FALSE")),
+        Index("ix_attendance_records_student_subject_cover", "student_id", "subject_id", "date",
+              postgresql_include=["status", "session_id"],
+              postgresql_where=text("excluded_from_metrics IS FALSE AND session_id IS NOT NULL")),
     )
 
 class Mark(Base):
     __tablename__ = "marks"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     student_id = Column(Integer, ForeignKey("students.id"), nullable=False)
     subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
     exam_type = Column(String, nullable=False)  # midterm, final, quiz, assignment
     marks_obtained = Column(Float, nullable=False)
     total_marks = Column(Float, nullable=False)
     grade = Column(String)
-    exam_date = Column(DateTime, nullable=False)
-    created_at = Column(DateTime, server_default=func.now())
+    exam_date = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # Relationships
     student = relationship("Student", back_populates="marks")
@@ -291,14 +300,14 @@ class Mark(Base):
 class Notification(Base):
     __tablename__ = "notifications"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     title = Column(String, nullable=False)
     message = Column(Text, nullable=False)
     type = Column(String, nullable=False)  # info, warning, success, danger
     is_read = Column(Boolean, default=False)
     action_url = Column(String)
-    created_at = Column(DateTime, server_default=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # Relationships
     user = relationship("User", back_populates="notifications")
@@ -314,8 +323,8 @@ class AIInsight(Base):
     confidence = Column(Float)
     priority = Column(Enum(InsightPriority, name="insight_priority", native_enum=False), nullable=False, default=InsightPriority.medium)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, server_default=func.now())
-    expires_at = Column(DateTime)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True))
 
     # Relationships
     student = relationship("Student", back_populates="ai_insights")
@@ -327,9 +336,9 @@ class PasswordResetToken(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     token = Column(String, unique=True, nullable=False, index=True)
-    expires_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
     is_used = Column(Boolean, default=False)
-    created_at = Column(DateTime, server_default=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # Relationship
     user = relationship("User")

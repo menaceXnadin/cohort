@@ -197,7 +197,7 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 ### 2.8 Attendance and sessions — `routes/attendance.py` — `api.attendance`, `api.attendanceAdmin`, `api.sessions`, `api.records`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /attendance | auth→scoped | Record list. Filters `student_id, subject_id, faculty_id, semester, status, date, start_date, end_date, search, skip, limit` → `{records, total, skip, limit, hasMore}`. Students: own only. Teachers: own cohorts |
+| GET | /attendance | auth→scoped | Record list. Filters `student_id, subject_id, faculty_id, semester, status, date, start_date, end_date, search, skip, limit` → `{records, total, skip, limit, hasMore}`, newest first. Students: own only. Teachers: own cohorts. With no filters at all, `total` is the planner's row estimate once the table holds 100,000+ rows |
 | GET | /attendance/summary | auth+scope | Metrics summary (`student_id?, start_date?, end_date?` as of, `term_id?`). No `student_id` gives an aggregate (admin: everyone; teacher: own cohorts) |
 | GET | /attendance/student-subject-breakdown/{student_id} | auth+scope | Per-subject term-to-date metrics. `month`/`year` only move the as-of date |
 | GET | /attendance/calendar | auth→student | Own month calendar (`year`,`month` required) |
@@ -271,7 +271,7 @@ The rules are in [face-verification.md](face-verification.md). Model work always
 | POST | /face-recognition/register-face-multi | student | Enrol `{images[], consent, challenge_id?}` (§3.12) |
 | POST | /face-recognition/register-face | student | Same as `register-face-multi`; also accepts legacy `image_data` (string or list) |
 | DELETE | /face-recognition/my-face | student | Delete own templates; status `deleted` (re-enrolling then needs an admin reset). Idempotent |
-| GET | /face-recognition/my-attendance | student | Own records (legacy `AttendanceRecord` schema list) |
+| GET | /face-recognition/my-attendance | student | Own records (legacy `AttendanceRecord` schema list, newest first). `marked_by` is the marking user's id as a string, or `null` for automatic absences; `status` is any record status (`present`, `late`, `absent`, `excused`, `cancelled`). |
 | POST | /face-recognition/verify-face | auth | Quality feedback for one image `{valid, faces_detected, message, feedback, face?, quality_issues}` |
 | POST | /face-recognition/detect-faces | auth | Real-time detection feedback `{success, message, faces_detected, faces, feedback, ready_for_capture, quality_issues}` |
 | POST | /face-recognition/live-recognition | staff | 1:N identify (active students only, threshold = `match_threshold`). Bands relative to the threshold: excellent ≥ +0.25, good ≥ +0.10, else fair |
@@ -299,7 +299,7 @@ reassigned, review_cleared, cancelled_session_ids, review_session_ids}`.
 | GET | /calendar/stats/overview | auth | Calendar overview counts |
 | POST | /event-sessions/events/{event_id}/sessions | staff | Add a sub-session to an event |
 | GET | /event-sessions/events/{event_id}/sessions | auth | List an event's sub-sessions |
-| GET | /event-sessions/events/{event_id}/with-sessions | auth | Event + sub-sessions |
+| GET | /event-sessions/events/{event_id}/with-sessions | auth | Event + sub-sessions. Dates are ISO strings (`2027-02-01`), times `HH:MM:SS`, `event_type` is the lowercase value (`special_event`). |
 | PUT | /event-sessions/sessions/{session_id} | staff | Update event sub-session |
 | DELETE | /event-sessions/sessions/{session_id} | staff | Deactivate event sub-session |
 | POST/GET | /event-sessions/sessions/{session_id}/attendance | staff | Mark / list event sub-session attendance |
@@ -390,11 +390,11 @@ Every percentage comes from `services/attendance_metrics.py` (§3.7). Endpoints 
 | GET | /session-metrics/attendance-with-deviation | auth→own student | Own range attendance with planned/held context |
 | GET | /session-metrics/deviation-summary | auth | Planned vs held days, unrecorded/cancelled counts |
 | GET | /session-metrics/student-specific | auth→own student | Own range metrics |
-| GET | /dashboard/stats | admin | Row counts of main tables |
-| GET | /sidebar/stats | auth | Sidebar counters (`attendance_rate` = today attended/considered) |
+| GET | /dashboard/stats | admin | Row counts of main tables (exact below 100,000 rows, the planner's estimate above; an exact count of 10M+ attendance rows is a multi-second scan) |
+| GET | /sidebar/stats | auth | Sidebar counters (`attendance_rate` = today attended/considered; table totals are estimates above 100,000 rows, as in `/dashboard/stats`) |
 | GET | /system/health | auth | Process/system health metrics |
 | GET | /realtime/metrics | auth | System monitoring metrics |
-| GET | /attendance-with-details/ | auth→role-scoped | DEPRECATED: records with student/subject relations |
+| GET | /attendance-with-details/ | auth→role-scoped | DEPRECATED: records with student/subject relations, paginated newest first. Optional `skip` (0), `limit` (100, 1–1000), `start_date`, `end_date`. `total_records` counts every match (estimate for an unfiltered admin call); also returns `skip, limit, returned, has_more` |
 | GET | /student-performance/ | auth | DEPRECATED: per-student performance data |
 
 ### 2.19 Notifications — `routes/notifications.py` — `frontend/src/services/notificationService.ts`

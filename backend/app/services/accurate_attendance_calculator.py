@@ -22,9 +22,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
+from sqlalchemy.orm import aliased
 
 from app.core.clock import app_now, local_naive
+from app.core.sql_utils import in_ids
 from app.models import AttendanceRecord, ClassSession, SessionStatus, Student, Subject
 from app.services.attendance_metrics import (
     COUNTABLE_STATUSES,
@@ -196,9 +198,25 @@ def _countable_filters(start: date, end: date) -> list:
     ]
 
 
+def _record_day_filters(start: date, end: date) -> list:
+    """The ``_countable_filters`` window on the RECORD's ``date`` instead of the session's.
+
+    Equivalent for every record joined to its session: the composite FK
+    ``fk_attendance_session_snapshot (session_id, subject_id, date) -> class_sessions (id,
+    subject_id, session_date)`` guarantees ``attendance_records.date = class_sessions.session_date``.
+    Filtering on the record column lets PostgreSQL range-scan an attendance_records index instead
+    of joining every record of the table first. No enrollment clip (callers add it)."""
+    return [
+        AttendanceRecord.excluded_from_metrics.is_(False),
+        AttendanceRecord.session_id.isnot(None),
+        AttendanceRecord.date >= start,
+        AttendanceRecord.date <= end,
+    ]
+
+
 def _scope(stmt, student_ids: Optional[Sequence[int]], faculty_id: Optional[int], semester: Optional[int]):
     if student_ids is not None:
-        stmt = stmt.where(AttendanceRecord.student_id.in_(list(student_ids)))
+        stmt = stmt.where(in_ids(AttendanceRecord.student_id, student_ids))
     if faculty_id is not None:
         stmt = stmt.where(Student.faculty_id == faculty_id)
     if semester is not None:
@@ -215,20 +233,110 @@ async def counts_by_date(
     faculty_id: Optional[int] = None,
     semester: Optional[int] = None,
 ) -> dict[date, Counts]:
-    """Per-day record tallies (countable present/late/absent + excused) in ONE grouped query."""
+    """Per-day record tallies (countable present/late/absent + excused), grouped in SQL.
+
+    Scoped calls (students / cohort) run ONE grouped query joined to the session and to
+    ``students`` for the enrollment clip (Rule §13.7).
+
+    The unscoped, school-wide call (millions of records) computes exactly the same tallies
+    without joining every record, in three grouped queries whose results are combined linearly
+    (``Counts.add_record`` is additive in ``n``):
+
+    1. every non-excluded record in the window by ``(date, status)``, tallied as if its session
+       were held (an index-only scan of ``(date, session_id, status) WHERE NOT excluded``);
+    2. records of the window's NOT-held sessions (few), looked up per session: moved from
+       "held" to their real session status;
+    3. records dated before their student's enrollment start, looked up per student enrolled
+       after ``start`` (usually none): removed.
+    """
     out: dict[date, Counts] = defaultdict(Counts)
     if end < start or (student_ids is not None and not student_ids):
         return out
-    stmt = (
-        select(ClassSession.session_date, AttendanceRecord.status, ClassSession.status, func.count())
-        .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
+    held = str(SessionStatus.held)
+    net: dict[tuple, int] = defaultdict(int)
+    group = (AttendanceRecord.date, AttendanceRecord.status.label("rstatus"), ClassSession.status.label("sstatus"))
+    if student_ids is None and faculty_id is None and semester is None:
+        all_rows = (await db.execute(
+            select(AttendanceRecord.date, AttendanceRecord.status, func.count())
+            .where(*_record_day_filters(start, end))
+            .group_by(AttendanceRecord.date, AttendanceRecord.status)
+        )).all()
+        for d, rstatus, n in all_rows:
+            net[(d, rstatus, held)] += int(n)
+        per_session = (
+            select(AttendanceRecord.status.label("rstatus"), func.count().label("n"))
+            .where(AttendanceRecord.session_id == ClassSession.id, AttendanceRecord.excluded_from_metrics.is_(False))
+            .group_by(AttendanceRecord.status)
+            .lateral()
+        )
+        not_held = (await db.execute(
+            select(ClassSession.session_date, per_session.c.rstatus, ClassSession.status, per_session.c.n)
+            .select_from(ClassSession).join(per_session, literal(True))
+            .where(ClassSession.status != held, ClassSession.session_date >= start, ClassSession.session_date <= end)
+        )).all()
+        for d, rstatus, sstatus, n in not_held:
+            net[(d, rstatus, held)] -= int(n)
+            net[(d, rstatus, str(sstatus))] += int(n)
+        es = enrollment_start_sql()
+        per_student = (
+            select(*group, func.count().label("n"))
+            .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
+            .where(AttendanceRecord.student_id == Student.id, *_record_day_filters(start, end),
+                   AttendanceRecord.date < es)
+            .group_by(*group)
+            .lateral()
+        )
+        before_enrollment = (await db.execute(
+            select(*per_student.c).select_from(Student).join(per_student, literal(True)).where(es > start)
+        )).all()
+        for d, rstatus, sstatus, n in before_enrollment:
+            net[(d, rstatus, str(sstatus))] -= int(n)
+    else:
+        stmt = (
+            select(*group, func.count())
+            .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
+            .join(Student, Student.id == AttendanceRecord.student_id)
+            .where(*_record_day_filters(start, end), AttendanceRecord.date >= enrollment_start_sql())
+            .group_by(*group)
+        )
+        for d, rstatus, sstatus, n in (await db.execute(_scope(stmt, student_ids, faculty_id, semester))).all():
+            net[(d, rstatus, str(sstatus))] += int(n)
+    for (d, rstatus, sstatus), n in net.items():
+        if n:
+            out[d].add_record(status_value(rstatus), sstatus, n)
+    return out
+
+
+async def countable_counts_by_student(
+    db,
+    start: date,
+    end: date,
+    *,
+    split_at: Optional[date] = None,
+) -> dict[tuple[int, bool], Counts]:
+    """Countable record tallies (Rule §8: held session, present/late/absent, not excluded, on/after
+    enrollment) per student, grouped in SQL: ``{(student_id, date >= split_at): Counts}`` (the
+    flag is ``False`` when ``split_at`` is None). The same rows as :func:`countable_student_day_rows`,
+    counted in the database instead of returned one by one. The held condition is a hashed NOT IN
+    over the window's few NOT-held sessions, so no record is joined to its session."""
+    out: dict[tuple[int, bool], Counts] = defaultdict(Counts)
+    if end < start:
+        return out
+    not_held = select(ClassSession.id).where(
+        ClassSession.status != SessionStatus.held.value, ClassSession.session_date >= start,
+        ClassSession.session_date <= end)
+    later = (AttendanceRecord.date >= split_at) if split_at is not None else literal(False)
+    rows = (await db.execute(
+        select(AttendanceRecord.student_id, later.label("later"), AttendanceRecord.status, func.count())
         .join(Student, Student.id == AttendanceRecord.student_id)
-        .where(*_countable_filters(start, end))
-        .group_by(ClassSession.session_date, AttendanceRecord.status, ClassSession.status)
-    )
-    stmt = _scope(stmt, student_ids, faculty_id, semester)
-    for d, rstatus, sstatus, n in (await db.execute(stmt)).all():
-        out[d].add_record(status_value(rstatus), sstatus, int(n))
+        .where(*_record_day_filters(start, end), AttendanceRecord.date >= enrollment_start_sql(),
+               AttendanceRecord.status.in_(sorted(COUNTABLE_STATUSES)),
+               AttendanceRecord.session_id.not_in(not_held))
+        .group_by(AttendanceRecord.student_id, later, AttendanceRecord.status)
+    )).all()
+    held = str(SessionStatus.held)
+    for sid, is_later, rstatus, n in rows:
+        out[(sid, bool(is_later))].add_record(status_value(rstatus), held, int(n))
     return out
 
 
@@ -241,14 +349,17 @@ async def countable_student_day_rows(
     faculty_id: Optional[int] = None,
     semester: Optional[int] = None,
 ) -> list[tuple[int, date, str]]:
-    """``(student_id, session_date, status)`` for every countable record (Rule §8) in ONE query."""
+    """``(student_id, session_date, status)`` for every countable record (Rule §8) in ONE query
+    (``attendance_records.date`` is the session date, see :func:`_record_day_filters`)."""
     if end < start or (student_ids is not None and not student_ids):
         return []
     stmt = (
-        select(AttendanceRecord.student_id, ClassSession.session_date, AttendanceRecord.status)
+        select(AttendanceRecord.student_id, AttendanceRecord.date, AttendanceRecord.status)
         .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
         .join(Student, Student.id == AttendanceRecord.student_id)
-        .where(*_countable_filters(start, end), ClassSession.status == SessionStatus.held.value)
+        .where(*_record_day_filters(start, end), AttendanceRecord.date >= enrollment_start_sql(),
+               ClassSession.status == SessionStatus.held.value,
+               AttendanceRecord.status.in_(sorted(COUNTABLE_STATUSES)))
     )
     stmt = _scope(stmt, student_ids, faculty_id, semester)
     rows = []
@@ -277,7 +388,8 @@ async def subject_tallies(
     policy: Optional[AttendancePolicy] = None,
     now: Optional[datetime] = None,
 ) -> dict[int, SubjectTally]:
-    """Per-subject tallies across all cohorts in ``[start, end]`` (3 queries, no per-subject loop).
+    """Per-subject tallies across all cohorts in ``[start, end]`` (6 queries, no per-subject loop,
+    no join of every record to its session).
 
     Record counts follow Rule §8 exactly; ``cancelled_sessions``/``unrecorded`` count *sessions*
     (cohort level) rather than per-student slots.
@@ -293,26 +405,106 @@ async def subject_tallies(
             out[subject_id] = SubjectTally(subject_id)
         return out[subject_id]
 
-    rec_rows = (await db.execute(
-        select(ClassSession.subject_id, AttendanceRecord.status, ClassSession.status, func.count())
+    # Record tallies without joining every record (13.8M at university scale): records are
+    # pre-aggregated per (date, session, status) -- an index-only scan of
+    # ix_attendance_records_day_session_status in key order -- and only those groups are joined to
+    # their session for subject and status. attendance_records.date = class_sessions.session_date
+    # (fk_attendance_session_snapshot), so the record date stands in for the session date. Records
+    # dated before their student's enrollment start are then removed (looked up per student
+    # enrolled after ``start``; usually none). Same tallies as the joined query.
+    per_session = (
+        select(AttendanceRecord.date, AttendanceRecord.session_id, AttendanceRecord.status.label("rstatus"),
+               func.count().label("n"))
+        .where(*_record_day_filters(start, end))
+        .group_by(AttendanceRecord.date, AttendanceRecord.session_id, AttendanceRecord.status)
+        .subquery()
+    )
+    net: dict[tuple, int] = defaultdict(int)
+    for subj, rstatus, sstatus, n in (await db.execute(
+        select(ClassSession.subject_id, per_session.c.rstatus, ClassSession.status, func.sum(per_session.c.n))
+        .join(ClassSession, ClassSession.id == per_session.c.session_id)
+        .group_by(ClassSession.subject_id, per_session.c.rstatus, ClassSession.status)
+    )).all():
+        net[(subj, rstatus, str(sstatus))] += int(n)
+    es = enrollment_start_sql()
+    late_records = (
+        select(ClassSession.subject_id.label("subj"), AttendanceRecord.status.label("rstatus"),
+               ClassSession.status.label("sstatus"), func.count().label("n"))
         .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
-        .join(Student, Student.id == AttendanceRecord.student_id)
-        .where(*_countable_filters(start, end))
+        .where(AttendanceRecord.student_id == Student.id, *_record_day_filters(start, end), AttendanceRecord.date < es)
         .group_by(ClassSession.subject_id, AttendanceRecord.status, ClassSession.status)
-    )).all()
-    for subj, rstatus, sstatus, n in rec_rows:
-        tally(subj).counts.add_record(status_value(rstatus), sstatus, int(n))
+        .lateral()
+    )
+    for subj, rstatus, sstatus, n in (await db.execute(
+        select(*late_records.c).select_from(Student).join(late_records, literal(True)).where(es > start)
+    )).all():
+        net[(subj, rstatus, str(sstatus))] -= int(n)
+    for (subj, rstatus, sstatus), n in net.items():
+        if n:
+            tally(subj).counts.add_record(status_value(rstatus), sstatus, n)
 
-    extent_rows = (await db.execute(
-        select(ClassSession.subject_id, func.count(func.distinct(AttendanceRecord.student_id)))
+    # Distinct students with >= 1 countable record (held session, present/late/absent, not
+    # excluded, on/after enrollment) per subject, as exact set arithmetic over (student, subject)
+    # pairs so the big query needs no join and no sub-plan (it stays parallel, in the key order of
+    # ix_attendance_records_student_subject_cover):
+    #   students = A - B - L_all + L_ok
+    #   A     every pair with a countable-status record in the window, any session status
+    #   B     pairs of A (students enrolled before ``start``) whose records are ALL in not-held
+    #         sessions: candidates come from the window's few not-held sessions
+    #   L_all pairs of A belonging to students enrolled after ``start`` (usually none)
+    #   L_ok  those students' pairs computed with the full joined rule
+    countable = [*_record_day_filters(start, end), AttendanceRecord.status.in_(sorted(COUNTABLE_STATUSES))]
+    late_ids = select(Student.id).where(es > start)
+
+    async def add_pair_counts(pairs_q, sign: int) -> None:
+        for subj, n in (await db.execute(
+            select(pairs_q.c.subject_id, func.count()).group_by(pairs_q.c.subject_id)
+        )).all():
+            tally(subj).students += sign * int(n)
+
+    await add_pair_counts(
+        select(AttendanceRecord.student_id, AttendanceRecord.subject_id).where(*countable)
+        .group_by(AttendanceRecord.student_id, AttendanceRecord.subject_id).subquery(), +1)
+
+    in_session = (  # per not-held session (LATERAL): its countable-status records
+        select(AttendanceRecord.student_id.label("student_id"))
+        .where(AttendanceRecord.session_id == ClassSession.id, AttendanceRecord.excluded_from_metrics.is_(False),
+               AttendanceRecord.status.in_(sorted(COUNTABLE_STATUSES)))
+        .group_by(AttendanceRecord.student_id)  # an aggregate keeps the planner from flattening the LATERAL
+        .lateral()
+    )
+    candidate = (
+        select(in_session.c.student_id, ClassSession.subject_id.label("subject_id"))
+        .select_from(ClassSession).join(in_session, literal(True))
+        .where(ClassSession.status != SessionStatus.held.value,
+               ClassSession.session_date >= start, ClassSession.session_date <= end)
+        .group_by(in_session.c.student_id, ClassSession.subject_id)
+        .subquery()
+    )
+    other = aliased(AttendanceRecord)
+    held_other = (
+        select(literal(1)).select_from(other)
+        .join(ClassSession, ClassSession.id == other.session_id)
+        .where(other.student_id == candidate.c.student_id, other.subject_id == candidate.c.subject_id,
+               other.excluded_from_metrics.is_(False), other.session_id.isnot(None),
+               other.date >= start, other.date <= end, other.status.in_(sorted(COUNTABLE_STATUSES)),
+               ClassSession.status == SessionStatus.held.value)
+        .exists()
+    )
+    await add_pair_counts(
+        select(candidate.c.student_id, candidate.c.subject_id)
+        .where(candidate.c.student_id.not_in(late_ids), ~held_other).subquery(), -1)
+
+    await add_pair_counts(
+        select(AttendanceRecord.student_id, AttendanceRecord.subject_id)
+        .where(*countable, AttendanceRecord.student_id.in_(late_ids))
+        .group_by(AttendanceRecord.student_id, AttendanceRecord.subject_id).subquery(), -1)
+    await add_pair_counts(
+        select(AttendanceRecord.student_id, ClassSession.subject_id)
         .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
         .join(Student, Student.id == AttendanceRecord.student_id)
-        .where(*_countable_filters(start, end), ClassSession.status == SessionStatus.held.value,
-               AttendanceRecord.status.in_(sorted(COUNTABLE_STATUSES)))
-        .group_by(ClassSession.subject_id)
-    )).all()
-    for subj, n_students in extent_rows:
-        tally(subj).students = int(n_students)
+        .where(*countable, ClassSession.status == SessionStatus.held.value, es > start, AttendanceRecord.date >= es)
+        .group_by(AttendanceRecord.student_id, ClassSession.subject_id).subquery(), +1)
 
     session_rows = (await db.execute(
         select(ClassSession.subject_id, ClassSession.session_date, ClassSession.status)
@@ -366,6 +558,7 @@ __all__ = [
     "calculate_accurate_attendance",
     "counts_by_date",
     "countable_student_day_rows",
+    "countable_counts_by_student",
     "SubjectTally",
     "subject_tallies",
     "subject_labels",

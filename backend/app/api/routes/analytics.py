@@ -6,7 +6,6 @@ batch adapters in ``accurate_attendance_calculator``. Risk levels come from the 
 "no data" is reported as ``unknown`` (never "critical"). Legacy numeric fields stay numbers
 (0 when there is no data); the nullable ``percentage``/``has_data`` fields say whether data exists.
 """
-from collections import defaultdict
 from datetime import timedelta
 from typing import Optional
 
@@ -19,8 +18,8 @@ from app.core.clock import app_now, app_today
 from app.core.database import get_db
 from app.models import Mark, Student, Subject, User
 from app.services.accurate_attendance_calculator import (
+    countable_counts_by_student,
     counts_by_date,
-    countable_student_day_rows,
     legacy_subject_row,
     metric_fields,
     risk_level_for_band,
@@ -271,15 +270,13 @@ async def get_top_performers(
             .join(User, User.id == Student.user_id)
         )).all()
     }
-    # Trend: last 7 days vs the previous 7 (countable records), one query for everyone.
+    # Trend: last 7 days vs the previous 7 (countable records), counted in one grouped query.
     today = app_today()
     recent_cut = today - timedelta(days=6)
-    trend_counts: dict[int, dict[str, Counts]] = defaultdict(lambda: {"recent": Counts(), "previous": Counts()})
-    for sid, d, status in await countable_student_day_rows(db, today - timedelta(days=13), today):
-        bucket = trend_counts[sid]["recent" if d >= recent_cut else "previous"]
-        setattr(bucket, status, getattr(bucket, status) + 1)
+    trend_counts = await countable_counts_by_student(db, today - timedelta(days=13), today, split_at=recent_cut)
 
-    performers = []
+    # Rank on the summaries first; build the (wide) response rows for the returned page only.
+    ranked = []
     total = Counts()
     for sid, s in overall["students"].items():
         info = students.get(sid)
@@ -288,8 +285,16 @@ async def get_top_performers(
         total.present += s["present"]
         total.late += s["late"]
         total.absent += s["absent"]
-        recent = summarize_counts(trend_counts[sid]["recent"], policy)["percentage"] if sid in trend_counts else None
-        previous = summarize_counts(trend_counts[sid]["previous"], policy)["percentage"] if sid in trend_counts else None
+        # same key as before; the position keeps ties in their original order (stable sort)
+        ranked.append((-(s["percentage"] or 0), -s["considered"], info.full_name or "", len(ranked), sid))
+    ranked.sort()
+    performers = []
+    for *_, sid in ranked[:limit]:
+        s, info = overall["students"][sid], students[sid]
+        recent_c, previous_c = trend_counts.get((sid, True)), trend_counts.get((sid, False))
+        has_trend = recent_c is not None or previous_c is not None
+        recent = summarize_counts(recent_c or Counts(), policy)["percentage"] if has_trend else None
+        previous = summarize_counts(previous_c or Counts(), policy)["percentage"] if has_trend else None
         trend = "stable"
         if recent is not None and previous is not None:
             trend = "up" if recent > previous else "down" if recent < previous else "stable"
@@ -310,11 +315,10 @@ async def get_top_performers(
             "risk_level": risk_level_for_band(s["band"], policy),
             **metric_fields(s, include_term=False),
         })
-    performers.sort(key=lambda x: (-(x["percentage"] or 0), -x["considered"], x["name"] or ""))
     agg = summarize_counts(total, policy)
     return {
-        "top_performers": performers[:limit],
-        "total_students": len(performers),
+        "top_performers": performers,
+        "total_students": len(ranked),
         "average_attendance": agg["attendance_rate"],
         "term": overall["term"],
         "term_state": overall["term_state"],
@@ -415,11 +419,8 @@ async def get_intelligent_insights(
             "action": "View Report", "icon": "check-circle",
         })
 
-    absences: dict[int, int] = defaultdict(int)
-    for sid, d, status in await countable_student_day_rows(db, today - timedelta(days=6), today):
-        if status == "absent":
-            absences[sid] += 1
-    high_absence = [sid for sid, n in absences.items() if n >= 3]
+    week = await countable_counts_by_student(db, today - timedelta(days=6), today)  # grouped in SQL
+    high_absence = [sid for (sid, _), c in week.items() if c.absent >= 3]
     if high_absence:
         insights.append({
             "type": "warning", "priority": "high", "title": "Students Need Attention",

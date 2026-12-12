@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, or_, delete as sa_delete
 from sqlalchemy.exc import IntegrityError
 from app.core.database import get_db
-from app.models import Faculty, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule
+from app.models import Faculty, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession
 from app.models.notifications import EnhancedNotification
 from app.schemas import FacultyCreate, FacultyOut
 from app.api.dependencies import require_admin_role
@@ -50,13 +50,56 @@ async def create_faculty(
     return new_faculty
 
 
+async def _attendance_reference_count(db: AsyncSession, faculty_id: int) -> int:
+    """Attendance records whose student is in the faculty OR whose subject belongs to it.
+
+    Counted as three disjoint, index-driven parts instead of one ``student IN (...) OR subject
+    IN (...)`` filter (which forces a sequential scan of the whole table):
+
+    1. records of the faculty's students (``idx_attendance_student_date``);
+    2. session records of the faculty's subjects whose student is in another faculty (via
+       ``class_sessions`` -> ``idx_attendance_session_id``; a record's ``subject_id`` always
+       equals its session's, enforced by ``fk_attendance_session_snapshot``);
+    3. legacy records without a session for the faculty's subjects, student in another faculty.
+    """
+    def other_faculty_student():
+        return ~(
+            select(Student.id)
+            .where(Student.id == AttendanceRecord.student_id, Student.faculty_id == faculty_id)
+            .exists()
+        )
+
+    own_students = (
+        select(func.count())
+        .select_from(AttendanceRecord)
+        .join(Student, Student.id == AttendanceRecord.student_id)
+        .where(Student.faculty_id == faculty_id)
+    )
+    other_students_sessions = (
+        select(func.count())
+        .select_from(AttendanceRecord)
+        .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
+        .join(Subject, Subject.id == ClassSession.subject_id)
+        .where(Subject.faculty_id == faculty_id, other_faculty_student())
+    )
+    other_students_legacy = (
+        select(func.count())
+        .select_from(AttendanceRecord)
+        .join(Subject, Subject.id == AttendanceRecord.subject_id)
+        .where(AttendanceRecord.session_id.is_(None), Subject.faculty_id == faculty_id, other_faculty_student())
+    )
+    total = 0
+    for stmt in (own_students, other_students_sessions, other_students_legacy):
+        total += int((await db.execute(stmt)).scalar() or 0)
+    return total
+
+
 async def _faculty_references(db: AsyncSession, faculty_id: int) -> dict:
     """Count everything that references a faculty (directly or via its subjects/students)."""
 
     async def scalar(stmt) -> int:
         return int((await db.execute(stmt)).scalar() or 0)
 
-    student_ids = select(Student.id).where(Student.faculty_id == faculty_id)
     subject_ids = select(Subject.id).where(Subject.faculty_id == faculty_id)
 
     return {
@@ -74,14 +117,7 @@ async def _faculty_references(db: AsyncSession, faculty_id: int) -> dict:
                 )
             )
         ),
-        "attendance_records": await scalar(
-            select(func.count(AttendanceRecord.id)).where(
-                or_(
-                    AttendanceRecord.student_id.in_(student_ids),
-                    AttendanceRecord.subject_id.in_(subject_ids),
-                )
-            )
-        ),
+        "attendance_records": await _attendance_reference_count(db, faculty_id),
         "academic_events": await scalar(
             select(func.count(AcademicEvent.id)).where(
                 or_(

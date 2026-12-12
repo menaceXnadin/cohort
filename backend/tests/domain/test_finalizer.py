@@ -90,6 +90,18 @@ class TestFinalizeScope:
         assert (await get_session(db, unrecorded.id)).finalized_at is None
         assert (await get_session(db, held.id)).finalized_at is not None
 
+    async def test_absences_inserted_in_chunks(self, db, env, factory, frozen_now, monkeypatch):
+        """Large cohorts are inserted in chunks (asyncpg caps one statement at 32,767 parameters,
+        about 2,700 absence rows); every chunk's rows are created and counted."""
+        import app.services.auto_absent_service as svc
+        monkeypatch.setattr(svc, "INSERT_CHUNK_ROWS", 1)
+        held = await _held(factory, env)
+        frozen_now(at(WED, 18))
+        result = await auto_absent_service.run(db)
+        assert result["sessions_finalized"] == 1 and result["new_records_created"] == 3
+        assert _by_student(await records_for(db, held.id)) == {
+            s.id: ("absent", "system_auto") for s in (env.s1, env.s2, env.s3)}
+
     async def test_unrecorded_sessions_never_absented_even_after_many_runs(self, db, env, frozen_now):
         clock = frozen_now(at(MON, 18))
         await auto_absent_service.run(db)  # materializes Mon as scheduled

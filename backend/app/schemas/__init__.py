@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List, Dict, Any, Union
 from datetime import datetime
 from enum import Enum
@@ -211,13 +211,31 @@ class AttendanceRecordCreate(AttendanceRecordBase):
     subject_id: int
 
 class AttendanceRecord(AttendanceRecordBase):
+    """Read model for attendance_records rows (GET /face-recognition/my-attendance).
+
+    Every legal row must serialise: the auto-absent finalizer writes ``marked_by`` NULL,
+    ``marked_by`` is otherwise a users.id (returned as a string, as before), and the DB status
+    enum also holds ``excused`` / legacy ``cancelled``.
+    """
     id: int
     student_id: int
     subject_id: int
+    status: str
+    marked_by: Optional[str] = None
     created_at: datetime
     student: Student
     subject: Subject
-    
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _status_value(cls, v):
+        return getattr(v, "value", v)
+
+    @field_validator("marked_by", mode="before")
+    @classmethod
+    def _marked_by_str(cls, v):
+        return None if v is None else str(v)
+
     class Config:
         from_attributes = True
 

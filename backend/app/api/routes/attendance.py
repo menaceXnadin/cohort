@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import (
@@ -30,6 +30,8 @@ from app.api.dependencies import (
 )
 from app.core.clock import app_now, app_today
 from app.core.database import get_db
+from app.core.sql_utils import in_ids
+from app.api.routes.comprehensive import table_row_count
 from app.models import (
     AcademicEvent,
     AttendanceAuditLog,
@@ -201,7 +203,7 @@ async def _schedule_teachers(db: AsyncSession, schedule_ids: Iterable[Optional[i
     ids = sorted({i for i in schedule_ids if i is not None})
     if not ids:
         return {}
-    rows = await db.execute(select(ClassSchedule.id, ClassSchedule.teacher_id).where(ClassSchedule.id.in_(ids)))
+    rows = await db.execute(select(ClassSchedule.id, ClassSchedule.teacher_id).where(in_ids(ClassSchedule.id, ids)))
     return {sid: tid for sid, tid in rows.all()}
 
 
@@ -212,7 +214,7 @@ async def _teacher_names(db: AsyncSession, teacher_ids: Iterable[Optional[int]])
     rows = await db.execute(
         select(Teacher.id, Teacher.name, User.full_name)
         .outerjoin(User, User.id == Teacher.user_id)
-        .where(Teacher.id.in_(ids))
+        .where(in_ids(Teacher.id, ids))
     )
     return {tid: (full_name or name) for tid, name, full_name in rows.all()}
 
@@ -223,7 +225,7 @@ async def _record_counts(db: AsyncSession, session_ids: Iterable[int]) -> dict[i
         return {}
     rows = await db.execute(
         select(AttendanceRecord.session_id, AttendanceRecord.status, func.count(AttendanceRecord.id))
-        .where(AttendanceRecord.session_id.in_(ids))
+        .where(in_ids(AttendanceRecord.session_id, ids))
         .group_by(AttendanceRecord.session_id, AttendanceRecord.status)
     )
     out: dict[int, dict[str, int]] = {}
@@ -263,13 +265,13 @@ async def _serialize_sessions(db: AsyncSession, sessions: list[ClassSession]) ->
     subjects = {
         sid: (name, code)
         for sid, name, code in (await db.execute(
-            select(Subject.id, Subject.name, Subject.code).where(Subject.id.in_({s.subject_id for s in sessions}))
+            select(Subject.id, Subject.name, Subject.code).where(in_ids(Subject.id, {s.subject_id for s in sessions}))
         )).all()
     }
     faculties = {
         fid: name
         for fid, name in (await db.execute(
-            select(Faculty.id, Faculty.name).where(Faculty.id.in_({s.faculty_id for s in sessions}))
+            select(Faculty.id, Faculty.name).where(in_ids(Faculty.id, {s.faculty_id for s in sessions if s.faculty_id is not None}))
         )).all()
     }
     sched_teacher = await _schedule_teachers(db, (s.schedule_id for s in sessions))
@@ -334,7 +336,7 @@ async def _register_students(db: AsyncSession, session: ClassSession) -> list[di
     rows = (await db.execute(
         select(Student.id, Student.student_id, User.full_name, User.email, Student.semester, Student.faculty_id)
         .join(User, User.id == Student.user_id)
-        .where(Student.id.in_(ids))
+        .where(in_ids(Student.id, ids))
         .order_by(User.full_name, Student.id)
     )).all()
     out = []
@@ -431,7 +433,7 @@ async def _cohort_of_students(db: AsyncSession, student_ids: list[Any]) -> tuple
     if not ids:
         raise _bad_request("No valid student ids provided")
     rows = (await db.execute(
-        select(Student.faculty_id, Student.semester).where(Student.id.in_(ids)).distinct()
+        select(Student.faculty_id, Student.semester).where(in_ids(Student.id, ids)).distinct()
     )).all()
     if not rows:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Student {ids[0]} not found")
@@ -510,87 +512,99 @@ async def get_attendance_records(
         if not teacher_cohorts:
             return {"records": [], "total": 0, "hasMore": False}
 
-    query = select(
-        AttendanceRecord,
-        Student.student_id.label('student_number'),
-        User.full_name.label('student_name'),
-        Subject.name.label('subject_name'),
-        Subject.code.label('subject_code'),
-        AcademicEvent.id.label('cancelled_event_id'),
-        AcademicEvent.notification_settings.op('->>')('cancellation_reason').label('cancellation_reason'),
-        ClassSession.status.label('session_status'),
-        ClassSession.cancellation_reason.label('session_cancellation_reason'),
-    ).join(
-        Student, AttendanceRecord.student_id == Student.id
-    ).join(
-        User, Student.user_id == User.id
-    ).outerjoin(
-        Subject, AttendanceRecord.subject_id == Subject.id
-    ).outerjoin(
-        ClassSession, ClassSession.id == AttendanceRecord.session_id
-    ).outerjoin(
-        ClassSchedule, and_(
-            ClassSchedule.subject_id == Subject.id,
-            ClassSchedule.faculty_id == Student.faculty_id
-        )
-    ).outerjoin(
-        AcademicEvent, and_(
-            AcademicEvent.subject_id == AttendanceRecord.subject_id,
-            func.date(AcademicEvent.start_date) == AttendanceRecord.date,
-            AcademicEvent.event_type == EventType.CANCELLED_CLASS,
-            AcademicEvent.is_active == True
-        )
-    )
-
-    conditions = []
+    query_filters = []
     if teacher_cohorts is not None:
-        conditions.append(or_(*[
+        query_filters.append(or_(*[
             and_(Student.faculty_id == fid, Student.semester == sem) for fid, sem in sorted(teacher_cohorts)
         ]))
     if student_id:
-        conditions.append(AttendanceRecord.student_id == student_id)
+        query_filters.append(AttendanceRecord.student_id == student_id)
     if subject_id:
-        conditions.append(AttendanceRecord.subject_id == subject_id)
+        query_filters.append(AttendanceRecord.subject_id == subject_id)
     if faculty_id:
-        conditions.append(Student.faculty_id == faculty_id)
+        query_filters.append(Student.faculty_id == faculty_id)
     if semester:
-        conditions.append(ClassSchedule.semester == semester)
+        # A record matches when a timetable row of its subject for the student's faculty has
+        # that semester (EXISTS instead of the old row-multiplying join + DISTINCT).
+        query_filters.append(
+            select(ClassSchedule.id).where(
+                ClassSchedule.subject_id == AttendanceRecord.subject_id,
+                ClassSchedule.faculty_id == Student.faculty_id,
+                ClassSchedule.semester == semester,
+            ).exists()
+        )
     if status:
         status_lower = status.lower()
         if status_lower in ['present', 'absent', 'late', 'excused', 'cancelled']:
-            conditions.append(AttendanceRecord.status == status_lower)
+            query_filters.append(AttendanceRecord.status == status_lower)
     if date:
-        conditions.append(AttendanceRecord.date == _parse_date(date))
+        query_filters.append(AttendanceRecord.date == _parse_date(date))
     if start_date and end_date:
         start = _parse_date(start_date, "start_date")
         end = _parse_date(end_date, "end_date")
-        conditions.append(and_(AttendanceRecord.date >= start, AttendanceRecord.date <= end))
+        query_filters.append(and_(AttendanceRecord.date >= start, AttendanceRecord.date <= end))
     if search:
         pattern = f"%{search.lower()}%"
-        conditions.append(or_(
+        query_filters.append(or_(
             func.lower(User.full_name).like(pattern),
             func.lower(Student.student_id).like(pattern)
         ))
 
-    if conditions:
-        query = query.where(and_(*conditions))
-    query = query.distinct()  # the ClassSchedule join can duplicate rows
+    def _filtered(stmt):
+        stmt = stmt.select_from(AttendanceRecord).join(
+            Student, AttendanceRecord.student_id == Student.id
+        ).join(User, Student.user_id == User.id)
+        return stmt.where(*query_filters) if query_filters else stmt
 
-    count_query = select(func.count(func.distinct(AttendanceRecord.id))).select_from(AttendanceRecord)
-    count_query = count_query.join(Student, AttendanceRecord.student_id == Student.id)
-    count_query = count_query.join(User, Student.user_id == User.id)
-    count_query = count_query.outerjoin(Subject, AttendanceRecord.subject_id == Subject.id)
-    count_query = count_query.outerjoin(
-        ClassSchedule, and_(
-            ClassSchedule.subject_id == Subject.id,
-            ClassSchedule.faculty_id == Student.faculty_id
-        )
+    if query_filters:
+        total_count = int((await db.execute(_filtered(select(func.count())))).scalar() or 0)
+    else:  # unfiltered admin listing: planner estimate on very large tables (see table_row_count)
+        total_count = await table_row_count(db, AttendanceRecord)
+
+    # Page of ids first (filters + order + limit only), then details for just those rows.
+    page = (
+        _filtered(select(AttendanceRecord.id))
+        .order_by(AttendanceRecord.date.desc(), AttendanceRecord.id.desc())
+        .offset(skip).limit(limit)
+        .subquery("page")
     )
-    if conditions:
-        count_query = count_query.where(and_(*conditions))
-    total_count = (await db.execute(count_query)).scalar() or 0
-
-    query = query.order_by(AttendanceRecord.date.desc(), AttendanceRecord.id.desc()).offset(skip).limit(limit)
+    # One active cancelled-class event per record (several events per day are legal).
+    event = (
+        select(
+            AcademicEvent.id.label("event_id"),
+            AcademicEvent.notification_settings.op('->>')('cancellation_reason').label("reason"),
+        )
+        .where(
+            AcademicEvent.subject_id == AttendanceRecord.subject_id,
+            func.date(AcademicEvent.start_date) == AttendanceRecord.date,
+            AcademicEvent.event_type == EventType.CANCELLED_CLASS,
+            AcademicEvent.is_active == True,
+        )
+        .order_by(AcademicEvent.id)
+        .limit(1)
+        .lateral("cancel_event")
+    )
+    query = (
+        select(
+            AttendanceRecord,
+            Student.student_id.label('student_number'),
+            User.full_name.label('student_name'),
+            Subject.name.label('subject_name'),
+            Subject.code.label('subject_code'),
+            event.c.event_id.label('cancelled_event_id'),
+            event.c.reason.label('cancellation_reason'),
+            ClassSession.status.label('session_status'),
+            ClassSession.cancellation_reason.label('session_cancellation_reason'),
+        )
+        .select_from(page)
+        .join(AttendanceRecord, AttendanceRecord.id == page.c.id)
+        .join(Student, AttendanceRecord.student_id == Student.id)
+        .join(User, Student.user_id == User.id)
+        .outerjoin(Subject, AttendanceRecord.subject_id == Subject.id)
+        .outerjoin(ClassSession, ClassSession.id == AttendanceRecord.session_id)
+        .outerjoin(event, true())
+        .order_by(AttendanceRecord.date.desc(), AttendanceRecord.id.desc())
+    )
     records = (await db.execute(query)).all()
 
     attendance_list = []
@@ -678,17 +692,21 @@ async def get_attendance_summary(
                 day_counts = Counter(d["status"] for d in days)
         else:
             ids = None
+            cohort_scope: dict[str, int] = {}
             if not has_role(current_user, "admin"):
                 teacher = await get_teacher_for_user(db, current_user)
                 cohorts = await get_teacher_cohorts(db, teacher.id) if teacher is not None else set()
                 ids = []
-                if cohorts:
+                if len(cohorts) == 1:  # one cohort: filter in SQL instead of passing an id list
+                    (fid, sem), = cohorts
+                    ids, cohort_scope = None, {"faculty_id": fid, "semester": sem}
+                elif cohorts:
                     ids = [r[0] for r in (await db.execute(
                         select(Student.id).where(or_(*[
                             and_(Student.faculty_id == f, Student.semester == s) for f, s in cohorts
                         ]))
                     )).all()]
-            agg = await compute_students_overall(db, student_ids=ids, term_id=term_id, as_of=as_of)
+            agg = await compute_students_overall(db, student_ids=ids, term_id=term_id, as_of=as_of, **cohort_scope)
             overall = agg["aggregate"]
             term = agg["term"]
             term_state = agg["term_state"]

@@ -19,7 +19,7 @@ class ClassSchedule(Base):
     """
     __tablename__ = "class_schedules"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     
     # Subject and Faculty relationships
     # Ensure DB-level cascades so schedules are removed when the parent is deleted
@@ -61,6 +61,7 @@ class ClassSchedule(Base):
         # Added by revision o20261018_class_sessions
         CheckConstraint('end_time > start_time', name='ck_class_schedule_time_order'),
         Index('idx_class_schedules_teacher_id', 'teacher_id'),
+        Index('ix_class_schedules_subject_id', 'subject_id'),
     )
     
     def __repr__(self):

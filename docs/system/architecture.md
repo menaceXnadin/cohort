@@ -16,7 +16,7 @@ FastAPI backend (uvicorn :8000)  ──►  PostgreSQL 17 "attendancedb" (TZ Asi
 ```
 
 - **Frontend:** `frontend/`, built with React 18, TypeScript, Vite, Tailwind, shadcn/Radix and TanStack Query. The UI follows Microsoft Teams / Fluent 2 styling. MediaPipe detects and captures faces in the browser, and the backend does the matching. Details are in [frontend.md](frontend.md).
-- **Backend:** `backend/app/`, running FastAPI with SQLAlchemy 2 async (asyncpg), Alembic, InsightFace + onnxruntime and bcrypt/JWT. Python 3.13 in `backend/venv`; `backend/requirements.txt` pins the versions installed there (only the packages the code imports). The face engine is described in [face-verification.md](face-verification.md) §2–§3; `backend/scripts/calibrate_face_threshold.py` calibrates the match threshold from labelled photos.
+- **Backend:** `backend/app/`, running FastAPI with SQLAlchemy 2 async (asyncpg), Alembic, InsightFace + onnxruntime and bcrypt/JWT. Python 3.13 in `backend/venv`; `backend/requirements.txt` pins the versions installed there (only the packages the code imports). The face engine is described in [face-verification.md](face-verification.md) §2–§3; `backend/scripts/calibrate_face_threshold.py` calibrates the match threshold from labelled photos; `backend/scripts/loadtest/` builds and profiles a 50,000-student database (see [testing.md](testing.md)).
 - **Database:** see [database.md](database.md). All endpoints are listed in [api-reference.md](api-reference.md).
 
 ## Backend layout (`backend/app`)
@@ -28,6 +28,7 @@ FastAPI backend (uvicorn :8000)  ──►  PostgreSQL 17 "attendancedb" (TZ Asi
 | `core/database.py` | Async engine, `AsyncSessionLocal`, `get_db` dependency, `Base` |
 | `core/security.py` | bcrypt hashing; `create_access_token` (HS256, `sub` = user id, `role`) |
 | `core/clock.py` | **The only clock**: `app_now()`, `app_today()`, `combine_local`, `local_naive`, `set_now_provider` |
+| `core/sql_utils.py` | `in_ids(col, ids)`: `col = ANY(:ids)` with one array parameter. Use it for any id list that grows with students, sessions or records: asyncpg caps a statement at 32,767 parameters, so an expanding `IN` crashes at university scale |
 | `api/dependencies.py` | Auth: `get_current_user` (HTTPBearer → JWT → user, and checks that the role matches the DB), `get_current_student`/`get_current_teacher`/`get_current_admin`, `require_admin_role`, `require_roles(...)`, `require_teacher_or_admin`, `require_debug_admin`, `has_role`/`role_of`, `resolve_student_scope`, `get_teacher_cohorts` |
 | `api/routes/*.py` | One router per area (attendance, teacher_dashboard, schedules, face_recognition, student_attendance, analytics, admin_semester_config, system_settings, auto_absent_trigger, …) |
 | `api/calendar.py` | Calendar event CRUD (`/api/calendar/*`), which reconciles sessions when events change |

@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import get_current_student, get_current_user, require_admin_or_teacher, require_face_engine
 from app.core.database import get_db
@@ -291,15 +292,21 @@ async def get_my_attendance(
     db: AsyncSession = Depends(get_db)
 ):
     """Get current student's attendance records."""
+    # The schema nests student (with user) and subject: load them eagerly, since lazy loads
+    # cannot run during serialisation on an async session.
     result = await db.execute(
         select(AttendanceRecord)
         .where(AttendanceRecord.student_id == current_student.id)
-        .order_by(AttendanceRecord.date.desc())
+        .options(
+            selectinload(AttendanceRecord.student).selectinload(Student.user),
+            selectinload(AttendanceRecord.subject),
+        )
+        .order_by(AttendanceRecord.date.desc(), AttendanceRecord.id.desc())
         .limit(50)
     )
 
     attendance_records = result.scalars().all()
-    return [AttendanceRecordSchema.from_orm(record) for record in attendance_records]
+    return [AttendanceRecordSchema.model_validate(record) for record in attendance_records]
 
 
 # ============================================================================ quality feedback

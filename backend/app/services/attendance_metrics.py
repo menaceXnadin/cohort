@@ -29,14 +29,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 from datetime import date, datetime, time
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, literal, or_, select
 
 from app.core.clock import app_now
+from app.core.sql_utils import in_ids
 from app.models import (
     AttendanceRecord,
+    AttendanceStatus,
     ClassSession,
     SessionStatus,
     Student,
@@ -61,6 +64,9 @@ from app.services.instructional_calendar import compute_day_status, daterange, l
 from app.services.term_service import Term, TermContext, get_term_context, load_terms
 
 COUNTABLE_STATUSES = frozenset({"present", "late", "absent"})
+# every value of the DB enum ``attendance_status`` (``cancelled`` is legacy-only, never tallied)
+ALL_STATUSES = ("present", "late", "absent", "excused", "cancelled")
+_STATUS_INDEX = {s: i for i, s in enumerate(ALL_STATUSES)}
 
 # ============================================================================ pure core
 
@@ -86,8 +92,12 @@ class Counts:
     unrecorded: int = 0
 
     def add(self, other: "Counts") -> "Counts":
-        for f in ("present", "late", "absent", "excused", "cancelled_sessions", "unrecorded"):
-            setattr(self, f, getattr(self, f) + getattr(other, f))
+        self.present += other.present
+        self.late += other.late
+        self.absent += other.absent
+        self.excused += other.excused
+        self.cancelled_sessions += other.cancelled_sessions
+        self.unrecorded += other.unrecorded
         return self
 
     def add_record(self, status: str, session_status: str, n: int = 1) -> None:
@@ -99,12 +109,28 @@ class Counts:
             self.excused += n
 
 
+@lru_cache(maxsize=65536)
+def _cached_eligibility_band(attended: int, considered: int, minimum_percentage: Any, bands: tuple):
+    return eligible(attended, considered, minimum_percentage), band_for_fraction(attended, considered, bands)
+
+
+def _eligibility_band(attended: int, considered: int, policy: AttendancePolicy):
+    """(eligible, band) on the exact fraction. Memoized per (attended, considered, policy): batch
+    calls summarize hundreds of thousands of subject blocks that share few distinct fractions,
+    and the exact ``Fraction`` comparisons dominated their run time."""
+    try:
+        return _cached_eligibility_band(attended, considered, policy.minimum_percentage, policy.bands)
+    except TypeError:  # unhashable policy values: compute directly
+        return (eligible(attended, considered, policy.minimum_percentage),
+                band_for_fraction(attended, considered, policy.bands))
+
+
 def summarize_counts(c: Counts, policy: AttendancePolicy) -> dict[str, Any]:
     """Rule §8 + §13.12 output block for one subject / overall (pure)."""
     considered = c.present + c.late + c.absent
     attended = c.present + (c.late if policy.late_counts_as_attended else 0)
     pct = display_percentage(attended, considered)
-    band = band_for_fraction(attended, considered, policy.bands)
+    is_eligible, band = _eligibility_band(attended, considered, policy)
     return {
         # new fields (Rule §13.12)
         "percentage": pct,
@@ -117,7 +143,7 @@ def summarize_counts(c: Counts, policy: AttendancePolicy) -> dict[str, Any]:
         "excused": c.excused,
         "cancelled_sessions": c.cancelled_sessions,
         "unrecorded": c.unrecorded,
-        "eligible": eligible(attended, considered, policy.minimum_percentage),
+        "eligible": is_eligible,
         "eligibility_provisional": c.unrecorded > 0,
         "band": band.name if band else None,
         "band_label": band.label if band else None,
@@ -410,6 +436,100 @@ async def compute_student_metrics(
 # ============================================================================ batch: many students
 
 
+async def _batch_record_tallies(db, *, scope: list, student_ids: Optional[Sequence[int]], subject_id: Optional[int],
+                                start: date, end: date):
+    """``(held_counts, extra)``: ``held_counts[(student_id, subject_id)]`` = record counts per
+    status (``ALL_STATUSES`` order) in held sessions, ``extra[(student_id, subject_id)][(record_status,
+    session_status)]`` = counts in sessions that are not held; over the non-excluded
+    records of the scoped students in ``[start, end]`` dated on/after each student's enrollment
+    start — the record half of :func:`_batch_subject_counts`, for up to millions of records.
+
+    Joining every record to its session and student made the school-wide call scan and hash
+    the whole table (about a minute at 13.8M records). The same tallies are built from three
+    grouped queries combined linearly (``Counts.add_record`` is additive in ``n``):
+
+    1. per (student, subject): the record count by status, every session assumed held (no join;
+       an index-only scan in (student_id, subject_id) order, one row per student and subject);
+    2. records of the window's NOT-held sessions (few), looked up per session: moved from
+       "held" to the real session status;
+    3. records dated before their student's enrollment start, looked up per student enrolled
+       after ``start`` (usually none): removed.
+
+    ``attendance_records.subject_id``/``date`` equal the session's ``subject_id``/``session_date``
+    (composite FK ``fk_attendance_session_snapshot``), so the record columns can stand in for the
+    session's. A pair whose records all fall before enrollment nets to zero; the caller skips it
+    so subject rows match the joined query exactly.
+    """
+    held = str(SessionStatus.held)
+    if student_ids is not None:
+        in_scope = in_ids(AttendanceRecord.student_id, student_ids)
+    elif scope:
+        in_scope = AttendanceRecord.student_id.in_(select(Student.id).where(*scope))
+    else:
+        in_scope = None
+
+    window = [
+        AttendanceRecord.excluded_from_metrics.is_(False),
+        AttendanceRecord.session_id.isnot(None),
+        AttendanceRecord.date >= start,
+        AttendanceRecord.date <= end,
+    ]
+    if subject_id is not None:
+        window.append(AttendanceRecord.subject_id == subject_id)
+    base = window + ([in_scope] if in_scope is not None else [])
+    # (student, subject) -> record counts per status (in ALL_STATUSES order) assumed held, plus
+    # the corrections keyed (record status, real session status).
+    held_counts: dict[tuple[int, int], list[int]] = {}
+    extra: dict[tuple[int, int], dict[tuple[str, str], int]] = defaultdict(lambda: defaultdict(int))
+    pivot = [func.count().filter(AttendanceRecord.status == AttendanceStatus(st)) for st in ALL_STATUSES]
+    for sid, subj, *ns in (await db.execute(
+        select(AttendanceRecord.student_id, AttendanceRecord.subject_id, *pivot)
+        .where(*base)
+        .group_by(AttendanceRecord.student_id, AttendanceRecord.subject_id)
+    )).all():
+        held_counts[(sid, subj)] = [int(n) for n in ns]
+
+    per_session = (
+        select(AttendanceRecord.student_id.label("sid"), AttendanceRecord.status.label("rstatus"),
+               func.count().label("n"))
+        .where(AttendanceRecord.session_id == ClassSession.id, AttendanceRecord.excluded_from_metrics.is_(False))
+        .group_by(AttendanceRecord.student_id, AttendanceRecord.status)
+        .lateral()
+    )
+    not_held = (select(per_session.c.sid, ClassSession.subject_id, per_session.c.rstatus, ClassSession.status,
+                       per_session.c.n)
+                .select_from(ClassSession).join(per_session, literal(True))
+                .where(ClassSession.status != held, ClassSession.session_date >= start,
+                       ClassSession.session_date <= end))
+    if subject_id is not None:
+        not_held = not_held.where(ClassSession.subject_id == subject_id)
+    for sid, subj, rstatus, sstatus, n in (await db.execute(not_held)).all():
+        if (sid, subj) not in held_counts:  # a student outside the scope
+            continue
+        rs = _status_str(rstatus)
+        held_counts[(sid, subj)][_STATUS_INDEX[rs]] -= int(n)
+        extra[(sid, subj)][(rs, str(sstatus))] += int(n)
+
+    es = enrollment_start_sql()
+    per_student = (
+        select(ClassSession.subject_id.label("subj"), AttendanceRecord.status.label("rstatus"),
+               ClassSession.status.label("sstatus"), func.count().label("n"))
+        .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
+        .where(AttendanceRecord.student_id == Student.id, *window, AttendanceRecord.date < es)  # scope: outer
+        .group_by(ClassSession.subject_id, AttendanceRecord.status, ClassSession.status)
+        .lateral()
+    )
+    late_joiners = (select(Student.id, *per_student.c).select_from(Student).join(per_student, literal(True))
+                    .where(*scope, es > start))
+    for sid, subj, rstatus, sstatus, n in (await db.execute(late_joiners)).all():
+        rs, ss = _status_str(rstatus), str(sstatus)
+        if ss == held:
+            held_counts[(sid, subj)][_STATUS_INDEX[rs]] -= int(n)
+        else:
+            extra[(sid, subj)][(rs, ss)] -= int(n)
+    return held_counts, extra
+
+
 async def _batch_subject_counts(
     db,
     *,
@@ -423,7 +543,7 @@ async def _batch_subject_counts(
     policy: AttendancePolicy,
     now: datetime,
 ) -> tuple[TermContext, list, dict[int, dict[int, Counts]]]:
-    """Per-student, per-subject Rule §8 tallies for many students in 4 queries.
+    """Per-student, per-subject Rule §8 tallies for many students in 6 queries (any count).
 
     Same countable definition as :func:`compute_student_metrics` (held session, not excluded,
     term window clipped to ``max(term.start, enrollment_start)`` .. ``min(term.end, as_of)``);
@@ -435,13 +555,16 @@ async def _batch_subject_counts(
     stmt = (select(Student.id, Student.faculty_id, Student.semester, Student.enrolled_on, Student.cohort_since,
                    Student.created_at, User.is_active)
             .join(User, User.id == Student.user_id, isouter=True))
+    # Student scope as WHERE clauses on ``students``: reused by the records query below so no id
+    # list is ever expanded into bind parameters (asyncpg caps a statement at 32,767).
+    scope = []
     if student_ids is not None:
-        stmt = stmt.where(Student.id.in_(list(student_ids)))
+        scope.append(in_ids(Student.id, student_ids))
     if faculty_id is not None:
-        stmt = stmt.where(Student.faculty_id == faculty_id)
+        scope.append(Student.faculty_id == faculty_id)
     if semester is not None:
-        stmt = stmt.where(Student.semester == semester)
-    students = (await db.execute(stmt)).all()
+        scope.append(Student.semester == semester)
+    students = (await db.execute(stmt.where(*scope))).all()
     by_subject: dict[int, dict[int, Counts]] = {s.id: defaultdict(Counts) for s in students}
     if ctx.term is None or not students:
         return ctx, students, by_subject
@@ -449,24 +572,21 @@ async def _batch_subject_counts(
     if term_end < term_start:
         return ctx, students, by_subject
 
-    rec_stmt = (
-        select(AttendanceRecord.student_id, ClassSession.subject_id, AttendanceRecord.status, ClassSession.status,
-               func.count())
-        .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
-        .join(Student, Student.id == AttendanceRecord.student_id)
-        .where(
-            AttendanceRecord.student_id.in_(list(by_subject)),
-            AttendanceRecord.excluded_from_metrics.is_(False),
-            ClassSession.session_date >= term_start,
-            ClassSession.session_date <= term_end,
-            ClassSession.session_date >= enrollment_start_sql(),
-        )
-        .group_by(AttendanceRecord.student_id, ClassSession.subject_id, AttendanceRecord.status, ClassSession.status)
-    )
-    if subject_id is not None:
-        rec_stmt = rec_stmt.where(ClassSession.subject_id == subject_id)
-    for sid, subj, rstatus, sstatus, n in (await db.execute(rec_stmt)).all():
-        by_subject[sid][subj].add_record(_status_str(rstatus), sstatus, int(n))
+    held_counts, extra = await _batch_record_tallies(
+        db, scope=scope, student_ids=student_ids, subject_id=subject_id, start=term_start, end=term_end)
+    held = str(SessionStatus.held)
+    for (sid, subj), counts in held_counts.items():
+        moved = extra.get((sid, subj))
+        if not any(counts) and not (moved and any(moved.values())):
+            continue  # every record of the pair was before enrollment: no row (as the joined query)
+        bucket = by_subject[sid][subj]
+        for status, n in zip(ALL_STATUSES, counts):
+            if n:
+                bucket.add_record(status, held, n)
+        if moved:
+            for (rstatus, sstatus), n in moved.items():
+                if n:
+                    bucket.add_record(rstatus, sstatus, n)
 
     cohorts = {(s.faculty_id, s.semester) for s in students if s.faculty_id is not None}
     if cohorts:
@@ -481,16 +601,31 @@ async def _batch_subject_counts(
             cancelled, unrecorded = _session_flags(sstatus, sdate, end_t, now, policy.finalize_grace_minutes,
                                                    policy.tracking_start_date)
             by_cohort[(f, sem)].append((subj, sdate, cancelled, unrecorded))
+        # Students of one cohort usually share a roster start: tally each (cohort, roster start,
+        # active) combination once and add the result to every matching student, instead of
+        # walking every cohort session per student (students x sessions).
+        tallies: dict[tuple, dict[int, tuple[int, int]]] = {}
         for s in students:
             rs = _roster_start(enrollment_start_for(s.enrolled_on, s.created_at), s.cohort_since)
-            for subj, sdate, cancelled, unrecorded in by_cohort.get((s.faculty_id, s.semester), ()):
-                if rs is not None and sdate < rs:
-                    continue
-                bucket = by_subject[s.id][subj]  # every subject with a cohort session gets a row
-                if cancelled:
-                    bucket.cancelled_sessions += 1
-                elif unrecorded and s.is_active is not False:
-                    bucket.unrecorded += 1
+            active = s.is_active is not False
+            key = (s.faculty_id, s.semester, rs, active)
+            per_subj = tallies.get(key)
+            if per_subj is None:
+                acc: dict[int, list[int]] = {}
+                for subj, sdate, cancelled, unrecorded in by_cohort.get((s.faculty_id, s.semester), ()):
+                    if rs is not None and sdate < rs:
+                        continue
+                    t = acc.setdefault(subj, [0, 0])  # every subject with a cohort session gets a row
+                    if cancelled:
+                        t[0] += 1
+                    elif unrecorded and active:
+                        t[1] += 1
+                per_subj = tallies[key] = {subj: (c, u) for subj, (c, u) in acc.items()}
+            student_subjects = by_subject[s.id]
+            for subj, (c, u) in per_subj.items():
+                bucket = student_subjects[subj]
+                bucket.cancelled_sessions += c
+                bucket.unrecorded += u
     return ctx, students, by_subject
 
 
@@ -522,12 +657,18 @@ async def compute_students_overall(
         term_id=term_id, as_of=as_of, policy=policy, now=now)
     out: dict[str, Any] = {"term": ctx.term.summary() if ctx.term else None, "term_state": ctx.state, "students": {}}
     agg = Counts()
+    late_attends = policy.late_counts_as_attended
+    eligible_memo: dict[tuple[int, int], Optional[bool]] = {}
     for s in students:
         total = Counts()
         subject_summaries = []
         for c in by_subject[s.id].values():
             total.add(c)
-            subject_summaries.append(summarize_counts(c, policy))
+            # only each subject's ``eligible`` feeds the overall decision: skip the full block
+            key = (c.present + (c.late if late_attends else 0), c.present + c.late + c.absent)  # attended, considered
+            if key not in eligible_memo:
+                eligible_memo[key] = _eligibility_band(key[0], key[1], policy)[0]
+            subject_summaries.append({"eligible": eligible_memo[key]})
         agg.add(total)
         out["students"][s.id] = apply_overall_eligibility(summarize_counts(total, policy), subject_summaries)
     out["aggregate"] = apply_overall_eligibility(summarize_counts(agg, policy), out["students"].values())
@@ -569,6 +710,89 @@ async def compute_students_by_subject(
         rows.sort(key=lambda r: ((r["subject_name"] or "").lower(), r["subject_id"]))
         out["students"][s.id] = rows
     return out
+
+
+# ============================================================================ batch: streaks
+
+
+async def compute_streaks_batch(
+    db,
+    *,
+    faculty_id: Optional[int] = None,
+    term_id: Optional[int] = None,
+    policy: Optional[AttendancePolicy] = None,
+    now: Optional[datetime] = None,
+) -> dict[int, dict[str, int]]:
+    """Rule §8 streaks (``{"current", "longest"}``) for every student (optionally one faculty)
+    over the reporting term up to today, computed in SQL so only one row per student leaves the
+    database. Students without a countable record are absent from the result (streak 0/0).
+
+    Same definition as :func:`compute_streaks` over :func:`day_flags_from_records`: a class day is
+    a day with >= 1 countable record (held session, present/late/absent, not excluded, on/after
+    the enrollment start); it is "ok" when every countable record that day is attended; runs
+    are counted with running sums (see :func:`_streaks_from_days`).
+    """
+    now = now or app_now()
+    policy = policy or await get_attendance_policy(db)
+    ctx = await get_term_context(db, as_of=now.date(), term_id=term_id)
+    if ctx.term is None:
+        return {}
+    start, end = ctx.term.start_date, min(ctx.term.end_date, now.date())
+    if end < start:
+        return {}
+    # Per student (LATERAL): an index range scan of that student's records in the window, with
+    # the student's own enrollment clip and no join per record; the session condition is a
+    # hashed NOT IN over the window's few NOT-held sessions.
+    not_held = select(ClassSession.id).where(
+        ClassSession.status != SessionStatus.held.value, ClassSession.session_date >= start,
+        ClassSession.session_date <= end)
+    per_student = (
+        select(AttendanceRecord.date.label("d"),
+               func.bool_and(AttendanceRecord.status.in_(sorted(attended_statuses(policy)))).label("ok"))
+        .where(
+            AttendanceRecord.student_id == Student.id,
+            AttendanceRecord.excluded_from_metrics.is_(False),
+            AttendanceRecord.session_id.isnot(None),
+            AttendanceRecord.status.in_(sorted(COUNTABLE_STATUSES)),
+            AttendanceRecord.session_id.not_in(not_held),
+            # attendance_records.date = class_sessions.session_date (fk_attendance_session_snapshot)
+            AttendanceRecord.date >= start,
+            AttendanceRecord.date <= end,
+            AttendanceRecord.date >= enrollment_start_sql(),
+        )
+        .group_by(AttendanceRecord.date)
+        .lateral()
+    )
+    days = select(Student.id.label("sid"), per_student.c.d, per_student.c.ok).select_from(Student).join(
+        per_student, literal(True))
+    if faculty_id is not None:
+        days = days.where(Student.faculty_id == faculty_id)
+    return await _streaks_from_days(db, days.subquery())
+
+
+async def _streaks_from_days(db, days) -> dict[int, dict[str, int]]:
+    """Rule §8 streaks over ``days(sid, d, ok)`` (one row per class day), in one ordered pass.
+
+    ``ok_so_far`` = ok days up to and including the day; ``ok_at_last_bad`` = ``ok_so_far`` at
+    the latest not-ok day so far (0 before any). The run ending on a day is their difference, so
+    longest = max of it and current = total ok days - ``ok_so_far`` at the last not-ok day: the
+    same numbers as :func:`compute_streaks`. Both windows share the (sid, d) order, so the
+    grouped rows are never re-sorted or hashed."""
+    by_day = {"partition_by": days.c.sid, "order_by": days.c.d}
+    running = select(days.c.sid, days.c.d, days.c.ok,
+                     func.count().filter(days.c.ok).over(**by_day).label("ok_so_far")).subquery()
+    marked = select(
+        running.c.sid, running.c.ok_so_far,
+        func.max(case((running.c.ok, 0), else_=running.c.ok_so_far)).over(
+            partition_by=running.c.sid, order_by=running.c.d).label("ok_at_last_bad"),
+    ).subquery()
+    rows = (await db.execute(
+        select(marked.c.sid,
+               func.max(marked.c.ok_so_far - marked.c.ok_at_last_bad),
+               func.max(marked.c.ok_so_far) - func.max(marked.c.ok_at_last_bad))
+        .group_by(marked.c.sid)
+    )).all()
+    return {sid: {"current": int(current or 0), "longest": int(longest or 0)} for sid, longest, current in rows}
 
 
 # ============================================================================ cohort x subject
@@ -621,7 +845,7 @@ async def compute_cohort_subject_metrics(
             .join(ClassSession, ClassSession.id == AttendanceRecord.session_id)
             .join(Student, Student.id == AttendanceRecord.student_id)
             .where(
-                AttendanceRecord.student_id.in_(list(counts)),
+                in_ids(AttendanceRecord.student_id, counts),
                 AttendanceRecord.excluded_from_metrics.is_(False),
                 ClassSession.subject_id == subject_id,
                 ClassSession.session_date >= start,
@@ -791,6 +1015,7 @@ __all__ = [
     "compute_student_metrics",
     "compute_students_overall",
     "compute_students_by_subject",
+    "compute_streaks_batch",
     "compute_cohort_subject_metrics",
     "compute_student_day_statuses",
 ]

@@ -69,6 +69,7 @@ class AuditAction(enum.StrEnum):
     session_cancelled = "session_cancelled"
     session_uncancelled = "session_uncancelled"
     session_submitted = "session_submitted"
+    session_created = "session_created"  # make-up session created
     finalize = "finalize"
     legacy_backfill = "legacy_backfill"
     metrics_exclusion = "metrics_exclusion"
@@ -145,7 +146,8 @@ class ClassSession(Base):
     cancelled_by_user = relationship("User", foreign_keys=[cancelled_by])
     cancelled_by_event = relationship("AcademicEvent", foreign_keys=[cancelled_by_event_id])
     attendance_records = relationship(
-        "AttendanceRecord", back_populates="session", passive_deletes="all"
+        "AttendanceRecord", back_populates="session", passive_deletes="all",
+        foreign_keys="AttendanceRecord.session_id",
     )
 
     __table_args__ = (
@@ -161,6 +163,8 @@ class ClassSession(Base):
             unique=True,
             postgresql_where=text("schedule_id IS NOT NULL AND kind = 'regular'"),
         ),
+        # Target of attendance_records.fk_attendance_session_snapshot (q20261212_schema_cleanup).
+        UniqueConstraint("id", "subject_id", "session_date", name="uq_class_session_id_subject_date"),
         Index("ix_class_sessions_session_date", "session_date"),
         Index("ix_class_sessions_cohort_date", "faculty_id", "semester", "session_date"),
         Index("ix_class_sessions_status", "status"),
@@ -209,6 +213,7 @@ class AttendanceAuditLog(Base):
     changed_by_user = relationship("User", foreign_keys=[changed_by])
 
     __table_args__ = (
+        CheckConstraint(_in_check("action", AuditAction), name="ck_audit_action"),
         Index("ix_attendance_audit_log_record", "attendance_record_id"),
         Index("ix_attendance_audit_log_session", "session_id"),
         Index("ix_attendance_audit_log_changed_at", "changed_at"),

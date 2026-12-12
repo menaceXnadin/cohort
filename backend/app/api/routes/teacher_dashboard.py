@@ -17,6 +17,7 @@ All "today/now" values come from ``app.core.clock``.
 """
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Body
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, desc, distinct, update, text
 from sqlalchemy.orm import selectinload, joinedload
@@ -24,6 +25,7 @@ from typing import List, Dict, Any, Optional, Iterable
 from datetime import datetime, date, time, timedelta
 from app.core.clock import app_now, app_today, local_naive
 from app.core.database import get_db
+from app.core.sql_utils import in_ids
 from app.models import (
     Teacher, ClassSchedule, Subject, AttendanceRecord, Student, Faculty,
     AttendanceStatus, AttendanceMethod, User, UserRole, AcademicEvent,
@@ -217,7 +219,7 @@ async def _schedule_teachers(db: AsyncSession, sessions: Iterable[ClassSession])
     ids = {s.schedule_id for s in sessions if s.schedule_id is not None}
     if not ids:
         return {}
-    rows = await db.execute(select(ClassSchedule.id, ClassSchedule.teacher_id).where(ClassSchedule.id.in_(ids)))
+    rows = await db.execute(select(ClassSchedule.id, ClassSchedule.teacher_id).where(in_ids(ClassSchedule.id, ids)))
     return {sid: tid for sid, tid in rows.all()}
 
 
@@ -275,7 +277,7 @@ async def _record_counts(db: AsyncSession, session_ids: Iterable[int]) -> Dict[i
         return {}
     rows = await db.execute(
         select(AttendanceRecord.session_id, func.count(AttendanceRecord.id))
-        .where(AttendanceRecord.session_id.in_(ids))
+        .where(in_ids(AttendanceRecord.session_id, ids))
         .group_by(AttendanceRecord.session_id)
     )
     return {sid: int(n) for sid, n in rows.all()}
@@ -323,7 +325,7 @@ async def _resolve_teacher_session(
         if err.code != "ambiguous_session":
             raise
         slot_ids = [slot.get("session_id") for slot in err.details.get("slots", []) if slot.get("session_id")]
-        candidates = list((await db.execute(select(ClassSession).where(ClassSession.id.in_(slot_ids)))).scalars().all())
+        candidates = list((await db.execute(select(ClassSession).where(in_ids(ClassSession.id, slot_ids)))).scalars().all())
         mine = await _owned_sessions(db, teacher_id, candidates)
         if len(mine) == 1:
             return mine[0]
@@ -716,7 +718,7 @@ async def get_subject_students_with_attendance(
         extra_ids = set(records) - roster_ids
         if extra_ids:  # recorded students who left the cohort since: shown, flagged not enrolled
             student_rows += list((await db.execute(
-                select(Student).options(selectinload(Student.user)).where(Student.id.in_(extra_ids))
+                select(Student).options(selectinload(Student.user)).where(in_ids(Student.id, extra_ids))
             )).scalars().all())
         is_cancelled = selected.status == SessionStatus.cancelled
         cancellation_reason = selected.cancellation_reason if is_cancelled else None
@@ -732,7 +734,7 @@ async def get_subject_students_with_attendance(
                     AttendanceRecord.session_id.is_(None),
                     AttendanceRecord.subject_id == subject_id,
                     AttendanceRecord.date == target_date,
-                    AttendanceRecord.student_id.in_(roster_ids),
+                    in_ids(AttendanceRecord.student_id, roster_ids),
                 )
             )).scalars().all():
                 records[r.student_id] = r
@@ -815,43 +817,51 @@ async def get_subject_attendance(
             detail="You are not teaching this subject"
         )
 
-    # Build attendance query with eager-loaded student and user to avoid async lazy loads
+    # Plain column rows (no ORM entities or relationship loads): this list can hold every
+    # record of the subject for the teacher's cohorts.
+    AR = AttendanceRecord
     query = (
-        select(AttendanceRecord, ClassSession.status)
-        .options(selectinload(AttendanceRecord.student).selectinload(Student.user))
-        .join(Student, Student.id == AttendanceRecord.student_id)
-        .outerjoin(ClassSession, ClassSession.id == AttendanceRecord.session_id)
-        .where(AttendanceRecord.subject_id == subject_id)
+        select(
+            AR.id, Student.student_id, User.id, User.full_name, AR.date, AR.status, AR.method, AR.confidence_score,
+            AR.period, AR.time_slot, AR.session_id, ClassSession.status, AR.source, AR.excluded_from_metrics,
+        )
+        .join(Student, Student.id == AR.student_id)
+        .outerjoin(User, User.id == Student.user_id)
+        .outerjoin(ClassSession, ClassSession.id == AR.session_id)
+        .where(AR.subject_id == subject_id)
         .where(or_(*[and_(Student.faculty_id == f, Student.semester == s) for f, s in cohorts]))
     )
 
     if start_date:
-        query = query.where(AttendanceRecord.date >= start_date)
+        query = query.where(AR.date >= start_date)
     if end_date:
-        query = query.where(AttendanceRecord.date <= end_date)
+        query = query.where(AR.date <= end_date)
 
-    query = query.order_by(desc(AttendanceRecord.date), AttendanceRecord.id)
+    query = query.order_by(desc(AR.date), AR.id)
 
     rows = (await db.execute(query)).all()
 
-    return [
+    # Every value is already a JSON primitive (str enums included), so skip FastAPI's
+    # per-value jsonable_encoder pass, which dominated the time for large subjects.
+    return JSONResponse(content=[
         {
-            "id": r.id,
-            "student_id": r.student.student_id,
-            "student_name": r.student.user.full_name if r.student.user else "Unknown",
-            "date": r.date.isoformat(),
-            "status": normalize_status(r.status),
-            "method": r.method.value if r.method is not None else None,
-            "confidence_score": float(r.confidence_score) if r.confidence_score else None,
-            "period": r.period,
-            "time_slot": r.time_slot,
-            "session_id": r.session_id,
+            "id": rid,
+            "student_id": student_number,
+            "student_name": full_name if user_id is not None else "Unknown",
+            "date": rdate.isoformat(),
+            "status": normalize_status(rstatus),
+            "method": method.value if method is not None else None,
+            "confidence_score": float(confidence) if confidence else None,
+            "period": period,
+            "time_slot": time_slot,
+            "session_id": session_id,
             "session_status": session_status,
-            "source": r.source,
-            "excluded_from_metrics": bool(r.excluded_from_metrics),
+            "source": source,
+            "excluded_from_metrics": bool(excluded),
         }
-        for r, session_status in rows
-    ]
+        for (rid, student_number, user_id, full_name, rdate, rstatus, method, confidence, period, time_slot,
+             session_id, session_status, source, excluded) in rows
+    ])
 
 
 @router.get("/subjects/{subject_id}/analytics")

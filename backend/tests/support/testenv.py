@@ -28,7 +28,7 @@ SEED_SQL = SCHEMA_DIR / "seed_reference.sql"
 DOTENV_PATH = BACKEND_DIR / ".env"
 
 #: Only databases whose name matches this may ever be created, dropped or written by the harness.
-TEST_DB_NAME_RE = re.compile(r"^attendancedb_(test|migtest)(_gw\d+)?$")
+TEST_DB_NAME_RE = re.compile(r"^attendancedb_(test|migtest|load)(_gw\d+)?$")
 LIVE_DB_NAME = "attendancedb"
 DEFAULT_TEST_DB_NAME = "attendancedb_test"
 

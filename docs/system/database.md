@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `o20261018_class_sessions`. Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `s20261212_scale_indexes` (updated 2026-12-12 for the schema cleanup, timestamptz and scale-index migrations). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -15,7 +15,7 @@ Generated on 2026-10-18 from the live schema (read-only queries against `informa
 ## 1. Overview
 
 - **Server:** PostgreSQL 17.5, local DB `attendancedb`. The URL is in `backend/.env` (`DATABASE_URL` for asyncpg, `DATABASE_URL_SYNC` for psycopg2/Alembic). The data is dummy, so resetting it is fine.
-- **Timezone:** the DB `timezone` is `Asia/Katmandu`. The app setting `APP_TIMEZONE` defaults to `Asia/Kathmandu`. They are aliases for the same zone (UTC+05:45). The new tables use `timestamptz`; many legacy columns are naive `timestamp`.
+- **Timezone:** the DB `timezone` is `Asia/Katmandu`. The app setting `APP_TIMEZONE` defaults to `Asia/Kathmandu`. They are aliases for the same zone (UTC+05:45). **Every timestamp column is `timestamptz`** (migration `r20261212_timestamptz` converted the last 16 naive tables, each in the zone its values were written in). Write instants with `app.core.clock.utc_now()`, never `datetime.now()`/`utcnow()`.
 - **ORM:** SQLAlchemy 2 async with declarative `Base` from `app/core/database.py`. `get_db` is async; a few legacy routes use the sync `get_sync_db`.
 
 | Model file | Contents |
@@ -116,7 +116,16 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 | created_at, updated_at | timestamptz | NULL | `CURRENT_TIMESTAMP`; `updated_at` is set by trigger |
 
 - **Unique:** `uq_attendance_student_session (student_id, session_id)`, plus the partial unique index `uq_attendance_legacy_day (student_id, subject_id, date) WHERE session_id IS NULL`. Two sessions of one subject on the same day are allowed.
-- **Indexes:** `idx_attendance_session_id`, `idx_attendance_date`, `idx_attendance_student_date (student_id, date)`, `idx_attendance_date_subject_period`, `idx_attendance_status`, `idx_attendance_method`, and partial `idx_attendance_location WHERE location = 'AUTO_ABSENT_SYSTEM'`.
+- **Snapshot FK:** `fk_attendance_session_snapshot (session_id, subject_id, date) -> class_sessions (id, subject_id, session_date)` RESTRICT, so the copied subject and date can never disagree with the session.
+- **Indexes** (chosen by profiling a 13.8M-record load database, migration `s20261212_scale_indexes`):
+  - `idx_attendance_session_id`, `idx_attendance_student_date (student_id, date)`;
+  - `ix_attendance_date_id (date, id)`: paged listings, newest first;
+  - `ix_attendance_subject_date (subject_id, date)`: subject filters;
+  - partial `ix_attendance_records_day_session_status (date, session_id, status) WHERE excluded_from_metrics IS FALSE`: daily counts (trends, weekly breakdown, sidebar) as index-only scans;
+  - partial covering `ix_attendance_records_student_subject_cover (student_id, subject_id, date) INCLUDE (status, session_id) WHERE excluded_from_metrics IS FALSE AND session_id IS NOT NULL`: batch metrics and streaks as index-only scans. Its predicate must match the metrics queries exactly;
+  - extended statistics `st_attendance_records_student_subject (ndistinct) ON student_id, subject_id` and `st_attendance_records_day_session_status (ndistinct) ON date, session_id, status`, so the planner estimates grouped counts correctly and picks parallel aggregates.
+  - Dropped as unused or redundant: `idx_attendance_status`, `idx_attendance_method`, `idx_attendance_location`, `idx_attendance_date_subject_period` (and `idx_attendance_date` in `q20261212_schema_cleanup`).
+  - The metrics SQL relies on `fk_attendance_session_snapshot` (a record's `date`/`subject_id` equal its session's) to count without joining every record to `class_sessions` (`_batch_subject_counts`, `counts_by_date`, `subject_tallies`); don't drop that FK.
 - **Trigger:** `update_attendance_records_updated_at`.
 
 ### class_sessions
@@ -141,7 +150,7 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 | review_required / review_reason | bool NN default false / text | | Set when an event covers a session that already has real records |
 | created_at, updated_at | timestamptz | NN | `now()`; trigger `update_class_sessions_updated_at` |
 
-- **Unique:** `uq_class_session_slot (subject_id, faculty_id, semester, session_date, start_time)`, plus the partial unique index `uq_class_session_schedule_date (schedule_id, session_date) WHERE schedule_id IS NOT NULL AND kind = 'regular'`. Materialization uses `INSERT ... ON CONFLICT DO NOTHING` against both.
+- **Unique:** `uq_class_session_slot (subject_id, faculty_id, semester, session_date, start_time)`, `uq_class_session_id_subject_date (id, subject_id, session_date)` (target of the attendance snapshot FK), plus the partial unique index `uq_class_session_schedule_date (schedule_id, session_date) WHERE schedule_id IS NOT NULL AND kind = 'regular'`. Materialization uses `INSERT ... ON CONFLICT DO NOTHING` against both.
 - **Indexes:** `ix_class_sessions_session_date`, `ix_class_sessions_cohort_date (faculty_id, semester, session_date)`, `ix_class_sessions_status`, `ix_class_sessions_teacher_date (teacher_id, session_date)`, partial `ix_class_sessions_held_unfinalized WHERE status = 'held' AND finalized_at IS NULL`, and partial `ix_class_sessions_cancelled_by_event WHERE cancelled_by_event_id IS NOT NULL`.
 
 ### class_schedules
@@ -162,7 +171,7 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 - **Unique:**
   - `unique_faculty_time_slot (faculty_id, day_of_week, semester, academic_year, start_time)`
   - `unique_classroom_time_slot (classroom, day_of_week, start_time, academic_year)`. A NULL classroom never conflicts.
-- **Index:** `idx_class_schedules_teacher_id`.
+- **Indexes:** `idx_class_schedules_teacher_id`, `ix_class_schedules_subject_id`.
 - **Overlap checks:** cohort, classroom and teacher overlaps are enforced in the routes, not by the DB.
 
 ### semester_configurations (terms)
@@ -181,7 +190,7 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 | created_by | int | NULL | -> users (*no action*) |
 | created_at, updated_at | timestamp | NULL | |
 
-The DB has no overlap constraint. `services/term_service.py` rejects overlapping active terms under `pg_advisory_xact_lock(815200002)`.
+**No overlapping active terms:** `ex_semester_configurations_no_overlap EXCLUDE USING gist (daterange(start_date, end_date, '[]') WITH &&) WHERE (is_active IS NOT FALSE)`. `services/term_service.py` still checks first (under `pg_advisory_xact_lock(815200002)`) to return a friendly error; the constraint is the guarantee.
 
 ### academic_events
 
@@ -198,7 +207,7 @@ The DB has no overlap constraint. `services/term_service.py` rejects overlapping
   - Triggers `update_users_updated_at` and `trigger_sync_student_name` (AFTER UPDATE OF full_name: copies the name into `students.name`).
 - **students:** `user_id` -> users (CASCADE, UNIQUE, NN), `student_id` (varchar(50) NN UNIQUE; the roll number), `faculty_id` -> faculties (*no action*, NULL), `semester`/`year`/`batch` (int NN), `enrolled_on`/`cohort_since` (date NULL), `face_encoding` (json; the composite face template, never returned by the API), `face_enrollment_status` (varchar(16) NN default `'none'`, CHECK `ck_students_face_enrollment_status`: none, enrolled, reset, deleted), `face_registered_at`/`face_consent_at` (timestamptz), `face_model` (varchar(64)), `profile_image_url`, `phone_number`, `emergency_contact`, timestamps (timestamptz).
   - `faculty` (varchar(100) NN) is the legacy faculty name and is still required on insert. `name` (varchar(255)) is filled by the trigger.
-  - Indexes `idx_students_student_id`, `idx_students_user_id`, the duplicate `students_user_id_idx`, `idx_students_class_year (faculty, year)` and partial `students_face_encoding_not_null_idx`.
+  - Indexes: the unique keys on `user_id` and `student_id`, `ix_students_cohort (faculty_id, semester)` (every roster lookup), `idx_students_class_year (faculty, year)` and partial `students_face_encoding_not_null_idx`.
 - **teachers:** `user_id` -> users (CASCADE, UNIQUE), `teacher_id` (varchar NN UNIQUE; staff code), `name` NN, `faculty_id` -> faculties (SET NULL), `department`, `phone_number`, `office_location`, timestamps.
 - **admins:** `user_id` -> users (CASCADE, UNIQUE), `admin_id` (varchar NN, unique index `ix_admins_admin_id`), `name` NN, `department`, `permissions` (text[]), timestamps (timestamptz).
 - **faculties:** `name` (NN UNIQUE), `code` (varchar(50) UNIQUE NULL; prefix for student IDs), `description`, `created_at`.
@@ -208,7 +217,7 @@ The DB has no overlap constraint. `services/term_service.py` rejects overlapping
 
 - **attendance_audit_log:**
   - `attendance_record_id` -> attendance_records (SET NULL), `session_id` -> class_sessions (SET NULL), `student_id` (plain int, no FK, so the history survives).
-  - `action` (varchar(32) NN; `AuditAction`, no CHECK), `old_status`/`new_status`/`old_source`/`new_source` (varchar(16)), `reason` (text), `context` (jsonb).
+  - `action` (varchar(32) NN; `AuditAction`, CHECK `ck_audit_action`), `old_status`/`new_status`/`old_source`/`new_source` (varchar(16)), `reason` (text), `context` (jsonb).
   - `changed_by` -> users (RESTRICT; NULL means the system), `changed_at` (timestamptz NN default `now()`). Indexes on record, session and changed_at.
 - **job_runs:**
   - `job_name` (varchar(64) NN), `started_at` (NN default `now()`), `finished_at`, `params`/`result` (jsonb), `error`.
@@ -243,7 +252,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 ### Notifications
 
 - **enhanced_notifications** (the live feature): `type`, `priority`, `scope` are plain varchar (the models use `native_enum=False`, with no CHECK). FKs `sender_id` -> users, `target_faculty_id` -> faculties, `target_user_id` -> users. Also `payload` (jsonb), `expires_at`, `is_active`.
-- **notification_read_receipts:** `notification_id` -> enhanced_notifications (CASCADE) and `user_id` -> users. It has two identical unique constraints on `(notification_id, user_id)`.
+- **notification_read_receipts:** `notification_id` -> enhanced_notifications (CASCADE) and `user_id` -> users. Unique `uq_notification_receipt_user (notification_id, user_id)`.
 - **notifications:** the legacy per-user table (model `Notification`, 0 rows).
 
 ### Dormant and legacy objects
@@ -253,10 +262,8 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 | `event_attendance`, `session_attendance`, `event_sessions` | Dormant, 0 rows. `status` uses `attendancestatus`. No UNIQUE(event_id, student_id). `event_sessions.parent_event_id` CASCADE. |
 | `academic_calendar_config` | **Deprecated** month/day term override, 0 rows. Its write endpoints return 410; terms are managed in `semester_configurations`. Partial unique index `idx_single_active_override`. |
 | `academic_years` (1 row), `class_schedule_templates`, `calendar_settings`, `marks`, `ai_insights` | Modelled; unused by the attendance domain |
-| `classes`, `face_recognition_logs` | No model, 0 rows |
-| `students_backup_20251101_005948`, `_010133`, `_010240` | 102 rows each. No PK, no model. Excluded from `baseline.sql`. |
-| View `student_attendance_summary` | Legacy. It counts every record, including excluded rows and rows in cancelled or unheld sessions, so **never use it for metrics.** |
-| `password_reset_tokens` | Live feature. Has duplicate FKs to users (`fk_user_id` and `password_reset_tokens_user_id_fkey`, both CASCADE). |
+| `password_reset_tokens` | Live feature. FK `password_reset_tokens_user_id_fkey` -> users (CASCADE). |
+| Removed by `q20261212_schema_cleanup` | Tables `classes`, `face_recognition_logs` and the three `students_backup_*`; the view `student_attendance_summary` (it counted excluded and unheld rows, so its numbers were wrong); the enum `attendancestatuscalendar`; 23 redundant indexes (copies of another index, or prefixes of a unique key/PK) and the duplicate FK/unique constraints. |
 | Functions | `update_updated_at_column()` (BEFORE UPDATE triggers on admins, ai_insights, attendance_records, class_sessions, classes, students, users) and `sync_student_name()` |
 
 ## 3. Enums
@@ -270,7 +277,6 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 | `eventtype` | CLASS, HOLIDAY, EXAM, SPECIAL_EVENT, CANCELLED_CLASS | academic_events.event_type | `EventType` (values are lowercase) | NAMES |
 | `holidaytype` | FULL_DAY, HALF_DAY | academic_events.holiday_type | `HolidayType` | NAMES |
 | `attendancestatus` | PRESENT, ABSENT, PENDING, STARTS_SOON | event_attendance.status, session_attendance.status | `EventAttendanceStatus` (`models/calendar.py`) | NAMES. The Python enum also has `CANCELLED`, which the DB lacks, so writing it fails. |
-| `attendancestatuscalendar` | present, absent, pending, starts_soon | none | none | Unused |
 | `insight_priority` | low, medium, high | ai_insights.priority | `InsightPriority` | The model declares `native_enum=False` |
 
 - **Two attendance enums:** `from app.models import AttendanceStatus` is *class* attendance. The calendar enum was renamed `EventAttendanceStatus` so the names don't collide; don't reintroduce the old name.
@@ -281,7 +287,8 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
   - `class_sessions.kind` (`SessionKind`)
   - `attendance_records.source` (`AttendanceSource`; `REAL_ATTENDANCE_SOURCES` = teacher, admin, student_face)
   - `job_runs.status` (`JobRunStatus`)
-- **No CHECK at all:** `attendance_audit_log.action` (`AuditAction`: create, update, session_cancelled, session_uncancelled, session_submitted, finalize, legacy_backfill, metrics_exclusion, review_cleared) and `exclusion_reason` (`ExclusionReason`: legacy_unheld_session, outside_term, recorded_before_class, before_enrollment).
+  - `attendance_audit_log.action` (`AuditAction`: create, update, session_created, session_cancelled, session_uncancelled, session_submitted, finalize, legacy_backfill, metrics_exclusion, review_cleared). Adding a value needs a migration that widens `ck_audit_action`.
+- **No CHECK:** `exclusion_reason` (an `ExclusionReason` value or an admin's free text).
 
 ## 4. Data invariants and integrity rules
 
@@ -347,7 +354,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; the base schema exists only in real databases.
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

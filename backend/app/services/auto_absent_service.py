@@ -72,6 +72,8 @@ from app.services.term_service import Term, load_terms, term_for_date
 
 logger = logging.getLogger(__name__)
 
+INSERT_CHUNK_ROWS = 1000  # rows per auto-absent INSERT (12 bind parameters each)
+
 #: Session-level advisory lock key for the whole run (Rule §7, §13.11).
 AUTO_ABSENT_LOCK_KEY = 815_200_001
 JOB_NAME = "auto_absent"
@@ -269,18 +271,23 @@ class AutoAbsentService:
         return await self.run(db, triggered_by=triggered_by, target_date=target_date, now=now, trigger=trigger)
 
     # ------------------------------------------------------------------ finalization
+    @staticmethod
+    def _candidate_conditions(now: datetime, policy: AttendancePolicy) -> list:
+        cutoff = local_naive(now - timedelta(minutes=policy.finalize_grace_minutes))
+        conds = [ClassSession.status == SessionStatus.held.value, ClassSession.finalized_at.is_(None),
+                 session_end_sql() <= cutoff]
+        if policy.tracking_start_date is not None:
+            conds.append(ClassSession.session_date >= policy.tracking_start_date)
+        return conds
+
     async def candidate_session_ids(self, db, *, now: datetime, policy: AttendancePolicy) -> list[int]:
         """Held, unfinalized sessions with ``end + grace <= now``, dated on/after
         ``tracking_start_date`` (coordinator decision, §13.3 amended), oldest first."""
-        cutoff = local_naive(now - timedelta(minutes=policy.finalize_grace_minutes))
         stmt = (
             select(ClassSession.id)
-            .where(ClassSession.status == SessionStatus.held.value, ClassSession.finalized_at.is_(None),
-                   session_end_sql() <= cutoff)
+            .where(*self._candidate_conditions(now, policy))
             .order_by(ClassSession.session_date, ClassSession.start_time, ClassSession.id)
         )
-        if policy.tracking_start_date is not None:
-            stmt = stmt.where(ClassSession.session_date >= policy.tracking_start_date)
         return [r[0] for r in (await db.execute(stmt)).all()]
 
     async def _finalize_all(self, db, *, now: datetime, policy: AttendancePolicy, terms: Sequence[Term],
@@ -289,8 +296,10 @@ class AutoAbsentService:
         if not ids:
             await db.commit()
             return
+        # Same filter as the candidate list (never an IN of every id: asyncpg caps a statement at 32,767 parameters).
         bounds = (await db.execute(
-            select(func.min(ClassSession.session_date), func.max(ClassSession.session_date)).where(ClassSession.id.in_(ids))
+            select(func.min(ClassSession.session_date), func.max(ClassSession.session_date))
+            .where(*self._candidate_conditions(now, policy))
         )).first()
         events = await load_events(db, bounds[0], bounds[1])
         await db.commit()
@@ -388,10 +397,14 @@ class AutoAbsentService:
                 "marked_by": None,
                 "excluded_from_metrics": False,
             } for sid in missing]
-            res = await db.execute(
-                pg_insert(AttendanceRecord).values(rows).on_conflict_do_nothing().returning(AttendanceRecord.id)
-            )
-            created_ids = [r[0] for r in res.all()]
+            # Chunked: one multi-row INSERT binds 12 parameters per student, and asyncpg caps a
+            # statement at 32,767, so a single insert would fail for cohorts above ~2,700 students.
+            for i in range(0, len(rows), INSERT_CHUNK_ROWS):
+                res = await db.execute(
+                    pg_insert(AttendanceRecord).values(rows[i:i + INSERT_CHUNK_ROWS])
+                    .on_conflict_do_nothing().returning(AttendanceRecord.id)
+                )
+                created_ids.extend(r[0] for r in res.all())
         subject_name = (await db.execute(select(Subject.name).where(Subject.id == session.subject_id))).scalar()
         counts = {"roster": len(roster), "already_recorded": len(roster & recorded), "absent_created": len(created_ids),
                   "conflicts_skipped": len(missing) - len(created_ids)}
@@ -526,10 +539,10 @@ class AutoAbsentService:
         """Compat shim for ``routes/auto_absent_trigger.py``: the held sessions a run would
         finalize now (any date; Rule §13.3). Items expose ``subject_id`` like the old rows."""
         policy = await get_attendance_policy(db)
-        ids = await self.candidate_session_ids(db, now=app_now(), policy=policy)
-        if not ids:
-            return []
-        rows = await db.execute(select(ClassSession).where(ClassSession.id.in_(ids)).order_by(ClassSession.session_date))
+        rows = await db.execute(
+            select(ClassSession).where(*self._candidate_conditions(app_now(), policy))
+            .order_by(ClassSession.session_date, ClassSession.start_time, ClassSession.id)
+        )
         return list(rows.scalars().all())
 
     # ------------------------------------------------------------------ result helpers

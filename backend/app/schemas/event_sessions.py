@@ -6,7 +6,7 @@ Pydantic models for event session management
 
 from pydantic import BaseModel, field_validator
 from typing import Optional, List
-from datetime import time, datetime
+from datetime import date, time, datetime
 
 class EventSessionCreate(BaseModel):
     """Schema for creating a new event session"""
@@ -104,9 +104,23 @@ class EventWithSessionsResponse(BaseModel):
     end_date: Optional[str]
     start_time: Optional[str]
     end_time: Optional[str]
-    is_all_day: bool
-    color_code: str
+    is_all_day: Optional[bool] = False
+    color_code: Optional[str] = None
     sessions: List[EventSessionResponse] = []
+
+    @field_validator('start_date', 'end_date', 'start_time', 'end_time', mode='before')
+    @classmethod
+    def format_iso(cls, v):
+        """academic_events stores DATE/TIME columns; the API contract returns ISO strings."""
+        if isinstance(v, (date, time)):
+            return v.isoformat()
+        return v
+
+    @field_validator('event_type', mode='before')
+    @classmethod
+    def enum_value(cls, v):
+        """EventType is a plain Enum; return its value ("holiday", "exam", ...)."""
+        return getattr(v, 'value', v)
 
     class Config:
         from_attributes = True

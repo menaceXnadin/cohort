@@ -5,6 +5,7 @@ Format: {FACULTY_CODE}{YEAR}{SEQUENCE}
 Example: CSCI2025001, MATH2025015
 """
 from datetime import datetime
+from app.core.clock import app_today
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Student, Faculty
@@ -135,7 +136,7 @@ async def generate_student_id(faculty_id: int, db: AsyncSession) -> str:
             logger.warning(f"Faculty code not set in database, generated: {faculty_code}")
         
         # Step 3: Get current year
-        year = datetime.now().year
+        year = app_today().year
         
         # Step 4: Find the last student ID for this faculty+year pattern
         pattern = f"{faculty_code}{year}%"

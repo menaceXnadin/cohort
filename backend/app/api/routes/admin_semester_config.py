@@ -23,7 +23,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import require_admin_role
-from app.core.clock import app_today
+from app.core.clock import app_today, utc_now
 from app.core.database import get_db
 from app.models import SemesterConfiguration, User
 from app.services import term_service
@@ -251,7 +251,7 @@ async def create_semester_configuration(
         raise _http_from_term_error(err)
 
     semester_number = config_data.semester_number or await _default_semester_number(db, academic_year)
-    now = datetime.utcnow()
+    now = utc_now()
     row = SemesterConfiguration(
         semester_number=semester_number,
         academic_year=academic_year,
@@ -310,7 +310,7 @@ async def update_semester_configuration(
     if changes:
         for field, value in changes.items():
             setattr(row, field, value)
-        row.updated_at = datetime.utcnow()
+        row.updated_at = utc_now()
         await db.flush()
         await _sync_is_current(db)
     await db.commit()
@@ -330,7 +330,7 @@ async def delete_semester_configuration(
     row = await _get_row(db, config_id)
     if row.is_active is not False:
         row.is_active = False
-        row.updated_at = datetime.utcnow()
+        row.updated_at = utc_now()
         await db.flush()
         await _sync_is_current(db)
     await db.commit()

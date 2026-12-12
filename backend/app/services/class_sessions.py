@@ -29,7 +29,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import Date, and_, case, cast, func, literal, or_, select
+from sqlalchemy import Date, Integer, and_, any_, case, cast, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.clock import app_now, app_timezone_name, combine_local, local_naive
@@ -388,7 +389,8 @@ async def real_record_counts(db, session_ids: Iterable[int], *, statuses: Option
         return {}
     stmt = (
         select(AttendanceRecord.session_id, func.count(AttendanceRecord.id))
-        .where(AttendanceRecord.session_id.in_(ids), AttendanceRecord.source.in_(_REAL_SOURCES))
+        # One array parameter, not an expanding IN: a term can hold more sessions than asyncpg's 32,767-parameter cap.
+        .where(AttendanceRecord.session_id == any_(literal(ids, ARRAY(Integer))), AttendanceRecord.source.in_(_REAL_SOURCES))
         .group_by(AttendanceRecord.session_id)
     )
     if statuses is not None:
@@ -843,7 +845,7 @@ async def create_makeup_session(
     )
     db.add(session)
     await db.flush()
-    add_audit(db, action="session_created", session_id=session.id, new_status=session.status,
+    add_audit(db, action=AuditAction.session_created, session_id=session.id, new_status=session.status,
               changed_by=actor_user_id(actor), reason=reason, context={"kind": "makeup"})
     await db.flush()
     return session

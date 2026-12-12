@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, update, desc, text
 from typing import List
 from datetime import datetime
+from app.core.clock import utc_now
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
@@ -243,6 +244,9 @@ async def get_notifications(
         
         return response_notifications
         
+    except HTTPException:
+        # 403/404 raised above must reach the caller, not be turned into a 500.
+        raise
     except Exception as e:
         print(f"[ERROR] Failed to fetch notifications: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to fetch notifications: {str(e)}")
@@ -290,6 +294,9 @@ async def mark_notification_as_read(
             "message": f"Notification {notification_id} marked as read"
         }
         
+    except HTTPException:
+        # 403/404 raised above must reach the caller, not be turned into a 500.
+        raise
     except Exception as e:
         await db.rollback()
         print(f"[ERROR] Failed to mark notification as read: {str(e)}")
@@ -328,6 +335,9 @@ async def delete_notification(
             "message": f"Notification {notification_id} deleted successfully"
         }
         
+    except HTTPException:
+        # 403/404 raised above must reach the caller, not be turned into a 500.
+        raise
     except Exception as e:
         await db.rollback()
         print(f"[ERROR] Failed to delete notification: {str(e)}")
@@ -470,7 +480,7 @@ async def mark_notification_read(
         )
     )
     receipt = receipt_result.scalar_one_or_none()
-    now = datetime.now()
+    now = utc_now()
     if receipt:
         if receipt.read_at is None:
             receipt.read_at = now
@@ -535,7 +545,7 @@ async def dismiss_notification_for_user(
         )
     )
     receipt = receipt_result.scalar_one_or_none()
-    now = datetime.now()
+    now = utc_now()
     if receipt:
         receipt.dismissed_at = receipt.dismissed_at or now
         if receipt.read_at is None:
@@ -631,7 +641,7 @@ async def dismiss_all_notifications_for_user(
                 NotificationReadReceipt.dismissed_at.is_(None),
             )
         )
-        .values(dismissed_at=datetime.now(), read_at=func.coalesce(NotificationReadReceipt.read_at, datetime.now()))
+        .values(dismissed_at=utc_now(), read_at=func.coalesce(NotificationReadReceipt.read_at, utc_now()))
     )
     
     await db.commit()

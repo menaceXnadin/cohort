@@ -13,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_current_user, has_role
 from app.core.database import get_db
 from app.models import Student, User
+from app.services.attendance_metrics import compute_streaks_batch
 from app.services.domain_errors import DomainError
-from app.services.streak_badge_system import BadgeSystem, StreakCalculator, batch_streaks
+from app.services.streak_badge_system import BadgeSystem, StreakCalculator
 
 router = APIRouter(prefix="/streaks-badges", tags=["streaks-badges"])
 
@@ -113,29 +114,33 @@ async def get_streak_leaderboard(
 ):
     """Students with the highest current streaks (admin: everyone; student: own faculty).
 
-    Batch computed (one records query for all candidates).
+    Batch computed in SQL (one query returns each student's current/longest streak).
     """
     stmt = (
         select(Student.id, Student.student_id, Student.faculty_id, User.full_name)
         .join(User, User.id == Student.user_id)
         .where(User.is_active.isnot(False))
     )
+    faculty_id = None
     if not has_role(current_user, "admin"):
         student = await _own_student(db, current_user)
-        stmt = stmt.where(Student.faculty_id == student.faculty_id)
+        faculty_id = student.faculty_id
+        stmt = stmt.where(Student.faculty_id == faculty_id)
     students = (await db.execute(stmt)).all()
     try:
-        streaks = await batch_streaks(db, students, term_id=term_id)
+        # Streaks are computed in SQL (one row per student); students without class days get 0/0.
+        streaks = await compute_streaks_batch(db, faculty_id=faculty_id, term_id=term_id) if students else {}
     except DomainError as exc:
         raise exc.to_http_exception()
+    zero = {"current": 0, "longest": 0}
     leaderboard = [
         {
             "student_id": s.id,
             "student_name": s.full_name or "Unknown",
             "student_number": s.student_id,
-            "current_streak": streaks[s.id]["current"],
-            "longest_streak": streaks[s.id]["longest"],
-            "is_active": streaks[s.id]["current"] > 0,
+            "current_streak": streaks.get(s.id, zero)["current"],
+            "longest_streak": streaks.get(s.id, zero)["longest"],
+            "is_active": streaks.get(s.id, zero)["current"] > 0,
         }
         for s in students
     ]

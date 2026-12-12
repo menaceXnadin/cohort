@@ -43,10 +43,10 @@ class EnhancedNotification(Base):
     
     # Additional fields
     action_url = Column(String, nullable=True)
-    expires_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, server_default=func.now())
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     # Optional structured payload for clients (JSONB). Use this instead of using attribute name 'metadata'
     payload = Column(JSONB, nullable=True)
@@ -63,8 +63,8 @@ class NotificationReadReceipt(Base):
     id = Column(Integer, primary_key=True, index=True)
     notification_id = Column(Integer, ForeignKey("enhanced_notifications.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    read_at = Column(DateTime, server_default=func.now())
-    dismissed_at = Column(DateTime, nullable=True)
+    read_at = Column(DateTime(timezone=True), server_default=func.now())
+    dismissed_at = Column(DateTime(timezone=True), nullable=True)
     
     # Relationships
     notification = relationship("EnhancedNotification", back_populates="read_receipts")
