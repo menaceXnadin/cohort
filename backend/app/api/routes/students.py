@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, tuple_, delete as sa_delete
+from sqlalchemy import select, func, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
@@ -17,7 +17,7 @@ from app.api.dependencies import (
     require_admin_role, require_teacher_or_admin, resolve_student_scope,
 )
 from app.core.security import aget_password_hash
-from app.services import face_enrollment, face_store
+from app.services import audit_log, face_enrollment, face_store
 from app.services.domain_errors import DomainError
 from app.utils import generate_student_id
 
@@ -537,8 +537,8 @@ async def delete_student(
     try:
         # Core DELETEs: no ORM cascades. Any other referencing row (marks, event
         # attendance, ...) makes the DB refuse, which we report as 409.
-        await db.execute(sa_delete(Student).where(Student.id == student_id))
-        await db.execute(sa_delete(User).where(User.id == user_id))
+        await audit_log.delete_rows(db, Student, Student.id == student_id)
+        await audit_log.delete_rows(db, User, User.id == user_id)
         await db.commit()
     except IntegrityError:
         await db.rollback()

@@ -32,6 +32,8 @@ import {
   Alert20Filled,
   Key20Regular,
   Key20Filled,
+  History20Regular,
+  History20Filled,
   Settings20Regular,
   Settings20Filled,
 } from '@fluentui/react-icons';
@@ -72,6 +74,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     if (path.includes('/app/auto-absent')) return { title: 'Auto-Absent Control', description: 'Manage automatic absent marking system' };
     if (path.includes('/app/notifications')) return { title: 'Notifications', description: 'System notifications and alerts management' };
     if (path.includes('/app/tools/reset-link')) return { title: 'Password Reset', description: 'Generate secure password reset links for users' };
+    if (path.includes('/app/change-log')) return { title: 'Change log', description: 'Who changed what, and when' };
     if (path.includes('/app/settings')) return { title: 'Settings', description: 'System configuration and preferences' };
     return { title: 'Dashboard', description: 'Welcome to Cohort' };
   };
@@ -105,6 +108,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Auto-Absent Control', to: '/app/auto-absent', icon: Flash20Regular, activeIcon: Flash20Filled, isNew: true },
         { label: 'Notifications', to: '/app/notifications', icon: Alert20Regular, activeIcon: Alert20Filled, isNew: true },
         { label: 'Password Reset', to: '/app/tools/reset-link', icon: Key20Regular, activeIcon: Key20Filled, isNew: true },
+        { label: 'Change log', to: '/app/change-log', icon: History20Regular, activeIcon: History20Filled },
         { label: 'Settings', to: '/app/settings', icon: Settings20Regular, activeIcon: Settings20Filled },
       ]
     }

@@ -90,6 +90,13 @@ Conventions:
 - Roles are `admin`, `faculty` (the teacher role; the profile lives in `teachers`) and `student`. Use `has_role(user, "teacher")`, which also matches faculty.
 - A missing token returns 403 (FastAPI `HTTPBearer`); an invalid token returns 401.
 
+## Change log
+`services/audit_log.py` records who changed people, faculties, subjects, timetable slots, terms, calendar events, settings and attendance bands, in the table `audit_log`. Attendance has its own history (`attendance_audit_log`).
+- **Automatic.** A listener on the SQLAlchemy session writes one row per added, changed or deleted object of the models in `TRACKED`, in the same transaction, so a rolled-back change leaves no entry. To cover another model, add it to `TRACKED` and give it a label in `ChangeLogPage.tsx`.
+- **Core statements bypass the ORM.** Use `delete_rows(db, Model, *where)` instead of a Core `DELETE`. `record(db, action, obj)` logs an event that isn't a row change (a reset link was issued).
+- **Actor.** `get_current_user` calls `set_actor`; without a signed-in user the actor is "System". Resetting a password through a link counts as the account's owner. The name is copied, so it survives the account.
+- **Never recorded:** passwords (only that one changed), reset tokens and face data. `is_current` on terms is derived and left out.
+
 ## Configuration (`backend/.env`, `Settings`)
 - `DATABASE_URL` (asyncpg), `DATABASE_URL_SYNC` (psycopg2, used by Alembic)
 - `SECRET_KEY`, `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`

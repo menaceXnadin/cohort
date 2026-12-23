@@ -116,6 +116,9 @@ def create_admin(email: str, name: str, password: str) -> None:
             user_id = cur.fetchone()[0]
             cur.execute("INSERT INTO admins (user_id, admin_id, name) VALUES (%s, %s, %s)",
                         (user_id, f"ADM{user_id:04d}", name))
+            cur.execute("INSERT INTO audit_log (actor_name, action, entity_type, entity_id, summary) "
+                        "VALUES ('Set-up command', 'created', 'user', %s, %s)",
+                        (user_id, f"Added administrator {email}"))
     finally:
         conn.close()
     print(f"Created administrator {email}")

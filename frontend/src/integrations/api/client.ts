@@ -124,6 +124,29 @@ export interface UnrecordedSession extends ClassSessionInfo {
   age_days: number;
 }
 
+/** One row of the change log (`GET /audit-log`). */
+export interface AuditEntry {
+  id: number;
+  created_at: string;
+  actor_user_id: number | null;
+  actor_name: string;
+  actor_role: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: number | null;
+  summary: string;
+  /** A side is missing when there was none (added/deleted) or it wasn't known. */
+  changes: Record<string, { old?: unknown; new?: unknown }> | null;
+}
+
+export interface AuditPage {
+  items: AuditEntry[];
+  /** Pass as `before_id` for the next (older) page. */
+  next_before_id: number | null;
+  /** Names for the ids used in `changes`: `{ faculty_id: { "3": "Science" } }`. */
+  names: Record<string, Record<string, string>>;
+}
+
 export interface UnrecordedSessionsResponse {
   sessions: UnrecordedSession[];
   schedules_without_teacher: number;
@@ -1990,6 +2013,17 @@ export const api = {
     /** Soft-deactivates the term (`DELETE`); terms are never hard-deleted. */
     deactivate: async (id: number): Promise<void> => {
       await apiRequest(`/admin/semester-config/${id}`, { method: 'DELETE' });
+    },
+  },
+
+  /** Change log (admins), newest first. */
+  auditLog: {
+    list: async (
+      filters: { entity_type?: string; action?: string; q?: string; from?: string; to?: string; before_id?: number } = {}
+    ): Promise<AuditPage> => {
+      const params = new URLSearchParams();
+      Object.entries(filters).forEach(([key, value]) => appendIfDefined(params, key, value));
+      return apiRequest(withQuery('/audit-log', params));
     },
   },
 

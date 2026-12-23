@@ -52,6 +52,7 @@ const AutoAbsentManagementPage = lazy(() => import("./pages/AutoAbsentManagement
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage"));
 const SemesterConfigurationPage = lazy(() => import("./pages/SemesterConfigurationPage"));
 const AdminGenerateResetLinkPage = lazy(() => import("./pages/AdminGenerateResetLinkPage"));
+const ChangeLogPage = lazy(() => import("./pages/ChangeLogPage"));
 
 // Student portal (/student*, /face-registration)
 const StudentDashboard = lazy(() => import("./pages/StudentDashboard"));
@@ -247,6 +248,7 @@ const App = () => {
                   <Route path="analytics" element={adminPage(<ApiErrorBoundary><AnalyticsPage /></ApiErrorBoundary>)} />
                   <Route path="admin/semester-configuration" element={adminPage(<SemesterConfigurationPage />)} />
                   <Route path="tools/reset-link" element={adminPage(<AdminGenerateResetLinkPage />)} />
+                  <Route path="change-log" element={adminPage(<ChangeLogPage />)} />
                 </Route>
                 
                 <Route path="analytics-showcase" element={<AnalyticsShowcase />} />

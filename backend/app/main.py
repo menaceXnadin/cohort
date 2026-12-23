@@ -22,6 +22,7 @@ from app.api.routes.streaks_badges import router as streaks_badges_router
 from app.api.routes.auto_absent_trigger import router as auto_absent_trigger_router
 from app.api.routes.system_settings import router as system_settings_router
 from app.api.routes.notifications import router as notifications_router
+from app.api.routes.audit_log import router as audit_log_router
 from app.api.calendar import router as calendar_router
 from app.api.dependencies import require_debug_admin
 from app.middleware import ResponseTimeMiddleware
@@ -158,6 +159,7 @@ app.include_router(admin_calendar_config_router)
 app.include_router(auto_absent_trigger_router, prefix="/api")
 app.include_router(system_settings_router, prefix="/api/system-settings", tags=["System Settings"])
 app.include_router(notifications_router, prefix="/api")
+app.include_router(audit_log_router, prefix="/api")
 app.include_router(calendar_router, prefix="/api")
 app.include_router(event_sessions_router, prefix="/api")
 

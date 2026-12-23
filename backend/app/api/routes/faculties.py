@@ -1,7 +1,8 @@
 from fastapi import APIRouter, HTTPException, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, or_, delete as sa_delete
+from sqlalchemy import func, select, or_
 from sqlalchemy.exc import IntegrityError
+from app.services import audit_log
 from app.core.database import get_db
 from app.models import Faculty, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession
 from app.models.notifications import EnhancedNotification
@@ -243,17 +244,10 @@ async def delete_faculty(
     subject_ids = select(Subject.id).where(Subject.faculty_id == faculty_id)
     try:
         # Core DELETEs in dependency order; no ORM cascades are involved.
-        await db.execute(
-            sa_delete(ClassSchedule).where(
-                or_(ClassSchedule.faculty_id == faculty_id, ClassSchedule.subject_id.in_(subject_ids))
-            ).execution_options(synchronize_session=False)
-        )
-        await db.execute(
-            sa_delete(Subject).where(Subject.faculty_id == faculty_id).execution_options(synchronize_session=False)
-        )
-        await db.execute(
-            sa_delete(Faculty).where(Faculty.id == faculty_id).execution_options(synchronize_session=False)
-        )
+        await audit_log.delete_rows(
+            db, ClassSchedule, or_(ClassSchedule.faculty_id == faculty_id, ClassSchedule.subject_id.in_(subject_ids)))
+        await audit_log.delete_rows(db, Subject, Subject.faculty_id == faculty_id)
+        await audit_log.delete_rows(db, Faculty, Faculty.id == faculty_id)
         await db.commit()
     except IntegrityError:
         await db.rollback()

@@ -1,8 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Request, status
 from sqlalchemy.orm import Session
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, Integer, text, func, delete as sa_delete
+from sqlalchemy import select, Integer, text, func
 from sqlalchemy.exc import IntegrityError
+from app.services import audit_log
 from typing import List, Optional
 from app.core.database import get_db, get_sync_db
 from app.models import Subject, Faculty, AttendanceRecord, ClassSchedule, Mark, AcademicEvent
@@ -186,7 +187,7 @@ async def delete_subject(
 
     try:
         # Core DELETE: no ORM cascades (they would delete marks / null event scopes).
-        await db.execute(sa_delete(Subject).where(Subject.id == subject_id))
+        await audit_log.delete_rows(db, Subject, Subject.id == subject_id)
         await db.commit()
     except IntegrityError:
         await db.rollback()

@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user, has_role, require_admin_role
@@ -25,7 +25,7 @@ from app.core.clock import app_timezone_name, app_today
 from app.core.database import get_db
 from app.models import User
 from app.models.system_settings import AttendanceThreshold, SystemSetting
-from app.services import term_service
+from app.services import audit_log, term_service
 from app.services.attendance_policy import get_attendance_policy
 from app.services.face_policy import DEFAULT_FACE_POLICY, validation_errors as face_policy_validation_errors
 
@@ -390,7 +390,7 @@ async def reset_attendance_thresholds(
     attendance minimum; higher default bands at or below it are omitted."""
     require_admin(current_user)
     minimum = float((await get_attendance_policy(db)).minimum_percentage)
-    await db.execute(delete(AttendanceThreshold))
+    await audit_log.delete_rows(db, AttendanceThreshold)
 
     defaults = [
         dict(name="excellent", min_percentage=90.0, color="blue", badge_style="bg-blue-500/20 text-blue-300 border-blue-400/30",

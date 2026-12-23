@@ -56,7 +56,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 | `debug` | `require_debug_admin` | 404 unless `settings.debug`, then admin only |
 | `scope` | `resolve_student_scope()` in handler | student: self only; teacher: students in cohorts (faculty_id+semester) they have a schedule row for; admin: anyone; otherwise 403 |
 
-`require_roles(*roles)` exists but no route uses it at the moment.
+`require_roles(*roles)` builds a guard for any set of roles.
 
 ### 1.4 Error shapes
 | Case | Status | Body |
@@ -436,7 +436,14 @@ All return 404 unless `settings.debug` is true. The old `face-testing` router wa
 | GET | /api/__routes | debug | Route list |
 | GET | /subjects/debug-auth, /subjects/debug-test | debug | See §2.6 |
 
-### 2.22 Misc
+### 2.22 Change log — `routes/audit_log.py` — `api.auditLog`
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /audit-log | admin | Changes to people, settings, terms, timetables and events, newest first. Filters: `entity_type`, `entity_id`, `actor_user_id`, `action` (unknown values → 422), `q` (summary or actor name), `from`/`to` (campus days, both included). `limit` 1–100 (default 50) |
+
+Response: `{items: [{id, created_at, actor_user_id, actor_name, actor_role, action, entity_type, entity_id, summary, changes}], next_before_id, names}`. Pass `next_before_id` as `before_id` for the next page (`null` = no more). `changes` is `{field: {old?, new?}}`; a side is missing when there was none or it wasn't known. `names` maps the faculty, subject and teacher ids used in `changes` to names. Actions: `created`, `updated`, `deleted`, `deactivated`, `reactivated`, `password_changed`, `reset_link_issued`.
+
+### 2.23 Misc
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | GET | / (no `/api`) | public | `{message, version, docs}` |

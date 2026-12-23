@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.security import verify_token
 from app.core.clock import utc_now
 from app.models import User, Student, Admin, Teacher, ClassSchedule, UserSession
+from app.services import audit_log
 
 security = HTTPBearer()
 
@@ -105,6 +106,7 @@ async def get_current_user(
             detail="Role mismatch"
         )
 
+    audit_log.set_actor(db, user)  # get_db is shared by the whole request
     return user
 
 

@@ -27,6 +27,9 @@ from .attendance_sessions import (
 # Login sessions, login throttle, staff notes about students
 from .auth import LoginFailure, StudentNote, UserSession
 
+# Change log for everything except attendance
+from .audit import AuditLog
+
 # Face verification (docs/system/face-verification.md)
 from .face import (
     FaceTemplate, FaceChallenge, FaceVerificationAttempt, FaceEnrollmentEvent,

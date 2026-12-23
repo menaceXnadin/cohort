@@ -15,7 +15,7 @@ from app.schemas import (
     PasswordChangeRequest, PasswordResetRequest, PasswordResetConfirm, PasswordResetResponse
 )
 from app.api.dependencies import get_current_user, get_current_admin, get_session_id
-from app.services import auth_sessions
+from app.services import audit_log, auth_sessions
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -233,6 +233,7 @@ async def admin_generate_reset_link(
         t.is_used = True
     row, raw = _new_reset_token(user.id)
     db.add(row)
+    await audit_log.record(db, "reset_link_issued", user)
     await db.commit()
     reset_url = f"{settings.frontend_base_url}/reset-password?token={raw}"
     return PasswordResetResponse(success=True, message="Reset link generated", reset_token=raw, reset_url=reset_url)
@@ -311,6 +312,7 @@ async def reset_password(
         )
     
     # Update password
+    audit_log.set_actor(db, user)  # nobody is signed in here; the link stands for its owner
     user.hashed_password = await aget_password_hash(request.new_password)
     await auth_sessions.revoke_user_sessions(db, user.id)
     

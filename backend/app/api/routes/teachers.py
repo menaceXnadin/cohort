@@ -6,8 +6,9 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, delete as sa_delete
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
+from app.services import audit_log
 from sqlalchemy.orm import selectinload
 from typing import List
 from app.core.database import get_db
@@ -363,8 +364,8 @@ async def delete_teacher(
 
     try:
         # Core DELETEs (no ORM cascades): class_schedules.teacher_id is SET NULL by the DB.
-        await db.execute(sa_delete(Teacher).where(Teacher.id == teacher_id))
-        await db.execute(sa_delete(User).where(User.id == user_id))
+        await audit_log.delete_rows(db, Teacher, Teacher.id == teacher_id)
+        await audit_log.delete_rows(db, User, User.id == user_id)
         await db.commit()
     except IntegrityError:
         await db.rollback()
