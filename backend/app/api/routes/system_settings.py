@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_user, has_role, require_admin_role
+from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
+from app.core import permissions
 from app.core.clock import app_timezone_name, app_today
 from app.core.database import get_db
 from app.models import User
@@ -296,7 +297,7 @@ async def update_attendance_threshold(
     threshold_id: int,
     threshold_update: AttendanceThresholdUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_SETTINGS))
 ):
     """Update a threshold (Admin only). The resulting band set must stay valid (400 otherwise)."""
     require_admin(current_user)
@@ -336,7 +337,7 @@ async def update_attendance_threshold(
 async def create_attendance_threshold(
     threshold_data: AttendanceThresholdCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_SETTINGS))
 ):
     """Create a band (Admin only), e.g. a tier between Good and At risk. Must keep the set valid."""
     require_admin(current_user)
@@ -362,7 +363,7 @@ async def create_attendance_threshold(
 async def delete_attendance_threshold(
     threshold_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_SETTINGS))
 ):
     """Delete a band (Admin only); the remaining set must stay valid (400 otherwise)."""
     require_admin(current_user)
@@ -384,7 +385,7 @@ async def delete_attendance_threshold(
 @router.post("/attendance-thresholds/reset", response_model=List[AttendanceThresholdResponse])
 async def reset_attendance_thresholds(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_SETTINGS))
 ):
     """Reset thresholds to the defaults (Admin only). The at-risk band starts at the current
     attendance minimum; higher default bands at or below it are omitted."""
@@ -462,7 +463,7 @@ async def update_system_setting(
     key: str,
     payload: SystemSettingUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_SETTINGS))
 ):
     """Update a setting's JSON value (Admin only). ``attendance_minimum`` is validated and moves
     the at-risk/critical band boundary with it (Rule §13.12)."""

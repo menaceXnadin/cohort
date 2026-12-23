@@ -22,6 +22,7 @@ from psycopg2 import sql
 from sqlalchemy.engine import make_url
 
 from app.core.config import settings
+from app.core.permissions import ALL_PERMISSIONS
 from app.core.security import get_password_hash
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -114,8 +115,8 @@ def create_admin(email: str, name: str, password: str) -> None:
             cur.execute("INSERT INTO users (email, full_name, hashed_password, role, is_active) "
                         "VALUES (%s, %s, %s, 'admin', true) RETURNING id", (email, name, get_password_hash(password)))
             user_id = cur.fetchone()[0]
-            cur.execute("INSERT INTO admins (user_id, admin_id, name) VALUES (%s, %s, %s)",
-                        (user_id, f"ADM{user_id:04d}", name))
+            cur.execute("INSERT INTO admins (user_id, admin_id, name, permissions) VALUES (%s, %s, %s, %s)",
+                        (user_id, f"ADM{user_id:04d}", name, list(ALL_PERMISSIONS)))
             cur.execute("INSERT INTO audit_log (actor_name, action, entity_type, entity_id, summary) "
                         "VALUES ('Set-up command', 'created', 'user', %s, %s)",
                         (user_id, f"Added administrator {email}"))

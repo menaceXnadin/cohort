@@ -41,6 +41,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/domain/test_metrics.py`, `test_edge_cases.py`, `test_clock.py` | Metrics definitions and the regressions found in review |
 | `tests/test_routes_*.py` | HTTP integration per route group (attendance, teacher, student/face, terms/calendar) |
 | `tests/test_routes_auth.py` | Sign-in sessions, logout, refresh, login throttle, change and reset password |
+| `tests/test_permissions.py` | Every admin write names a permission (allowlist with reasons), view-only admins, reset links, managing admins |
 | `tests/test_audit_log.py` | Change log: actor, old and new values, deletes, rollbacks, no secrets, filters and paging |
 | `tests/test_routes_access.py` | Who can read what: student and teacher scoping, notes, settings, analytics, notification targeting |
 | `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, lock-out, attempts log, challenges, presence-code and attempts endpoints |

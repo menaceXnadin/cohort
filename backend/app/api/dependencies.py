@@ -7,6 +7,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.permissions import ALL_PERMISSIONS, PERMISSIONS
 from app.core.security import verify_token
 from app.core.clock import utc_now
 from app.models import User, Student, Admin, Teacher, ClassSchedule, UserSession
@@ -193,6 +194,51 @@ def require_admin_role(current_user: User = Depends(get_current_user)) -> User:
             detail="Admin access required"
         )
     return current_user
+
+
+async def admin_permissions(db: AsyncSession, user: User) -> Set[str]:
+    """What this admin may do (empty for other roles and for an admin without a profile)."""
+    if not has_role(user, "admin"):
+        return set()
+    granted = (await db.execute(select(Admin.permissions).where(Admin.user_id == user.id))).scalar_one_or_none()
+    return set(granted or ()) & set(ALL_PERMISSIONS)
+
+
+async def ensure_permission(db: AsyncSession, user: User, permission: str) -> None:
+    """403 ``permission_required`` unless ``user`` is an admin with ``permission``."""
+    if not has_role(user, "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    if permission not in await admin_permissions(db, user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "permission_required", "permission": permission,
+                    "message": f"You don't have permission to {PERMISSIONS[permission]}."},
+        )
+
+
+def require_permission(permission: str):
+    """Dependency factory: only admins who hold ``permission`` (see ``app.core.permissions``)."""
+    async def _require_permission(
+        current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    ) -> User:
+        await ensure_permission(db, current_user, permission)
+        return current_user
+
+    _require_permission.permission = permission  # read by tests/test_route_guards.py
+    return _require_permission
+
+
+def require_staff(admin_permission: str):
+    """Dependency factory: any teacher (handlers check what they teach), or an admin with the permission."""
+    async def _require_staff(
+        current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    ) -> User:
+        if not has_role(current_user, "teacher"):
+            await ensure_permission(db, current_user, admin_permission)
+        return current_user
+
+    _require_staff.permission = admin_permission
+    return _require_staff
 
 
 def require_student_role(current_user: User = Depends(get_current_user)) -> User:

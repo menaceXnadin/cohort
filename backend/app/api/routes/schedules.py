@@ -19,7 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.dependencies import get_current_admin, get_current_student, get_current_user
+from app.api.dependencies import get_current_student, get_current_user, require_permission
+from app.core import permissions
 from app.core.clock import app_now
 from app.core.database import get_db
 from app.models import (
@@ -329,7 +330,7 @@ async def _load_schedule(db: AsyncSession, schedule_id: int) -> ClassSchedule:
 @router.post("", response_model=ScheduleResponse)
 async def create_schedule(
     schedule_data: ScheduleCreate,
-    current_user = Depends(get_current_admin),  # Only admins can create schedules
+    current_user = Depends(require_permission(permissions.MANAGE_ACADEMICS)),  # Only admins can create schedules
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new class schedule (Admin only)"""
@@ -590,7 +591,7 @@ async def get_student_today_schedule(
 async def update_schedule(
     schedule_id: int,
     schedule_data: ScheduleUpdate,
-    current_user = Depends(get_current_admin),
+    current_user = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a class schedule (Admin only). The resulting row is re-validated (end > start, no
@@ -654,7 +655,7 @@ async def _schedule_has_history(db: AsyncSession, schedule: ClassSchedule) -> bo
 @router.delete("/{schedule_id}")
 async def delete_schedule(
     schedule_id: int,
-    current_user = Depends(get_current_admin),
+    current_user = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a class schedule (Admin only). A row with class sessions/attendance history is
@@ -681,7 +682,7 @@ async def delete_schedule(
 @router.post("/{schedule_id}/toggle")
 async def toggle_schedule_status(
     schedule_id: int,
-    current_user = Depends(get_current_admin),
+    current_user = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Toggle schedule active status (Admin only). Activation is rejected (409) when the row

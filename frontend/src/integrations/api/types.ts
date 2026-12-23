@@ -5,6 +5,8 @@ export interface User {
   email: string;
   name?: string;
   role?: string;
+  /** What a signed-in admin may change (`lib/permissions.ts`); empty for other roles. */
+  permissions?: string[];
 }
 
 export interface AuthResponse {

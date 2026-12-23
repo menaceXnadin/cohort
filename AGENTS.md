@@ -15,7 +15,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `v20261224_audit_log`) |
+| `backend/alembic/` | Migrations (head `w20261224_admin_permissions`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build on pushes to `master` and on pull requests |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |
@@ -43,7 +43,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 4. **Never silently overwrite or delete attendance.** Changes go through the recording service, which writes `attendance_audit_log`. Deleting people deactivates `users.is_active`. Foreign keys to attendance use RESTRICT. Everything else (people, settings, terms, timetables, events) is recorded in `audit_log` automatically when changed through the ORM; for a Core `DELETE` on those tables use `audit_log.delete_rows`, and don't use Core `UPDATE`/`INSERT` on them.
 5. **Time:** use `app.core.clock` (`app_now()`, `app_today()`, Asia/Kathmandu) for every business decision. Never use `datetime.now()`, `date.today()` or `CURRENT_DATE` there.
 6. **Terms come from `semester_configurations` by date.** `academic_year` is a label; never compare it with the calendar year.
-7. **Auth:** every write endpoint needs a guard from `api/dependencies.py` (`tests/test_route_guards.py` enforces this). Compare roles with `has_role(user, "admin" | "teacher" | "student")`, never `user.role == "admin"` (the role is an Enum). Student-scoped reads go through `resolve_student_scope`.
+7. **Auth:** every write endpoint needs a guard from `api/dependencies.py` (`tests/test_route_guards.py` enforces this). Admin writes use `require_permission(...)` (or `require_staff(...)` where teachers may write too) with a name from `core/permissions.py`; `tests/test_permissions.py` enforces it. Compare roles with `has_role(user, "admin" | "teacher" | "student")`, never `user.role == "admin"` (the role is an Enum). Student-scoped reads go through `resolve_student_scope`.
 8. **API compatibility:** keep endpoint paths and response field names; only add fields. Percentages may be `null` (no data), and the legacy numeric fields stay numbers.
 9. **Frontend design system:** Microsoft Teams / Fluent 2 tokens. Use only the semantic Tailwind classes (`bg-surface-*`, `text-text-*`, `border-border-*`, `bg-brand`/`text-brand-foreground`, `status-*`, `chart-1..8`), never raw palette colours like `bg-blue-500`. Prefer `@fluentui/react-icons`. See [`docs/system/frontend.md`](docs/system/frontend.md).
 10. **Server-authoritative UI:**

@@ -1,0 +1,50 @@
+import type { User } from '@/integrations/api/types';
+
+/** What an admin may change. Same names and order as `backend/app/core/permissions.py`, which enforces them. */
+export const PERMISSIONS = [
+  { name: 'manage_students', label: 'Students', description: 'Add, edit and deactivate students, reset their face registration and password' },
+  { name: 'manage_teachers', label: 'Teachers', description: 'Add, edit and deactivate teachers, assign their classes and reset their password' },
+  { name: 'manage_academics', label: 'Academics', description: 'Faculties, subjects, timetables, terms and the academic calendar' },
+  { name: 'manage_attendance', label: 'Attendance', description: 'Take registers, correct attendance, cancel classes and run automatic absences' },
+  { name: 'manage_settings', label: 'Settings', description: 'Attendance policy, attendance bands and face verification' },
+  { name: 'send_notifications', label: 'Notifications', description: 'Send notifications to students and teachers' },
+  { name: 'view_audit_log', label: 'Change log', description: 'See who changed what' },
+  { name: 'manage_admins', label: 'Administrators', description: 'Add administrators and decide what they may change' },
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number]['name'];
+
+export const hasPermission = (user: Pick<User, 'permissions'> | null | undefined, ...anyOf: Permission[]): boolean =>
+  anyOf.some((permission) => user?.permissions?.includes(permission) ?? false);
+
+interface PageRule {
+  path: string;
+  /** One of these is needed… */
+  anyOf: Permission[];
+  /** …to open the page at all (`true`), or only to change things on it. */
+  toView?: boolean;
+}
+
+/** Admin pages by path prefix. Pages that change nothing (dashboard, analytics, monitor) aren't listed. */
+const PAGE_RULES: PageRule[] = [
+  { path: '/app/students', anyOf: ['manage_students'] },
+  { path: '/app/teachers', anyOf: ['manage_teachers'] },
+  { path: '/app/faculties', anyOf: ['manage_academics'] },
+  { path: '/app/schedules', anyOf: ['manage_academics'] },
+  { path: '/app/calendar', anyOf: ['manage_academics'] },
+  { path: '/app/admin/semester-configuration', anyOf: ['manage_academics'] },
+  { path: '/app/attendance', anyOf: ['manage_attendance'] },
+  { path: '/app/auto-absent', anyOf: ['manage_attendance'] },
+  { path: '/app/settings', anyOf: ['manage_settings'] },
+  { path: '/app/notifications', anyOf: ['send_notifications'], toView: true },
+  { path: '/app/tools/reset-link', anyOf: ['manage_students', 'manage_teachers', 'manage_admins'], toView: true },
+  { path: '/app/change-log', anyOf: ['view_audit_log'], toView: true },
+  { path: '/app/admins', anyOf: ['manage_admins'], toView: true },
+];
+
+/** What this admin can do on an admin page. The server has the final say. */
+export const pageAccess = (user: Pick<User, 'permissions'> | null | undefined, pathname: string): 'full' | 'read' | 'none' => {
+  const rule = PAGE_RULES.find(({ path }) => pathname === path || pathname.startsWith(`${path}/`));
+  if (!rule || hasPermission(user, ...rule.anyOf)) return 'full';
+  return rule.toView ? 'none' : 'read';
+};

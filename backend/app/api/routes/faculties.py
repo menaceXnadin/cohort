@@ -7,7 +7,8 @@ from app.core.database import get_db
 from app.models import Faculty, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession
 from app.models.notifications import EnhancedNotification
 from app.schemas import FacultyCreate, FacultyOut
-from app.api.dependencies import require_admin_role
+from app.api.dependencies import require_admin_role, require_permission
+from app.core import permissions
 
 router = APIRouter(prefix="/faculties", tags=["faculties"])
 
@@ -23,7 +24,7 @@ async def get_faculties(db: AsyncSession = Depends(get_db)):
 async def create_faculty(
     faculty: FacultyCreate,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_admin_role),
+    current_user=Depends(require_permission(permissions.MANAGE_ACADEMICS)),
 ):
     # Validate faculty name uniqueness
     existing = await db.execute(select(Faculty.id).where(Faculty.name == faculty.name).limit(1))
@@ -207,7 +208,7 @@ async def delete_faculty(
     faculty_id: int,
     force: bool = False,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_admin_role),
+    current_user=Depends(require_permission(permissions.MANAGE_ACADEMICS)),
 ):
     """
     Delete a faculty (admin only).

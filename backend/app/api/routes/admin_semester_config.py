@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import require_admin_role
+from app.api.dependencies import require_admin_role, require_permission
+from app.core import permissions
 from app.core.clock import app_today, utc_now
 from app.core.database import get_db
 from app.models import SemesterConfiguration, User
@@ -231,7 +232,7 @@ async def get_semester_configuration(
 @router.post("/", status_code=status.HTTP_201_CREATED)
 async def create_semester_configuration(
     config_data: SemesterConfigRequest,
-    current_user: User = Depends(require_admin_user),
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a term (Rule §3.3 validation under the term write lock)."""
@@ -280,7 +281,7 @@ async def create_semester_configuration(
 async def update_semester_configuration(
     config_id: int,
     config_data: SemesterConfigUpdate,
-    current_user: User = Depends(require_admin_user),
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Partial update; the merged term is re-validated (Rule §3.3). ``is_current`` is ignored."""
@@ -323,7 +324,7 @@ async def update_semester_configuration(
 async def delete_semester_configuration(
     config_id: int,
     soft_delete: bool = Query(True, description="Ignored: terms are always deactivated, never hard-deleted"),
-    current_user: User = Depends(require_admin_user),
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Deactivate a term (``is_active = false``). Hard delete is never performed (Rule §3.3)."""
@@ -341,7 +342,7 @@ async def delete_semester_configuration(
 @router.post("/{config_id}/set-current")
 async def set_current_semester(
     config_id: int,
-    current_user: User = Depends(require_admin_user),
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Retired: the current term is the active term whose dates contain today."""

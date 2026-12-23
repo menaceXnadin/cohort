@@ -50,6 +50,8 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 | `auth` | `get_current_user` | Any authenticated user. Many handlers restrict further in code (noted as `auth→...`) |
 | `admin` | `require_admin_role` | role admin |
 | `admin+` | `get_current_admin` | role admin **and** an `admins` profile row (404 "Admin profile not found" otherwise) |
+| `perm:x` | `require_permission("x")` | admin with permission `x` (domain-rules.md §9). 403 `{detail: {code: "permission_required", permission, message}}` otherwise |
+| `staff:x` | `require_staff("x")` | any faculty user (ownership checked in the handler), or an admin with permission `x` |
 | `staff` | `require_teacher_or_admin` (= `require_admin_or_teacher`) | admin or faculty. Session endpoints also check ownership (`not_session_teacher` 403) |
 | `teacher` | `get_current_teacher` | faculty role + `teachers` row (404 otherwise). **Admins get 403** on `/teacher/*` |
 | `student` | `get_current_student` | student role + `students` row |
@@ -105,6 +107,8 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*` and `/audit-log`.
+
 ## 2. Endpoints by router
 
 Purpose lines are condensed from handler docstrings and code. DEPRECATED = still served but
@@ -115,13 +119,13 @@ superseded; 410 = retired.
 |---|---|---|---|
 | POST | /auth/login | public | Email+password → token + user; starts a session. 401 "Incorrect email or password" / "Account is inactive". 429 + `Retry-After` after repeated failures |
 | POST | /auth/register-student | admin+ | DEPRECATED legacy student creation (does not set faculty_id/semester/batch). The UI uses `POST /students/` |
-| GET | /auth/me | auth | Current user |
+| GET | /auth/me | auth | Current user. For admins `permissions` lists what they may change (also in the login and refresh responses); `null` for other roles |
 | POST | /auth/logout | auth | End this session |
 | POST | /auth/refresh-token | auth | New token for the same session (same `Token` shape). 401 once the session has ended |
 | POST | /auth/change-password | auth | `{current_password, new_password}` (≥8 chars). 400 wrong or unchanged password, 429 throttled. Signs out the user's other sessions |
 | POST | /auth/forgot-password | public | Puts the user on the admins' request list. Always answers the same. Changes nothing while a request or link is still valid |
-| POST | /auth/admin/generate-reset-link | admin+ | Issue a reset link (1 hour, single use). Returned only here; earlier links stop working |
-| GET | /auth/admin/reset-requests | admin+ | Open requests with server-computed expiry flag. `token` is always `null` |
+| POST | /auth/admin/generate-reset-link | admin | Needs `manage_students`, `manage_teachers` or `manage_admins`, depending on whose account it is. Issue a reset link (1 hour, single use). Returned only here; earlier links stop working |
+| GET | /auth/admin/reset-requests | admin | Open requests for the kinds of account the caller may reset, with server-computed expiry flag. `token` is always `null` |
 | POST | /auth/reset-password | public | Set a new password with a valid reset token. Signs the user out everywhere |
 
 ### 2.2 Students — `routes/students.py` — `api.students`
@@ -142,11 +146,11 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 ### 2.3 Admins — `routes/admins.py`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /admins/ | admin+ | List admins (`skip`,`limit`) |
-| GET | /admins/{admin_id} | admin+ | One admin |
-| POST | /admins/ | admin+ | Create admin user |
-| PUT | /admins/{admin_id} | admin+ | Update admin |
-| DELETE | /admins/{admin_id} | admin+ | Delete admin |
+| GET | /admins/ | perm:manage_admins | List admins by name, deactivated ones included (`skip`,`limit`) |
+| GET | /admins/{admin_id} | perm:manage_admins | One admin |
+| POST | /admins/ | perm:manage_admins | `{name, user: {email, full_name, password}, admin_id?, department?, permissions?}`. `permissions` defaults to students, teachers, academics and attendance; an unknown name → 422 |
+| PUT | /admins/{admin_id} | perm:manage_admins | Changes only the fields sent: `name`, `department`, `admin_id`, `permissions`, `is_active`. 400 for your own permissions or deactivating yourself |
+| DELETE | /admins/{admin_id} | perm:manage_admins | Deactivate (profile kept, signed out everywhere). Undo with `PUT {is_active: true}` |
 | GET | /admins/me | admin+ | The caller's own admin profile (registered before `/{admin_id}`) |
 
 ### 2.4 Teachers (admin management) — `routes/teachers.py` — `api.teachers` (`/teachers/me` via `api.teacher`)
@@ -439,7 +443,7 @@ All return 404 unless `settings.debug` is true. The old `face-testing` router wa
 ### 2.22 Change log — `routes/audit_log.py` — `api.auditLog`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /audit-log | admin | Changes to people, settings, terms, timetables and events, newest first. Filters: `entity_type`, `entity_id`, `actor_user_id`, `action` (unknown values → 422), `q` (summary or actor name), `from`/`to` (campus days, both included). `limit` 1–100 (default 50) |
+| GET | /audit-log | perm:view_audit_log | Changes to people, settings, terms, timetables and events, newest first. Filters: `entity_type`, `entity_id`, `actor_user_id`, `action` (unknown values → 422), `q` (summary or actor name), `from`/`to` (campus days, both included). `limit` 1–100 (default 50) |
 
 Response: `{items: [{id, created_at, actor_user_id, actor_name, actor_role, action, entity_type, entity_id, summary, changes}], next_before_id, names}`. Pass `next_before_id` as `before_id` for the next page (`null` = no more). `changes` is `{field: {old?, new?}}`; a side is missing when there was none or it wasn't known. `names` maps the faculty, subject and teacher ids used in `changes` to names. Actions: `created`, `updated`, `deleted`, `deactivated`, `reactivated`, `password_changed`, `reset_link_issued`.
 

@@ -159,7 +159,7 @@ class Admin(Base):
     admin_id = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=False)  # Direct name column for better performance
     department = Column(String)
-    permissions = Column(ARRAY(String))  # Store permissions as array of strings
+    permissions = Column(ARRAY(Text), nullable=False, server_default=text("'{}'"))  # names from app.core.permissions
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     

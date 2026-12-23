@@ -7,7 +7,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import require_roles
+from app.api.dependencies import require_permission
+from app.core import permissions
 from app.core.clock import combine_local
 from app.core.database import get_db
 from app.core.sql_utils import in_ids
@@ -61,7 +62,7 @@ async def list_audit_log(
     before_id: Optional[int] = None,
     limit: int = Query(50, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    _user=Depends(require_roles("admin")),
+    _user=Depends(require_permission(permissions.VIEW_AUDIT_LOG)),
 ):
     """Changes, newest first. Dates are whole campus days, both included."""
     if entity_type and entity_type not in audit_log.ENTITY_TYPES:

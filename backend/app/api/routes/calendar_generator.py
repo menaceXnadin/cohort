@@ -11,7 +11,8 @@ from typing import Dict
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_user, require_admin_role
+from app.api.dependencies import get_current_user, require_admin_role, require_permission
+from app.core import permissions
 from app.core.database import get_db
 from app.models import User
 from app.services import term_service
@@ -30,7 +31,7 @@ def _gone() -> HTTPException:
 @router.post("/auto-generate")
 async def auto_generate_events(
     days_ahead: int = Query(30, ge=1, le=180),
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS))
 ) -> Dict:
     """Retired (410)."""
     raise _gone()
@@ -38,7 +39,7 @@ async def auto_generate_events(
 
 @router.post("/generate-semester")
 async def generate_full_semester(
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS))
 ) -> Dict:
     """Retired (410)."""
     raise _gone()
@@ -47,7 +48,7 @@ async def generate_full_semester(
 @router.post("/cleanup-old-events")
 async def cleanup_old_events(
     days_old: int = Query(90, ge=30, le=365),
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS))
 ) -> Dict:
     """Retired (410). Calendar events are never hard-deleted."""
     raise _gone()
@@ -57,7 +58,7 @@ async def cleanup_old_events(
 async def regenerate_date_range(
     start_date: str = Query(..., description="Start date (YYYY-MM-DD)"),
     end_date: str = Query(..., description="End date (YYYY-MM-DD)"),
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS))
 ) -> Dict:
     """Retired (410)."""
     raise _gone()

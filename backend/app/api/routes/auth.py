@@ -8,16 +8,33 @@ from app.core.clock import utc_now
 from app.core.database import get_db
 from app.core.security import aget_password_hash, averify_password
 from app.core.config import settings
-from app.models import User, Student, Admin, PasswordResetToken
+from app.models import User, Student, PasswordResetToken
 from app.schemas import (
     LoginRequest, Token, UserCreate, User as UserSchema,
     StudentCreate, Student as StudentSchema,
     PasswordChangeRequest, PasswordResetRequest, PasswordResetConfirm, PasswordResetResponse
 )
-from app.api.dependencies import get_current_user, get_current_admin, get_session_id
+from app.api.dependencies import (
+    admin_permissions, ensure_permission, get_current_user, get_session_id, has_role, require_admin_role,
+    require_permission, role_of,
+)
+from app.core import permissions
 from app.services import audit_log, auth_sessions
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+
+#: Whoever can reset a password can take the account over, so it needs the permission for that role.
+_RESET_PERMISSION = {"student": permissions.MANAGE_STUDENTS, "faculty": permissions.MANAGE_TEACHERS,
+                     "admin": permissions.MANAGE_ADMINS}
+
+
+async def _signed_in_user(db: AsyncSession, user: User) -> UserSchema:
+    out = UserSchema.model_validate(user)
+    if has_role(user, "admin"):
+        granted = await admin_permissions(db, user)
+        out.permissions = [p for p in permissions.ALL_PERMISSIONS if p in granted]
+    return out
+
 
 def _client_ip(request: Request) -> str:
     # Behind a reverse proxy, run uvicorn with --proxy-headers or every client shares one address.
@@ -64,14 +81,14 @@ async def login(
     await db.commit()
     return Token(
         access_token=auth_sessions.access_token_for(user, session_id),
-        user=UserSchema.from_orm(user)
+        user=await _signed_in_user(db, user)
     )
 
 @router.post("/register-student", response_model=StudentSchema)
 async def register_student(
     student_data: StudentCreate,
     db: AsyncSession = Depends(get_db),
-    current_admin: Admin = Depends(get_current_admin)
+    current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS))
 ):
     """Register a new student (admin only)."""
     # Check if email already exists
@@ -117,10 +134,11 @@ async def register_student(
 
 @router.get("/me", response_model=UserSchema)
 async def get_current_user_info(
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
 ):
     """Get current user information."""
-    return UserSchema.from_orm(current_user)
+    return await _signed_in_user(db, current_user)
 
 @router.post("/logout")
 async def logout(
@@ -137,13 +155,14 @@ async def logout(
 async def refresh_token(
     current_user: User = Depends(get_current_user),
     session_id: str | None = Depends(get_session_id),
+    db: AsyncSession = Depends(get_db)
 ):
     """New access token for the same session (which keeps its original end date)."""
     if not session_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in again")
     return Token(
         access_token=auth_sessions.access_token_for(current_user, session_id),
-        user=UserSchema.from_orm(current_user)
+        user=await _signed_in_user(db, current_user)
     )
 
 
@@ -219,16 +238,17 @@ async def forgot_password(
 async def admin_generate_reset_link(
     request: PasswordResetRequest,
     db: AsyncSession = Depends(get_db),
-    current_admin: Admin = Depends(get_current_admin)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Admin-only: issue a fresh link (earlier unused ones stop working). The link is returned
-    once; only its hash is stored."""
+    """Issue a fresh link (earlier unused ones stop working). The link is returned once; only its
+    hash is stored. Needs the permission to manage that kind of account."""
     normalized_email = request.email.strip().lower()
     user = (await db.execute(
         select(User).where(func.lower(User.email) == normalized_email)
     )).scalars().first()
     if not user:
         return PasswordResetResponse(success=False, message="User not found")
+    await ensure_permission(db, current_user, _RESET_PERMISSION[role_of(user)])
     for t in await _unused_reset_tokens(db, user.id):
         t.is_used = True
     row, raw = _new_reset_token(user.id)
@@ -241,15 +261,17 @@ async def admin_generate_reset_link(
 @router.get("/admin/reset-requests")
 async def admin_list_reset_requests(
     db: AsyncSession = Depends(get_db),
-    current_admin: Admin = Depends(get_current_admin)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Admin-only: list open reset requests. ``token`` is always null: links are shown only once,
-    by ``generate-reset-link``."""
+    """Open reset requests the caller may answer. ``token`` is always null: links are shown only
+    once, by ``generate-reset-link``."""
+    granted = await admin_permissions(db, current_user)
+    roles = [role for role, permission in _RESET_PERMISSION.items() if permission in granted]
     now = utc_now()
     result = await db.execute(
         select(PasswordResetToken, User)
         .join(User, PasswordResetToken.user_id == User.id)
-        .where(PasswordResetToken.is_used == False)
+        .where(PasswordResetToken.is_used == False, User.role.in_(roles))
         .order_by(PasswordResetToken.created_at.desc())
     )
     rows = result.all()

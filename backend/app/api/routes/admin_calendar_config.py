@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field, validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import require_admin_role
+from app.api.dependencies import require_admin_role, require_permission
+from app.core import permissions
 from app.core.database import get_db
 from app.models import User
 from app.models.calendar import AcademicCalendarConfig
@@ -188,7 +189,7 @@ async def get_current_calendar_config(
 
 @router.post("/override", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def create_calendar_override(
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS))
 ):
     """Retired (410): academic periods are managed in Semester Setup."""
     raise _gone()
@@ -197,7 +198,7 @@ async def create_calendar_override(
 @router.delete("/override/{override_id}", response_model=dict)
 async def deactivate_override(
     override_id: int,
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS))
 ):
     """Retired (410): academic periods are managed in Semester Setup."""
     raise _gone()

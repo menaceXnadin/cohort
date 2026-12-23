@@ -5,7 +5,8 @@ from sqlalchemy.orm import selectinload
 from typing import List
 from app.core.database import get_db
 from app.models import Subject
-from app.api.dependencies import get_current_user, get_current_admin
+from app.api.dependencies import get_current_user, require_permission
+from app.core import permissions
 
 router = APIRouter(prefix="/classes", tags=["classes"])
 
@@ -72,7 +73,7 @@ async def get_class(
 @router.post("")
 async def create_class(
     class_data: dict,
-    current_admin = Depends(get_current_admin),
+    current_admin = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new class (admin only)."""
@@ -114,7 +115,7 @@ async def create_class(
 async def update_class(
     class_id: int,
     class_data: dict,
-    current_admin = Depends(get_current_admin),
+    current_admin = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a class (admin only)."""
@@ -159,7 +160,7 @@ async def update_class(
 @router.delete("/{class_id}")
 async def delete_class(
     class_id: int,
-    current_admin = Depends(get_current_admin),
+    current_admin = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a class (admin only)."""

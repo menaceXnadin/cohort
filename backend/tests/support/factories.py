@@ -143,13 +143,16 @@ class Factory:
     async def admin(self, *, full_name: str | None = None, email: str | None = None, admin_id: str | None = None,
                     department: str | None = "Administration", permissions: list[str] | None = None,
                     is_active: bool = True, **extra: Any) -> Record:
+        """An admin with every permission unless ``permissions`` says otherwise."""
+        from app.core.permissions import ALL_PERMISSIONS
+
         user = await self.user(role="admin", email=email, full_name=full_name, is_active=is_active)
         row = await self.insert("admins", {
             "user_id": user.id,
             "admin_id": admin_id or f"ADM{user.id:05d}",
             "name": user.full_name,
             "department": department,
-            "permissions": permissions,
+            "permissions": list(ALL_PERMISSIONS if permissions is None else permissions),
             **extra,
         })
         row.user = user

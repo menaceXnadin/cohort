@@ -26,8 +26,11 @@ from app.api.dependencies import (
     has_role,
     require_admin_or_teacher,
     require_admin_role,
+    require_permission,
+    require_staff,
     resolve_student_scope,
 )
+from app.core import permissions
 from app.core.clock import app_now, app_today
 from app.core.database import get_db
 from app.core.sql_utils import in_ids
@@ -1066,7 +1069,7 @@ async def list_sessions(
 @router.post("/sessions/makeup")
 async def create_makeup(
     body: dict,
-    current_user = Depends(require_admin_or_teacher),
+    current_user = Depends(require_staff(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Make-up session (Rule §13.2): admin, or a teacher of that subject + cohort; reason required."""
@@ -1109,7 +1112,7 @@ async def get_session_register(
 async def submit_session_register(
     session_id: int,
     body: dict,
-    current_user = Depends(require_admin_or_teacher),
+    current_user = Depends(require_staff(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Register submission (Rule §13.3/§13.4) via ``record_attendance(submit=True)``.
@@ -1137,7 +1140,7 @@ async def submit_session_register(
 async def cancel_class_session(
     session_id: int,
     body: dict,
-    current_user = Depends(require_admin_or_teacher),
+    current_user = Depends(require_staff(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Cancel a session (admin / owning teacher; reason required). Records are kept and drop out
@@ -1156,7 +1159,7 @@ async def cancel_class_session(
 async def uncancel_class_session(
     session_id: int,
     body: dict,
-    current_user = Depends(require_admin_or_teacher),
+    current_user = Depends(require_staff(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Restore a cancelled session (admin / owning teacher; reason required)."""
@@ -1174,7 +1177,7 @@ async def uncancel_class_session(
 async def clear_class_session_review(
     session_id: int,
     body: dict,
-    current_user = Depends(require_admin_role),
+    current_user = Depends(require_permission(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Admin keeps a session's status despite a covering calendar event (Rule §13.6; reason required, audited)."""
@@ -1300,7 +1303,7 @@ async def get_session_face_attempts(
 async def set_record_metrics_exclusion(
     record_id: int,
     body: dict,
-    current_user = Depends(require_admin_role),
+    current_user = Depends(require_permission(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Admin toggles ``excluded_from_metrics`` with a reason (Rule §13.5; audited)."""
@@ -1370,7 +1373,7 @@ async def get_record_audit(
 @router.post("")
 async def create_attendance_record(
     attendance_data: dict,
-    current_user = Depends(require_admin_role),
+    current_user = Depends(require_permission(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Admin single-record write via ``record_attendance`` (not a register submission).
@@ -1415,7 +1418,7 @@ async def create_attendance_record(
 @router.post("/mark-bulk")
 async def mark_bulk_attendance(
     attendance_data: dict,
-    current_user = Depends(require_admin_role),
+    current_user = Depends(require_permission(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Admin register submission for one class session (Rule §13.3), via
@@ -1468,7 +1471,7 @@ async def mark_bulk_attendance(
 @router.post("/auto-absent")
 async def trigger_auto_absent(
     target_date: Optional[str] = None,
-    current_user = Depends(require_admin_role),
+    current_user = Depends(require_permission(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db)
 ):
     """Legacy alias of ``POST /auto-absent/trigger`` (admin): one run of ``auto_absent_service``.

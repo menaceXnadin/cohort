@@ -1,5 +1,6 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator
-from typing import Optional, List, Dict, Any, Union
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
+from typing import Annotated, Optional, List, Dict, Any, Union
+from app.core.permissions import ALL_PERMISSIONS
 from datetime import datetime
 from enum import Enum
 
@@ -57,6 +58,7 @@ class UserUpdate(BaseModel):
 class User(UserBase):
     id: int
     is_active: bool
+    permissions: Optional[List[str]] = None  # the signed-in admin's own; null for other roles and in lists
     created_at: datetime
     updated_at: datetime
     
@@ -98,14 +100,36 @@ class Student(StudentBase):
         from_attributes = True
 
 # Admin schemas
+def _known_permissions(value: Optional[List[str]]) -> Optional[List[str]]:
+    unknown = sorted(set(value or ()) - set(ALL_PERMISSIONS))
+    if unknown:
+        raise ValueError(f"Unknown permissions: {', '.join(unknown)}")
+    return None if value is None else [p for p in ALL_PERMISSIONS if p in value]
+
+
+PermissionList = Annotated[Optional[List[str]], AfterValidator(_known_permissions)]
+
+
 class AdminBase(BaseModel):
     admin_id: str
     name: str
     department: Optional[str] = None
-    permissions: Optional[List[str]] = None  # stored but not enforced yet
+    permissions: List[str] = []
 
-class AdminCreate(AdminBase):
+class AdminCreate(BaseModel):
+    admin_id: Optional[str] = None  # generated when omitted
+    name: str = Field(..., min_length=1, max_length=255)
+    department: Optional[str] = None
+    permissions: PermissionList = None
     user: UserCreate
+
+class AdminUpdate(BaseModel):
+    """Only the fields that are sent change."""
+    admin_id: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    department: Optional[str] = None
+    permissions: PermissionList = None
+    is_active: Optional[bool] = None
 
 class Admin(AdminBase):
     id: int

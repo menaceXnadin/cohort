@@ -183,4 +183,20 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - no overlapping active slots for the same cohort, classroom or teacher on the same weekday, checked by `find_schedule_conflicts` in `routes/schedules.py`.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester sets `cohort_since` to today.
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
+- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal; what they can change depends on their permissions:
+
+  | Permission | Allows |
+  |---|---|
+  | `manage_students` | Students, their notes and face registration, their password reset |
+  | `manage_teachers` | Teachers, their class assignments, their password reset |
+  | `manage_academics` | Faculties, subjects, timetables, terms, calendar events |
+  | `manage_attendance` | Registers, corrections, exclusions, cancelling and make-ups, automatic absences |
+  | `manage_settings` | Attendance policy and bands, face policy |
+  | `send_notifications` | Sending and deleting notifications |
+  | `view_audit_log` | Reading the change log |
+  | `manage_admins` | Reading and changing administrators, and resetting their password |
+
+  - A missing permission is 403 `permission_required`. Changes apply to the next request.
+  - Nobody can change their own permissions or deactivate themselves, so someone who can manage administrators always remains.
+  - Teachers aren't affected: they still change only the classes they teach.
 - Never compare a `UserRole` enum with a string; use `has_role`.

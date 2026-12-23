@@ -22,7 +22,8 @@ from app.schemas.event_sessions import (
     SessionAttendanceCreate,
     SessionAttendanceResponse
 )
-from app.api.dependencies import get_current_user, require_admin_or_teacher, resolve_student_scope
+from app.api.dependencies import get_current_user, require_admin_or_teacher, require_staff, resolve_student_scope
+from app.core import permissions
 
 router = APIRouter(prefix="/event-sessions", tags=["event-sessions"])
 
@@ -36,7 +37,7 @@ async def create_event_session(
     event_id: int,
     session_data: EventSessionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_or_faculty)
+    current_user: User = Depends(require_staff(permissions.MANAGE_ACADEMICS))
 ):
     """Create a new session for an event"""
     # Verify parent event exists
@@ -146,7 +147,7 @@ async def update_event_session(
     session_id: int,
     session_data: EventSessionUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_or_faculty)
+    current_user: User = Depends(require_staff(permissions.MANAGE_ACADEMICS))
 ):
     """Update an event session"""
     result = await db.execute(select(EventSession).filter(EventSession.id == session_id))
@@ -172,7 +173,7 @@ async def update_event_session(
 async def delete_event_session(
     session_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_or_faculty)
+    current_user: User = Depends(require_staff(permissions.MANAGE_ACADEMICS))
 ):
     """Delete (deactivate) an event session"""
     result = await db.execute(select(EventSession).filter(EventSession.id == session_id))
@@ -196,7 +197,7 @@ async def mark_session_attendance(
     session_id: int,
     attendance_data: SessionAttendanceCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_or_faculty)
+    current_user: User = Depends(require_staff(permissions.MANAGE_ATTENDANCE))
 ):
     """Mark attendance for a session"""
     # Verify session exists

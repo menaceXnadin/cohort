@@ -124,6 +124,17 @@ export interface UnrecordedSession extends ClassSessionInfo {
   age_days: number;
 }
 
+/** An administrator (`/admins/`). */
+export interface AdminAccount {
+  id: number;
+  user_id: number;
+  admin_id: string;
+  name: string;
+  department: string | null;
+  permissions: string[];
+  user: { id: number; email: string; is_active: boolean };
+}
+
 /** One row of the change log (`GET /audit-log`). */
 export interface AuditEntry {
   id: number;
@@ -909,6 +920,7 @@ export const api = {
           name: response.user.full_name,
           email: response.user.email,
           role: response.user.role,
+          permissions: response.user.permissions ?? [],
         },
         token: response.access_token,
       };
@@ -973,6 +985,7 @@ export const api = {
           name: response.full_name,
           email: response.email,
           role: response.role,
+          permissions: response.permissions ?? [],
         };
       } catch (error) {
         throw new Error('Failed to get user');
@@ -2016,7 +2029,23 @@ export const api = {
     },
   },
 
-  /** Change log (admins), newest first. */
+  /** Administrators (needs `manage_admins`). Unknown permission names → 422. */
+  admins: {
+    list: async (): Promise<AdminAccount[]> => apiRequest('/admins/?limit=1000'),
+    create: async (data: {
+      name: string;
+      department?: string;
+      permissions: string[];
+      user: { email: string; full_name: string; password: string };
+    }): Promise<AdminAccount> => apiRequest('/admins/', { method: 'POST', body: JSON.stringify(data) }),
+    /** Only the fields that are sent change. */
+    update: async (
+      id: number,
+      data: { name?: string; department?: string; permissions?: string[]; is_active?: boolean }
+    ): Promise<AdminAccount> => apiRequest(`/admins/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  },
+
+  /** Change log (needs `view_audit_log`), newest first. */
   auditLog: {
     list: async (
       filters: { entity_type?: string; action?: string; q?: string; from?: string; to?: string; before_id?: number } = {}

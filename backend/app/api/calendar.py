@@ -25,7 +25,8 @@ from pydantic import BaseModel, Field
 
 from app.core.clock import app_today, utc_now
 from app.core.database import get_db
-from app.api.dependencies import get_current_user, require_admin_role, has_role
+from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
+from app.core import permissions
 from app.models import User, UserRole, Student, Faculty, Subject
 from app.models.calendar import (
     AcademicEvent, EventAttendance, CalendarSetting, AcademicYear,
@@ -457,7 +458,7 @@ async def get_month_view(
 @router.post("/events", response_model=EventResponse)
 async def create_event(
     event_data: EventCreate,
-    current_user: User = Depends(require_admin_role),
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a calendar event (Admin only). HOLIDAY/EXAM/CANCELLED_CLASS events reconcile the
@@ -489,7 +490,7 @@ async def create_event(
 async def update_event(
     event_id: int,
     event_data: EventUpdate,
-    current_user: User = Depends(require_admin_role),
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Update a calendar event (Admin only). Date/scope/type/active changes re-reconcile the
@@ -532,7 +533,7 @@ async def update_event(
 @router.delete("/events/{event_id}")
 async def delete_event(
     event_id: int,
-    current_user: User = Depends(require_admin_role),
+    current_user: User = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db),
 ):
     """Soft-delete a calendar event (Admin only): ``is_active = false`` and the sessions it

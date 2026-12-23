@@ -8,7 +8,8 @@ from typing import List, Optional
 from app.core.database import get_db, get_sync_db
 from app.models import Subject, Faculty, AttendanceRecord, ClassSchedule, Mark, AcademicEvent
 from app.schemas import SubjectCreate, Subject as SubjectSchema
-from app.api.dependencies import get_current_user, require_admin_role, require_debug_admin
+from app.api.dependencies import get_current_user, require_debug_admin, require_permission
+from app.core import permissions
 
 router = APIRouter(prefix="/subjects", tags=["subjects"])
 
@@ -97,7 +98,7 @@ async def get_subjects_by_faculty(
 @router.post("/", response_model=SubjectSchema)
 async def create_subject(
     subject: SubjectCreate,
-    current_user = Depends(require_admin_role),
+    current_user = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new subject."""
@@ -149,7 +150,7 @@ async def get_subject(
 @router.delete("/{subject_id}")
 async def delete_subject(
     subject_id: int,
-    current_user = Depends(require_admin_role),
+    current_user = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a subject (admin only).

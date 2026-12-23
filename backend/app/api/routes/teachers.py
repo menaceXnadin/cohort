@@ -16,7 +16,8 @@ from app.core.security import aget_password_hash
 from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student, AttendanceRecord
 from app.schemas import TeacherCreate, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
 from app.utils.teacher_id_generator import generate_teacher_id
-from app.api.dependencies import get_current_user, require_admin_role, has_role
+from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
+from app.core import permissions
 from app.api.routes.schedules import find_schedule_conflicts
 
 logger = logging.getLogger(__name__)
@@ -49,7 +50,7 @@ async def _teacher_schedule_conflict(db: AsyncSession, teacher_id: int, schedule
 async def create_teacher(
     teacher_data: TeacherCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_TEACHERS))
 ):
     """
     Create a new teacher account (Admin only).
@@ -286,7 +287,7 @@ async def update_teacher(
     teacher_id: int,
     teacher_update: TeacherUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_TEACHERS))
 ):
     """
     Update a teacher's profile (Admin only).
@@ -328,7 +329,7 @@ async def update_teacher(
 async def delete_teacher(
     teacher_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_TEACHERS))
 ):
     """
     Delete a teacher account (Admin only).
@@ -465,7 +466,7 @@ async def assign_teacher_to_subject(
     teacher_id: int,
     assignment_data: TeacherAssignmentCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_TEACHERS))
 ):
     """
     Assign teacher to a subject by updating ClassSchedule.teacher_id (Admin only).
@@ -565,7 +566,7 @@ async def remove_teacher_assignment(
     teacher_id: int,
     schedule_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.MANAGE_TEACHERS))
 ):
     """
     Remove teacher from a subject assignment by setting ClassSchedule.teacher_id = NULL (Admin only).

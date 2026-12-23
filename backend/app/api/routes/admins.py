@@ -1,249 +1,149 @@
-import logging
+"""Administrators and what they may change (permissions: ``app.core.permissions``)."""
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from typing import List
-from datetime import datetime
-from app.core.clock import utc_now
+
+from app.api.dependencies import get_current_admin, require_permission
+from app.core import permissions
 from app.core.database import get_db
 from app.core.security import aget_password_hash
-from app.models import User, Admin, UserRole
-from app.schemas import Admin as AdminSchema, AdminCreate, AdminBase, User as UserSchema
-from app.api.dependencies import get_current_admin
-
-logger = logging.getLogger(__name__)
+from app.models import Admin, User, UserRole
+from app.schemas import Admin as AdminSchema, AdminCreate, AdminUpdate
+from app.services import auth_sessions
 
 router = APIRouter(prefix="/admins", tags=["admin management"])
+
+manage_admins = require_permission(permissions.MANAGE_ADMINS)
+
+#: For callers that create an admin without saying what they may do.
+DEFAULT_PERMISSIONS = [permissions.MANAGE_STUDENTS, permissions.MANAGE_TEACHERS,
+                       permissions.MANAGE_ACADEMICS, permissions.MANAGE_ATTENDANCE]
+
+
+def _bad_request(message: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
+
+
+async def _load(db: AsyncSession, admin_id: int) -> Admin:
+    admin = (await db.execute(
+        select(Admin).options(selectinload(Admin.user)).where(Admin.id == admin_id)
+    )).scalar_one_or_none()
+    if admin is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Admin not found")
+    return admin
+
+
+async def _save(db: AsyncSession, admin: Admin) -> Admin:
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise _bad_request("That email or admin ID is already in use")
+    await db.refresh(admin)
+    await db.refresh(admin, ["user"])
+    await db.refresh(admin.user)  # its updated_at is set by the database
+    return admin
+
 
 @router.get("/", response_model=List[AdminSchema])
 async def get_all_admins(
     skip: int = 0,
     limit: int = 100,
-    current_admin: Admin = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    _user: User = Depends(manage_admins),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get all admin users (admin only)."""
-    result = await db.execute(
-        select(Admin)
-        .options(selectinload(Admin.user))
-        .offset(skip)
-        .limit(limit)
-    )
-    admins = result.scalars().all()
-    return admins
+    """All administrators, deactivated ones included (``user.is_active``)."""
+    return (await db.execute(
+        select(Admin).options(selectinload(Admin.user)).order_by(Admin.name, Admin.id).offset(skip).limit(limit)
+    )).scalars().all()
+
 
 @router.get("/me", response_model=AdminSchema)
 async def get_current_admin_info(
     current_admin: Admin = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get current admin information."""
-    # Refresh the admin with user relationship
+    """The caller's own profile and permissions."""
     await db.refresh(current_admin, ["user"])
     return current_admin
 
 
 @router.get("/{admin_id}", response_model=AdminSchema)
-async def get_admin(
-    admin_id: int,
-    current_admin: Admin = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get a specific admin by ID (admin only)."""
-    result = await db.execute(
-        select(Admin)
-        .options(selectinload(Admin.user))
-        .where(Admin.id == admin_id)
-    )
-    admin = result.scalar_one_or_none()
-    
-    if not admin:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Admin not found"
-        )
-    
-    return admin
+async def get_admin(admin_id: int, _user: User = Depends(manage_admins), db: AsyncSession = Depends(get_db)):
+    return await _load(db, admin_id)
+
 
 @router.post("/", response_model=AdminSchema)
 async def create_admin(
-    admin_data: AdminCreate,
-    current_admin: Admin = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    data: AdminCreate,
+    _user: User = Depends(manage_admins),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Create a new admin user (admin only)."""
-    # Check if email already exists
-    result = await db.execute(select(User).where(User.email == admin_data.user.email))
-    if result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email already registered"
-        )
-    
-    # Check if admin_id already exists
-    result = await db.execute(select(Admin).where(Admin.admin_id == admin_data.admin_id))
-    if result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Admin ID already exists"
-        )
-    
-    try:
-        # Create user
-        user = User(
-            email=admin_data.user.email,
-            full_name=admin_data.user.full_name,
-            hashed_password=await aget_password_hash(admin_data.user.password),
-            role=UserRole.admin,
-            is_active=True,
-            created_at=utc_now(),
-            updated_at=utc_now()
-        )
-        
-        db.add(user)
-        await db.flush()  # one commit for login + profile: never leave an admin login without a profile
-        
-        # Create admin profile
-        admin_profile = Admin(
-            user_id=user.id,
-            admin_id=admin_data.admin_id,
-            name=admin_data.name,  # Use the name from the request
-            department=admin_data.department,
-            permissions=admin_data.permissions or [
-                "manage_students",
-                "manage_faculty",
-                "manage_subjects",
-                "view_reports",
-                "manage_attendance"
-            ],
-            created_at=utc_now(),
-            updated_at=utc_now()
-        )
-        
-        db.add(admin_profile)
-        await db.commit()
-        await db.refresh(admin_profile)
-        await db.refresh(admin_profile, ["user"])
-        
-        return admin_profile
-        
-    except Exception:
-        await db.rollback()
-        logger.exception("Failed to create admin")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to create admin"
-        )
+    """Create an administrator who can sign in with ``user.email`` and ``user.password``."""
+    email = data.user.email
+    if (await db.execute(select(User.id).where(func.lower(User.email) == email.lower()))).first():
+        raise _bad_request("Email already registered")
+    if data.admin_id and (await db.execute(select(Admin.id).where(Admin.admin_id == data.admin_id))).first():
+        raise _bad_request("Admin ID already exists")
+    user = User(email=email, full_name=data.name, role=UserRole.admin, is_active=True,
+                hashed_password=await aget_password_hash(data.user.password))
+    db.add(user)
+    await db.flush()  # one commit for login + profile: never leave an admin login without a profile
+    admin = Admin(user_id=user.id, admin_id=data.admin_id or f"ADM-U{user.id}", name=data.name,
+                  department=data.department,
+                  permissions=DEFAULT_PERMISSIONS if data.permissions is None else data.permissions)
+    db.add(admin)
+    return await _save(db, admin)
+
 
 @router.put("/{admin_id}", response_model=AdminSchema)
 async def update_admin(
     admin_id: int,
-    admin_data: AdminBase,
-    current_admin: Admin = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    data: AdminUpdate,
+    current_user: User = Depends(manage_admins),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Update an admin user (admin only)."""
-    result = await db.execute(
-        select(Admin)
-        .options(selectinload(Admin.user))
-        .where(Admin.id == admin_id)
-    )
-    admin = result.scalar_one_or_none()
-    
-    if not admin:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Admin not found"
-        )
-    
-    try:
-        # Update admin fields
-        if admin_data.admin_id and admin_data.admin_id != admin.admin_id:
-            # Check if new admin_id already exists
-            existing_admin = await db.execute(
-                select(Admin).where(Admin.admin_id == admin_data.admin_id, Admin.id != admin_id)
-            )
-            if existing_admin.scalar_one_or_none():
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Admin ID already exists"
-                )
-            admin.admin_id = admin_data.admin_id
-        
-        if admin_data.name:
-            admin.name = admin_data.name
-            # Also update user's full_name to keep them in sync
-            admin.user.full_name = admin_data.name
-        
-        if admin_data.department is not None:
-            admin.department = admin_data.department
-        
-        if admin_data.permissions is not None:
-            admin.permissions = admin_data.permissions
-        
-        admin.updated_at = utc_now()
-        admin.user.updated_at = utc_now()
-        
-        await db.commit()
-        await db.refresh(admin)
-        await db.refresh(admin, ["user"])
-        
-        return admin
-        
-    except HTTPException:
-        raise
-    except Exception:
-        await db.rollback()
-        logger.exception("Failed to update admin")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to update admin"
-        )
+    """Change the fields that are sent. You can't change your own permissions or switch off your own
+    login, so there is always someone left who can manage administrators."""
+    admin = await _load(db, admin_id)
+    own = admin.user_id == current_user.id
+    if data.permissions is not None and set(data.permissions) != set(admin.permissions or ()):
+        if own:
+            raise _bad_request("You can't change your own permissions. Ask another administrator.")
+        admin.permissions = data.permissions
+    if data.is_active is not None and data.is_active != admin.user.is_active:
+        if own:
+            raise _bad_request("You can't deactivate your own account")
+        admin.user.is_active = data.is_active
+        if not data.is_active:
+            await auth_sessions.revoke_user_sessions(db, admin.user_id)
+    if data.admin_id and data.admin_id != admin.admin_id:
+        if (await db.execute(select(Admin.id).where(Admin.admin_id == data.admin_id))).first():
+            raise _bad_request("Admin ID already exists")
+        admin.admin_id = data.admin_id
+    if data.name:
+        admin.name = admin.user.full_name = data.name
+    if data.department is not None:
+        admin.department = data.department
+    return await _save(db, admin)
+
 
 @router.delete("/{admin_id}")
 async def delete_admin(
     admin_id: int,
-    current_admin: Admin = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(manage_admins),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Delete an admin user (admin only)."""
-    result = await db.execute(
-        select(Admin)
-        .options(selectinload(Admin.user))
-        .where(Admin.id == admin_id)
-    )
-    admin = result.scalar_one_or_none()
-    
-    if not admin:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Admin not found"
-        )
-    
-    # Prevent deleting the last admin or self-deletion
-    if admin.id == current_admin.id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot delete your own admin account"
-        )
-    
-    try:
-        # Remove the admin profile and deactivate the login. The user row is kept
-        # (it may be referenced as attendance marked_by) but can no longer sign in;
-        # without this the role='admin' user would keep passing require_admin_role.
-        if admin.user is not None:
-            admin.user.is_active = False
-        await db.delete(admin)
-        await db.commit()
-        
-        return {"message": "Admin deleted successfully"}
-        
-    except Exception:
-        await db.rollback()
-        logger.exception("Failed to delete admin")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to delete admin"
-        )
+    """Deactivate an administrator. The account is kept, because attendance and the change log refer
+    to it; ``PUT`` with ``is_active: true`` brings it back."""
+    admin = await _load(db, admin_id)
+    if admin.user_id == current_user.id:
+        raise _bad_request("Cannot delete your own admin account")
+    admin.user.is_active = False
+    await auth_sessions.revoke_user_sessions(db, admin.user_id)
+    await db.commit()
+    return {"message": "Admin deactivated successfully"}

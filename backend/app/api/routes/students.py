@@ -13,9 +13,10 @@ from app.core.database import get_db
 from app.models import Student, StudentNote, User, Faculty, AttendanceRecord
 from app.schemas import Student as StudentSchema, StudentCreate, StudentUpdate
 from app.api.dependencies import (
-    get_current_admin, get_current_user, get_teacher_cohorts, get_teacher_for_user, has_role,
-    require_admin_role, require_teacher_or_admin, resolve_student_scope,
+    ensure_permission, get_current_user, get_teacher_cohorts, get_teacher_for_user, has_role,
+    require_admin_role, require_permission, require_staff, require_teacher_or_admin, resolve_student_scope,
 )
+from app.core import permissions
 from app.core.security import aget_password_hash
 from app.services import audit_log, face_enrollment, face_store
 from app.services.domain_errors import DomainError
@@ -156,7 +157,7 @@ async def get_student(
 @router.post("/")
 async def create_student(
     student_data: StudentCreate,
-    current_user: User = Depends(require_admin_role),
+    current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new student (admin only)."""
@@ -294,6 +295,8 @@ async def update_student(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions"
         )
+    if is_admin:
+        await ensure_permission(db, current_user, permissions.MANAGE_STUDENTS)
     if not isinstance(student_data, dict):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid update payload")
 
@@ -493,7 +496,7 @@ async def update_student(
 async def delete_student(
     student_id: int,
     hard: bool = False,
-    current_user: User = Depends(require_admin_role),
+    current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Remove a student (admin only).
@@ -585,7 +588,7 @@ async def list_student_notes(
 async def add_student_note(
     student_id: int,
     body: StudentNoteCreate,
-    current_user: User = Depends(require_teacher_or_admin),
+    current_user: User = Depends(require_staff(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Add a staff note. Notes can't be edited or deleted, and students never see them."""
@@ -618,7 +621,7 @@ async def _student_or_404(db: AsyncSession, student_id: int) -> Student:
 async def reset_student_face(
     student_id: int,
     body: Optional[FaceResetRequest] = None,
-    current_user: User = Depends(require_admin_role),
+    current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):
     """Admin: delete the student's face templates so they can enrol again (docs/system/face-verification.md §8).

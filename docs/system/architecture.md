@@ -28,8 +28,9 @@ FastAPI backend (uvicorn :8000)  ──►  PostgreSQL 17 "attendancedb" (TZ Asi
 | `core/database.py` | Async engine, `AsyncSessionLocal`, `get_db` dependency, `Base` |
 | `core/security.py` | bcrypt hashing; `create_access_token` (HS256, `sub` = user id, `role`) |
 | `core/clock.py` | **The only clock**: `app_now()`, `app_today()`, `combine_local`, `local_naive`, `set_now_provider` |
+| `core/permissions.py` | The admin permissions and what each one allows |
 | `core/sql_utils.py` | `in_ids(col, ids)`: `col = ANY(:ids)` with one array parameter. Use it for any id list that grows with students, sessions or records: asyncpg caps a statement at 32,767 parameters, so an expanding `IN` crashes at university scale |
-| `api/dependencies.py` | Auth: `get_current_user` (HTTPBearer → JWT → user, and checks that the role matches the DB), `get_current_student`/`get_current_teacher`/`get_current_admin`, `require_admin_role`, `require_roles(...)`, `require_teacher_or_admin`, `require_debug_admin`, `has_role`/`role_of`, `resolve_student_scope`, `get_teacher_cohorts` |
+| `api/dependencies.py` | Auth: `get_current_user` (HTTPBearer → JWT → user, and checks that the role matches the DB), `get_current_student`/`get_current_teacher`/`get_current_admin`, `require_admin_role`, `require_permission(...)`, `require_staff(...)`, `require_roles(...)`, `require_teacher_or_admin`, `require_debug_admin`, `has_role`/`role_of`, `resolve_student_scope`, `get_teacher_cohorts` |
 | `api/routes/*.py` | One router per area (attendance, teacher_dashboard, schedules, face_recognition, student_attendance, analytics, admin_semester_config, system_settings, auto_absent_trigger, …) |
 | `api/calendar.py` | Calendar event CRUD (`/api/calendar/*`), which reconciles sessions when events change |
 | `models/` | `__init__.py` (users, students, teachers, admins, faculties, subjects, attendance_records, marks, notifications, …), `attendance_sessions.py` (ClassSession, AttendanceAuditLog, JobRun + StrEnum constants), `calendar.py` (academic events, semester_configurations, …), `schedule.py` (class_schedules), `system_settings.py`, `notifications.py` |

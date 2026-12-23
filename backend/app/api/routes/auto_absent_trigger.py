@@ -18,7 +18,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_admin
+from app.api.dependencies import get_current_admin, require_permission
+from app.core import permissions
 from app.core.clock import app_now
 from app.core.database import get_db
 from app.models import Admin, JobRun, User
@@ -54,7 +55,7 @@ class AutoAbsentTriggerResponse(BaseModel):
 @router.post("/trigger", response_model=AutoAbsentTriggerResponse)
 async def trigger_auto_absent(
     body: Optional[AutoAbsentTriggerRequest] = Body(None),
-    current_admin: Admin = Depends(get_current_admin),
+    current_admin: User = Depends(require_permission(permissions.MANAGE_ATTENDANCE)),
     db: AsyncSession = Depends(get_db),
 ):
     """Run materialization + finalization now (same code path as the scheduler).

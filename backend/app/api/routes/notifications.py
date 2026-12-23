@@ -7,7 +7,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core.clock import utc_now
 
 from app.core.database import get_db
-from app.api.dependencies import get_current_user, get_student_for_user, has_role, require_admin_role
+from app.api.dependencies import get_current_user, get_student_for_user, has_role, require_admin_role, require_permission
+from app.core import permissions
 from app.models import User, Student, Admin, Faculty
 from app.models.notifications import EnhancedNotification, NotificationReadReceipt, NotificationScope
 from app.schemas.notifications import NotificationCreate, BulkNotificationResponse
@@ -80,7 +81,7 @@ async def get_faculties_for_notifications(
 async def create_simple_notification(
     notification_data: NotificationCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.SEND_NOTIFICATIONS))
 ):
     """Send a notification to everyone, one faculty (optionally one semester) or one user. Admin only."""
     data = notification_data.model_dump()
@@ -179,7 +180,7 @@ async def mark_notification_as_read(
 async def delete_notification(
     notification_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_admin_role)
+    current_user: User = Depends(require_permission(permissions.SEND_NOTIFICATIONS))
 ):
     """Delete a notification for everyone. Admin only. To hide it for yourself, dismiss it."""
     notification = (await db.execute(select(N).where(N.id == notification_id))).scalar_one_or_none()

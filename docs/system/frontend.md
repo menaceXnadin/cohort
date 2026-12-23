@@ -81,6 +81,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 **Guards:**
 - `ProtectedRoute` shows `FullPageLoader` while `loading`, sends anonymous users to `/login` (with `state.from`), and enforces the portal for the path: `/app*` → admin, `/teacher*` → teacher/faculty, `/student*` and `/face-registration` → student. A user on the wrong portal is sent to **their own** home (`/app`, `/teacher` or `/student`), so redirects can't loop. Roles are mapped in `lib/portalRole.ts`; a role with no portal gets `NoPortalNotice` (with a sign-out button), never the student portal.
 - `AdminRoute` sends non-admins to their own home (teachers to `/teacher`, students to `/student`).
+- **Admin permissions:** `lib/permissions.ts` lists the permissions and which admin page needs which. `DashboardLayout` shows "View only" above a page the admin can't change and a no-access message for pages they can't open; `DashboardSidebar` hides those from the nav. The server enforces it (403 `permission_required`), so buttons stay visible on view-only pages and show the server's message. A new admin page that changes something needs an entry in `PAGE_RULES`.
 - `RoleRedirect` (`/dashboard`) sends admins to `/app`, teachers and faculty to `/teacher`, and everyone else to `/student`. After login, go through `/dashboard`.
 - `LoginPage` is a **single sign-in form** (email and password) for every role. There are no role tabs: the user never picks a role, and the role the server returns decides the destination (`admin` → `/app`, `teacher`/`faculty` → `/teacher`, otherwise `/student`). If `ProtectedRoute` sent the user to `/login` from a page in that same portal, they go back to it (with its query string); otherwise they go to the portal home. Errors show inline in the alert above the form.
 
@@ -118,7 +119,8 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app/monitoring`, `/app/notifications` | `LiveMonitoringPage`, `AdminNotificationsPage` | admin |
 | `/app/settings`, `/app/settings/attendance-thresholds` | `SettingsPage`, `AttendanceThresholdSettings` | admin |
 | `/app/tools/reset-link` | `AdminGenerateResetLinkPage` | admin |
-| `/app/change-log` | `ChangeLogPage` | admin |
+| `/app/change-log` | `ChangeLogPage` | admin with `view_audit_log` |
+| `/app/admins` | `AdminsPage` | admin with `manage_admins` |
 | `*` | `NotFound` | public |
 
 Adding an admin screen takes three steps: add a `<Route>` under `/app` in `App.tsx`, add a nav item to `navGroups` in `DashboardSidebar.tsx`, and add a branch in its `getPageInfo()`, which supplies the fallback title. Teacher and student screens work the same way, using `TeacherSidebar` or `StudentSidebar`.
@@ -191,6 +193,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | face (staff) | `sessions.getPresenceCode`, `sessions.getFaceAttempts`, `students.getFace`, `students.resetFace`, `systemSettings.getFacePolicy` / `updateFacePolicy` |
 | `semesterConfig` | Typed terms API (`/admin/semester-config/`): `list`, `getCurrent`, `create`, `update`, `deactivate`. `semesterConfiguration` is the older untyped twin |
 | `attendancePolicy` | `get({force?})` reads `/system-settings/attendance-policy`, keeps a 5-minute in-module cache and deduplicates in-flight requests. `invalidate()` clears the cache |
+| `admins` | `list`, `create`, `update(id, {name?, department?, permissions?, is_active?})` |
 | `auditLog` | `list(filters)` (`/audit-log`, pages with `before_id`) |
 | `autoAbsent` | `status`, `trigger`, `runs(limit)` (the finalizer) |
 | `analytics`, `dashboard`, `academicMetrics`, `streaks`, `systemSettings`, `attendanceAdmin` | Older or auxiliary endpoints (thresholds, insights, streaks and badges, calendar metrics) |
@@ -262,6 +265,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Settings: `pages/SettingsPage.tsx` (tabs System, **Face verification** with `FacePolicySettingsCard`, and Account with `ChangePasswordForm`) and `pages/AttendanceThresholdSettings.tsx` (policy bands and thresholds).
 - Notification bell: `components/NotificationCenter.tsx`, the admin's own inbox. Dismiss hides a notification for this user only. Links are opened only if `safeActionUrl` accepts them.
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.
+- Administrators: `pages/AdminsPage.tsx` (key `['admins']`). Add, edit, permissions, deactivate and reactivate.
 - Change log: `pages/ChangeLogPage.tsx` (key `['audit-log', filters, q]`). Read-only list with search, area, action and date filters; "Details" shows old and new values.
 - Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`: all students or one faculty).
 
