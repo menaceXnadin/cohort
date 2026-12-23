@@ -315,6 +315,9 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
               className="max-h-96 overflow-y-auto rounded-md border border-border-subtle bg-surface-default p-1 shadow-md"
               role="listbox"
               aria-label="Students"
+              // Keep focus on the search box: its blur closes this list after 200 ms,
+              // which would drop any click held longer than that.
+              onMouseDown={(e) => e.preventDefault()}
             >
               {filteredStudents.length === 0 ? (
                 <div className="flex flex-col items-center px-4 py-8 text-center">
