@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `t20261223_low_turnout_review` (updated 2026-12-23). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `u20261224_security_hardening` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -213,6 +213,12 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 - **faculties:** `name` (NN UNIQUE), `code` (varchar(50) UNIQUE NULL; prefix for student IDs), `description`, `created_at`.
 - **subjects:** `name` NN, `code` (NN UNIQUE), `description`, `credits`, `class_schedule` (json, legacy), `faculty_id` -> faculties (**CASCADE**, `fk_subjects_faculty`), timestamps (timestamptz).
 
+### Sign-in and staff notes
+
+- **user_sessions:** `id` (varchar(32) PK, uuid4 hex; the JWT's `sid`), `user_id` -> users (CASCADE), `created_at`, `expires_at` (absolute), `revoked_at` (NULL = live). Indexes on `user_id` and `expires_at`.
+- **login_failures:** `email` (lower-cased, as typed; the account may not exist), `ip_address`, `created_at`. Kept only for the 15-minute throttle window.
+- **student_notes:** `student_id` -> students (RESTRICT), `author_user_id` -> users (SET NULL), `author_name` (copied, so it survives), `note`, `created_at`. Append-only. Index `(student_id, created_at)`.
+
 ### attendance_audit_log and job_runs
 
 - **attendance_audit_log:**
@@ -251,7 +257,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 
 ### Notifications
 
-- **enhanced_notifications** (the live feature): `type`, `priority`, `scope` are plain varchar (the models use `native_enum=False`, with no CHECK). FKs `sender_id` -> users, `target_faculty_id` -> faculties, `target_user_id` -> users. Also `payload` (jsonb), `expires_at`, `is_active`.
+- **enhanced_notifications** (the live feature): `type`, `priority`, `scope` are plain varchar (the models use `native_enum=False`, with no CHECK). FKs `sender_id` -> users, `target_faculty_id` -> faculties, `target_user_id` -> users. `target_semester` (int NULL) narrows a faculty notification to one class. Also `payload` (jsonb), `expires_at`, `is_active`.
 - **notification_read_receipts:** `notification_id` -> enhanced_notifications (CASCADE) and `user_id` -> users. Unique `uq_notification_receipt_user (notification_id, user_id)`.
 - **notifications:** the legacy per-user table (model `Notification`, 0 rows).
 
@@ -262,7 +268,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 | `event_attendance`, `session_attendance`, `event_sessions` | Dormant, 0 rows. `status` uses `attendancestatus`. No UNIQUE(event_id, student_id). `event_sessions.parent_event_id` CASCADE. |
 | `academic_calendar_config` | **Deprecated** month/day term override, 0 rows. Its write endpoints return 410; terms are managed in `semester_configurations`. Partial unique index `idx_single_active_override`. |
 | `academic_years` (1 row), `class_schedule_templates`, `calendar_settings`, `marks`, `ai_insights` | Modelled; unused by the attendance domain |
-| `password_reset_tokens` | Live feature. FK `password_reset_tokens_user_id_fkey` -> users (CASCADE). |
+| `password_reset_tokens` | Live feature. `token` holds a SHA-256, never the link's token. FK `password_reset_tokens_user_id_fkey` -> users (CASCADE). |
 | Removed by `q20261212_schema_cleanup` | Tables `classes`, `face_recognition_logs` and the three `students_backup_*`; the view `student_attendance_summary` (it counted excluded and unheld rows, so its numbers were wrong); the enum `attendancestatuscalendar`; 23 redundant indexes (copies of another index, or prefixes of a unique key/PK) and the duplicate FK/unique constraints. |
 | Functions | `update_updated_at_column()` (BEFORE UPDATE triggers on admins, ai_insights, attendance_records, class_sessions, classes, students, users) and `sync_student_name()` |
 
@@ -354,7 +360,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; the base schema exists only in real databases.
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

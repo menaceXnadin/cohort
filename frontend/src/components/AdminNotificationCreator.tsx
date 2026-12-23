@@ -73,6 +73,15 @@ const AdminNotificationCreator: React.FC = () => {
       return;
     }
 
+    if (formData.scope === 'faculty_specific' && !formData.target_faculty_id) {
+      toast({
+        title: "Validation Error",
+        description: "Select a faculty",
+        variant: "destructive"
+      });
+      return;
+    }
+
     setIsLoading(true);
     
     try {
@@ -149,7 +158,6 @@ const AdminNotificationCreator: React.FC = () => {
   const scopeOptions: Array<{ value: CreateNotificationRequest['scope']; label: string; icon: React.ReactNode }> = [
     { value: 'global_scope', label: 'All Students', icon: <Globe16Regular aria-hidden /> },
     { value: 'faculty_specific', label: 'Specific Faculty', icon: <PeopleTeam16Regular aria-hidden /> },
-    { value: 'individual', label: 'Individual Student', icon: <Person16Regular aria-hidden /> },
   ];
 
   const chipBase =

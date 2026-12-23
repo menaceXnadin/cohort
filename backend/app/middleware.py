@@ -6,12 +6,16 @@ from collections import deque
 from datetime import datetime, timedelta
 
 
+# Shared by the instance Starlette builds and ``response_time_tracker`` below.
+_samples: deque = deque(maxlen=100)
+
+
 class ResponseTimeMiddleware(BaseHTTPMiddleware):
     """Middleware to track real API response times"""
     
-    def __init__(self, app, max_samples: int = 100):
+    def __init__(self, app):
         super().__init__(app)
-        self.response_times: deque = deque(maxlen=max_samples)  # Keep last 100 response times
+        self.response_times = _samples
         self.last_updated = datetime.now()
     
     async def dispatch(self, request: Request, call_next):

@@ -28,11 +28,12 @@ class NotificationCreate(BaseModel):
     priority: NotificationPriority = NotificationPriority.medium
     scope: NotificationScope = NotificationScope.global_scope
     target_faculty_id: Optional[int] = None
+    target_semester: Optional[int] = Field(None, ge=1, le=8)  # with target_faculty_id only
     target_user_id: Optional[int] = None
     action_url: Optional[str] = None
     expires_at: Optional[datetime] = None
 
-    @validator('target_faculty_id', 'target_user_id', pre=True)
+    @validator('target_faculty_id', 'target_semester', 'target_user_id', pre=True)
     def empty_str_to_none(cls, v):
         if v == '':
             return None

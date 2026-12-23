@@ -24,7 +24,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 - `db`: an `AsyncSession` inside the per-test transaction.
 - `client`: an httpx `AsyncClient` against the app, with `get_db` overridden.
 - `factory`: raw-SQL factories for `faculty`, `subject`, `user`, `admin`, `teacher`, `student`, `class_schedule`, `term`, `academic_event`/`holiday`/`exam`/`cancelled_class`, `attendance_record`, and `cohort` (faculty + subject + teacher + students + weekly schedule + term). All accept `**extra` columns.
-- `auth_headers(entity)` and `token_for(entity, **claims)`: real JWTs.
+- `auth_headers(entity)` and `token_for(entity, **claims)`: real JWTs without a session (`sid`). Sign in through `/auth/login` to test session behaviour.
 - `frozen_now(dt)`: freezes `app.core.clock`; always use it for time-dependent tests.
 - `fake_face`: the stubbed face engine (`tests/support/fake_face.py`). It implements the engine API of [face-verification.md §3](face-verification.md): `set_face(...)`, `set_frames([...])` with `frontal(emb)`, `turned(emb, 'left'|'right')`, `face_spec(...)`; ready-made `checkin_burst(emb, direction)` and `enrolment_burst(emb)`; `blend(a, b, w)` for borderline similarities; `liveness_available = False` to simulate missing anti-spoof models. `RELAXED_FACE_POLICY` turns off head turn, liveness and presence code.
 - `face_policy(**values)`: writes (merges) the `face_verification` setting and commits; use it to switch face checks on or off per test.
@@ -40,6 +40,8 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/domain/test_finalizer.py` | Held-only absences, idempotency, enrollment, low-turnout review, lock contention, job_runs |
 | `tests/domain/test_metrics.py`, `test_edge_cases.py`, `test_clock.py` | Metrics definitions and the regressions found in review |
 | `tests/test_routes_*.py` | HTTP integration per route group (attendance, teacher, student/face, terms/calendar) |
+| `tests/test_routes_auth.py` | Sign-in sessions, logout, refresh, login throttle, change and reset password |
+| `tests/test_routes_access.py` | Who can read what: student and teacher scoping, notes, settings, analytics, notification targeting |
 | `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, lock-out, attempts log, challenges, presence-code and attempts endpoints |
 | `tests/test_face_enrollment.py` | Enrolment, deletion, admin reset, duplicate and spoof blocking, student payload privacy |
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py` | Pure face helpers, rotating codes, policy parsing and validation |

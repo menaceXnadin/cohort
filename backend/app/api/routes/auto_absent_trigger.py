@@ -71,7 +71,7 @@ async def trigger_auto_absent(
         raise err.to_http_exception()
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            detail=f"Failed to trigger auto-absent: {exc}")
+                            detail="Failed to trigger auto-absent")
 
     skipped = result.get("skipped")
     return AutoAbsentTriggerResponse(

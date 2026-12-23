@@ -102,7 +102,7 @@ class AdminBase(BaseModel):
     admin_id: str
     name: str
     department: Optional[str] = None
-    permissions: Optional[Dict[str, Any]] = None
+    permissions: Optional[List[str]] = None  # stored but not enforced yet
 
 class AdminCreate(AdminBase):
     user: UserCreate
@@ -135,6 +135,11 @@ class TeacherUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     faculty_id: Optional[int] = None
     department: Optional[str] = None
+    phone_number: Optional[str] = None
+    office_location: Optional[str] = None
+
+class TeacherSelfUpdate(BaseModel):
+    """What teachers may change about themselves. Name, faculty and department are admin-only."""
     phone_number: Optional[str] = None
     office_location: Optional[str] = None
 
@@ -283,6 +288,10 @@ class LoginRequest(BaseModel):
 # Password Reset schemas
 class PasswordResetRequest(BaseModel):
     email: EmailStr
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., max_length=200)
+    new_password: str = Field(..., min_length=8, max_length=200)
 
 class PasswordResetConfirm(BaseModel):
     token: str

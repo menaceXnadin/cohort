@@ -32,3 +32,14 @@ export const clearAuthToken = (): void =>
     localStorage.removeItem(KEY);
     sessionStorage.removeItem(KEY);
   }, undefined);
+
+/** When the token stops working (ms since epoch), or null if it can't be read. */
+export const tokenExpiry = (token: string): number | null =>
+  safe(() => {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { exp } = JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '='))) as { exp?: number };
+    return typeof exp === 'number' ? exp * 1000 : null;
+  }, null);
+
+/** Fired on `window` when the server rejects the stored token; AuthProvider then signs the user out. */
+export const SESSION_ENDED_EVENT = 'auth:session-ended';

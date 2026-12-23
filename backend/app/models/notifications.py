@@ -39,6 +39,7 @@ class EnhancedNotification(Base):
     
     # Target audience
     target_faculty_id = Column(Integer, ForeignKey("faculties.id"), nullable=True)  # For faculty-specific notifications
+    target_semester = Column(Integer, nullable=True)  # With target_faculty_id: one semester only (NULL = whole faculty)
     target_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # For individual notifications
     
     # Additional fields

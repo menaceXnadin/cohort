@@ -4,7 +4,7 @@ import {
   Alert20Regular,
   AlertOff20Regular,
   CheckmarkCircle20Regular,
-  Delete16Regular,
+  Dismiss16Regular,
   Dismiss20Regular,
   DismissCircle20Regular,
   ErrorCircle20Regular,
@@ -15,26 +15,13 @@ import {
 } from '@fluentui/react-icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/useAuth';
-import { API_URL } from '@/config/api';
-import { getAuthToken } from '@/lib/authToken';
+import { toast } from '@/hooks/use-toast';
+import { notificationService, safeActionUrl } from '@/services/notificationService';
 
-interface ApiNotification {
-  id: string;
-  title: string;
-  message: string;
-  type: 'info' | 'warning' | 'success' | 'danger' | 'announcement';
-  is_read: boolean;
-  created_at: string;
-  priority: 'low' | 'medium' | 'high' | 'urgent';
-  recipient_id: string;
-  sender_id: string;
-  category: string;
-  action_url?: string;
-}
+const INBOX_SIZE = 50;
 
 interface Notification {
-  id: string;
+  id: number;
   type: 'info' | 'warning' | 'success' | 'error' | 'announcement';
   title: string;
   message: string;
@@ -46,48 +33,29 @@ interface Notification {
 }
 
 const NotificationCenter: React.FC = () => {
-  const { user } = useAuth(); // Get current user to check role
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Check if user is admin
-  const isAdmin = user?.role === 'admin';
-
   const fetchNotifications = useCallback(async () => {
     try {
-      const token = getAuthToken();
-      if (!token) {
-        setError("Authentication token not found.");
-        return;
-      }
-
-      const response = await fetch(`${API_URL}/notifications/user/me`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+      const data = await notificationService.getInbox(false, 0, INBOX_SIZE);
+      const formattedNotifications = data.map((n): Notification => {
+        const url = safeActionUrl(n.action_url);
+        return {
+          id: n.id,
+          title: n.title,
+          message: n.message,
+          type: n.type === 'danger' ? 'error' : n.type,
+          read: n.is_read,
+          timestamp: new Date(n.created_at),
+          actionable: !!url,
+          actionText: 'View',
+          onAction: () => {
+            if (url) window.open(url, '_blank', 'noopener');
+          },
+        };
       });
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch notifications: ${response.statusText}`);
-      }
-      const data: ApiNotification[] = await response.json();
-      
-      const formattedNotifications = data.map((n): Notification => ({
-        id: n.id,
-        title: n.title,
-        message: n.message,
-        type: n.type === 'danger' ? 'error' : n.type,
-        read: n.is_read,
-        timestamp: new Date(n.created_at),
-        actionable: !!n.action_url,
-        actionText: 'View',
-        onAction: () => {
-          if (n.action_url) {
-            window.open(n.action_url, '_blank');
-          }
-        }
-      }));
       setNotifications(formattedNotifications);
       setError(null);
     } catch (error) {
@@ -96,56 +64,48 @@ const NotificationCenter: React.FC = () => {
     }
   }, []);
 
+  // Loaded up front so the unread badge shows; checked more often while the panel is open.
   useEffect(() => {
-    if (isOpen) {
-      fetchNotifications();
-      const interval = setInterval(fetchNotifications, 30000); // Refresh every 30 seconds
-      return () => clearInterval(interval);
-    }
+    void fetchNotifications();
+    const interval = setInterval(fetchNotifications, isOpen ? 30_000 : 120_000);
+    return () => clearInterval(interval);
   }, [isOpen, fetchNotifications]);
+
+  const reportFailure = (error: unknown) =>
+    toast({
+      title: "Couldn't update notifications",
+      description: error instanceof Error ? error.message : 'Please try again.',
+      variant: 'destructive',
+    });
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
-  const handleMarkAsRead = async (id: string) => {
+  const handleMarkAsRead = async (id: number) => {
     try {
-      const token = getAuthToken();
-      await fetch(`${API_URL}/notifications/${id}/read`, { 
-        method: 'PATCH',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      setNotifications(prev => 
-        prev.map(n => n.id === id ? { ...n, read: true } : n)
-      );
+      await notificationService.markNotificationRead(id);
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
     } catch (error) {
-      console.error("Error marking notification as read:", error);
+      reportFailure(error);
     }
   };
 
   const handleMarkAllAsRead = async () => {
     try {
-      const token = getAuthToken();
-      await fetch(`${API_URL}/notifications/mark-all-read`, { 
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      setNotifications(prev => 
-        prev.map(n => ({ ...n, read: true }))
-      );
+      await Promise.all(notifications.filter(n => !n.read).map(n => notificationService.markNotificationRead(n.id)));
+      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     } catch (error) {
-      console.error("Error marking all notifications as read:", error);
+      reportFailure(error);
+      void fetchNotifications();
     }
   };
 
-  const handleRemoveNotification = async (id: string) => {
+  /** Removes it from this user's list only; other recipients keep it. */
+  const handleDismiss = async (id: number) => {
     try {
-      const token = getAuthToken();
-      await fetch(`${API_URL}/notifications/${id}`, { 
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      await notificationService.dismissNotification(id);
       setNotifications(prev => prev.filter(n => n.id !== id));
     } catch (error) {
-      console.error("Error deleting notification:", error);
+      reportFailure(error);
     }
   };
 
@@ -330,19 +290,17 @@ const NotificationCenter: React.FC = () => {
                         </button>
                       )}
                     </div>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveNotification(notification.id);
-                        }}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors duration-150 hover:bg-status-error-subtle hover:text-status-error focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                        aria-label="Delete notification"
-                      >
-                        <Delete16Regular className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDismiss(notification.id);
+                      }}
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors duration-150 hover:bg-status-error-subtle hover:text-status-error focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                      aria-label="Dismiss notification"
+                    >
+                      <Dismiss16Regular className="h-4 w-4" aria-hidden="true" />
+                    </button>
                   </div>
                 </li>
               ))}

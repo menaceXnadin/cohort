@@ -79,8 +79,13 @@ Conventions:
 - Admins manage terms in Semester Setup (`/api/admin/semester-config`).
 - Holidays, exams and cancellations are calendar events (`/api/calendar/events`). Saving an event reconciles the sessions it covers.
 
-## Auth
-- JWT HS256, signed with `SECRET_KEY`. The payload carries `sub` (the user id as a string), `role` and `exp`. Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 30), and `/auth/refresh-token` issues a new one.
+## Sign-in and sessions
+- JWT HS256, signed with `SECRET_KEY`. The payload carries `sub` (the user id as a string), `role`, `sid` (the sign-in session) and `exp`. Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 30); `/auth/refresh-token` issues a new one for the same session while the current one still works.
+- **Sessions (`services/auth_sessions.py`, table `user_sessions`).** Each sign-in creates a row. `get_current_user` rejects the token once that row is revoked or older than `SESSION_MAX_DAYS` (default 7; refreshing never extends it). Logout revokes the session, changing your password revokes every *other* session, and resetting a password revokes all of them. A token without `sid` (issued before sessions existed, or by the test helper) works until it expires but can't be refreshed.
+- **Login throttle (table `login_failures`).** Within 15 minutes: 10 failures per email and address, 50 per email, 300 per address (a campus can share one). Over a limit → 429 with `Retry-After`. Wrong guesses in change-password count too.
+- **Behind a reverse proxy**, run uvicorn with `--proxy-headers` and `--forwarded-allow-ips`, otherwise every client shares the proxy's address and its limit.
+- **Reset links.** Only the SHA-256 of a reset token is stored, so a link is shown once, when an admin generates it. `forgot-password` only adds the user to the admins' list (no email is sent).
+- The scheduler deletes old `login_failures` and ended sessions on each run, so they pile up while it is off.
 - `get_current_user` rejects a token whose role differs from the user's role in the database.
 - Roles are `admin`, `faculty` (the teacher role; the profile lives in `teachers`) and `student`. Use `has_role(user, "teacher")`, which also matches faculty.
 - A missing token returns 403 (FastAPI `HTTPBearer`); an invalid token returns 401.
@@ -91,8 +96,10 @@ Conventions:
 - `ALLOWED_ORIGINS` (a JSON list)
 - Face engine: `INSIGHTFACE_DET_SIZE` (default 640; 320–480 is faster for webcam selfies), `FACE_MAX_CONCURRENCY` (face-engine calls running at once, default 2), `ANTISPOOF_MODEL_DIR` (empty = `backend/models/anti_spoof`), `FACE_RECOGNITION_TOLERANCE` (legacy `compare_embeddings` only). `DEVELOPMENT_MODE` is ignored (the mock face mode was removed) and is kept only so existing `.env` files still load. Verification thresholds live in the `face_verification` system setting.
 - `UPLOAD_DIR`, `MAX_FILE_SIZE`
-- `SMTP_*` (password-reset email)
-- `DEBUG`: gates the debug routes (`/api/__routes`, `/subjects/debug-*`), which also require admin
+- `SMTP_*` (settings exist, but no password-reset email is sent yet)
+- `SESSION_MAX_DAYS` (default 7): how long one sign-in can last
+- `SQL_ECHO` (default false): log SQL statements. Parameters are never logged
+- `DEBUG` (default false): gates the debug routes (`/api/__routes`, `/subjects/debug-*`), which also require admin
 - `ENABLE_AUTO_ABSENT_SCHEDULER` and `RUN_SCHEDULER`: both must be true for the scheduler to start
 - `APP_TIMEZONE` (default `Asia/Kathmandu`)
 

@@ -1,20 +1,25 @@
+import psutil
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text, and_, or_
 from typing import List, Optional
+import logging
 import time
 from datetime import date, datetime, timedelta
 
-from app.core.clock import app_today
+from app.core.clock import app_today, utc_now
 
 from app.core.database import get_db
-from app.api.dependencies import get_current_user, require_admin_role, has_role, get_teacher_for_user, get_teacher_cohorts
+from app.middleware import response_time_tracker
+from app.api.dependencies import get_current_user, require_admin_role, require_teacher_or_admin, has_role, get_teacher_for_user, get_teacher_cohorts
 from app.models import User, Student, Subject, Mark, AttendanceRecord, Notification, AIInsight
-from app.models import ClassSession, SessionStatus
+from app.models import ClassSession, SessionStatus, UserSession
 from app.services.accurate_attendance_calculator import _countable_filters, counts_by_date, metric_fields
 from app.services.attendance_metrics import Counts, attended_statuses, summarize_counts
 from app.services.attendance_policy import get_attendance_policy
 from app.services.health_checker import ServiceHealthChecker
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -33,12 +38,12 @@ async def get_real_service_status(db: AsyncSession) -> dict:
         return {
             "face_recognition": "online" if services.get('face_recognition', {}).get('status') == 'healthy' else "offline",
             "attendance_system": "active" if services.get('database', {}).get('status') == 'healthy' else "inactive",
-            "notification_system": "running" if services.get('file_system', {}).get('status') == 'healthy' else "stopped",
+            "notification_system": "running" if services.get('database', {}).get('status') == 'healthy' else "stopped",
             "memory_service": "healthy" if services.get('memory', {}).get('status') == 'healthy' else "unhealthy",
             "cpu_service": "healthy" if services.get('cpu', {}).get('status') == 'healthy' else "unhealthy"
         }
     except Exception as e:
-        print(f"Error getting service status: {e}")
+        logger.exception("Error getting service status")
         # Fallback to basic status
         return {
             "face_recognition": "unknown",
@@ -96,7 +101,7 @@ async def get_dashboard_stats(
 @router.get("/sidebar/stats")
 async def get_sidebar_stats(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_teacher_or_admin)
 ):
     """Sidebar counters. ``attendance_rate`` = today's attended / considered class slots over
     countable records (DOMAIN_RULES section 8); 0 with ``has_data=false`` when nothing is recorded.
@@ -125,12 +130,21 @@ async def get_sidebar_stats(
     }
 
 # ============ SYSTEM HEALTH ENDPOINT ============
+async def _active_sessions(db: AsyncSession) -> tuple[int, int]:
+    """(sign-in sessions, distinct users) that are still valid."""
+    row = (await db.execute(
+        select(func.count(), func.count(func.distinct(UserSession.user_id)))
+        .where(UserSession.revoked_at.is_(None), UserSession.expires_at > utc_now())
+    )).one()
+    return int(row[0]), int(row[1])
+
+
 @router.get("/system/health")
 async def get_system_health(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Get real-time system health and performance metrics - accessible to all authenticated users."""
+    """Get real-time system health and performance metrics; admin only."""
     
     try:
         # Calculate REAL uptime
@@ -159,28 +173,8 @@ async def get_system_health(
             db_status = "disconnected"
             db_response_time = 0
         
-        # Get REAL API response metrics from middleware
-        try:
-            from app.main import app
-            # Find the response time middleware
-            response_time_middleware = None
-            for middleware in app.user_middleware:
-                if hasattr(middleware, 'cls') and middleware.cls.__name__ == 'ResponseTimeMiddleware':
-                    response_time_middleware = middleware.cls
-                    break
-            
-            if response_time_middleware:
-                # Get the global instance
-                from app.middleware import response_time_tracker
-                avg_response_time = response_time_tracker.get_average_response_time(5)  # 5 minute average
-            else:
-                avg_response_time = 35.0  # Fallback
-        except Exception as e:
-            print(f"Error getting API response time: {e}")
-            avg_response_time = 35.0  # Fallback
-        
-        # Get system metrics from database activity
-        active_sessions = await _count(db, Student.id)  # student count as an active-sessions approximation
+        avg_response_time = response_time_tracker.get_average_response_time(5)  # last 5 minutes
+        active_sessions, _ = await _active_sessions(db)
 
         return {
             "status": "healthy",
@@ -198,10 +192,11 @@ async def get_system_health(
             "services": await get_real_service_status(db),
             "last_updated": datetime.now().isoformat()
         }
-    except Exception as e:
+    except Exception:
+        logger.exception("System health check failed")
         return {
             "status": "degraded",
-            "error": str(e),
+            "error": "Health check failed",
             "uptime_percentage": 85.0,
             "database": {"status": "error"},
             "api": {"status": "limited"},
@@ -364,72 +359,22 @@ async def get_student_performance(
 @router.get("/realtime/metrics")
 async def get_realtime_metrics(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Get REAL real-time system metrics with actual system monitoring."""
-    
-    try:
-        from datetime import date, timedelta
-        import psutil
-        
-        today = app_today()
-        
-        # Get REAL system load using psutil
-        try:
-            cpu_percent = psutil.cpu_percent(interval=1)
-            memory = psutil.virtual_memory()
-            disk = psutil.disk_usage('C:' if psutil.WINDOWS else '/')
-            
-            system_load = cpu_percent
-            memory_usage = memory.percent
-            disk_usage = disk.percent
-        except Exception as e:
-            print(f"Error getting system metrics: {e}")
-            # Fallback values if psutil fails
-            system_load = 15.0
-            memory_usage = 45.0
-            disk_usage = 25.0
-        
-        # Get REAL active users from session tracking
-        try:
-            from app.services.system_monitor import SystemMonitor
-            active_users = await SystemMonitor.get_active_users(db)
-        except Exception as e:
-            print(f"Error getting active users: {e}")
-            active_users = 1
-        
-        # Get total registered students (DYNAMIC from database)
-        total_users = await _count(db, Student.id)
-
-        # Get today's actual attendance count (DYNAMIC)
-        attendance_today = int((await db.execute(
-            select(func.count(AttendanceRecord.id)).where(AttendanceRecord.date == today)
-        )).scalar() or 0)
-
-        # Simulate processing queue based on recent activity
-        processing_queue = max(0, attendance_today // 10)  # Every 10 attendance = 1 task
-        
-        return {
-            "active_users": active_users,
-            "total_users": total_users,
-            "system_load": round(system_load, 1),
-            "memory_usage": round(memory_usage, 1),
-            "disk_usage": round(disk_usage, 1),
-            "attendance_today": attendance_today,
-            "processing_queue": processing_queue,
-            "timestamp": datetime.now().isoformat()
-        }
-        
-    except Exception as e:
-        print(f"Error fetching realtime metrics: {e}")
-        # Return fallback values on error
-        return {
-            "active_users": 1,
-            "total_users": 90,
-            "system_load": 15.0,
-            "memory_usage": 45.0,
-            "disk_usage": 25.0,
-            "attendance_today": 0,
-            "processing_queue": 0,
-            "timestamp": datetime.now().isoformat()
-        }
+    """System load, signed-in users and today's record count (admin only)."""
+    # interval=None: average since the previous call. A real interval would block the event loop.
+    system_load = psutil.cpu_percent(interval=None)
+    _, active_users = await _active_sessions(db)
+    attendance_today = int((await db.execute(
+        select(func.count(AttendanceRecord.id)).where(AttendanceRecord.date == app_today())
+    )).scalar() or 0)
+    return {
+        "active_users": active_users,
+        "total_users": await _count(db, Student.id),
+        "system_load": round(system_load, 1),
+        "memory_usage": round(psutil.virtual_memory().percent, 1),
+        "disk_usage": round(psutil.disk_usage('C:' if psutil.WINDOWS else '/').percent, 1),
+        "attendance_today": attendance_today,
+        "processing_queue": 0,  # there is no queue; kept for API compatibility
+        "timestamp": datetime.now().isoformat()
+    }

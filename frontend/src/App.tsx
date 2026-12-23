@@ -2,7 +2,8 @@ import React, { Suspense, lazy, useContext } from 'react';
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from '@/lib/queryClient';
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -80,23 +81,6 @@ const routeFallback = <FullPageLoader title="Loading…" />;
 const adminPage = (page: React.ReactNode) => (
   <Suspense fallback={<LoadingState variant="spinner" label="Loading…" />}>{page}</Suspense>
 );
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: (failureCount, error) => {
-        // Don't retry on authentication errors
-        if (error.message.includes('authenticated') || error.message.includes('401')) {
-          return false;
-        }
-        return failureCount < 2;
-      },
-      staleTime: 5 * 60 * 1000, // 5 minutes
-      refetchOnWindowFocus: false, // Disable auto-refetch when switching tabs
-      refetchOnReconnect: false, // Disable auto-refetch on internet reconnect
-    },
-  },
-});
 
 const App = () => {
   const authContext = useContext(AuthContext);

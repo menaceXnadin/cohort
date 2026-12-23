@@ -7,6 +7,8 @@ from datetime import datetime
 import psutil
 import os
 
+psutil.cpu_percent(interval=None)  # start the measurement: the first call always returns 0.0
+
 class ServiceHealthChecker:
     """Performs real health checks on various services"""
     
@@ -40,7 +42,17 @@ class ServiceHealthChecker:
     
     @staticmethod
     async def check_face_recognition_service() -> Dict[str, Any]:
-        pass
+        """Healthy when the face engine and the anti-spoofing models are loaded."""
+        from app.services import insightface_service as engine_module
+
+        engine = getattr(engine_module, "insightface_service", None)
+        ready = engine is not None and bool(getattr(engine, "liveness_available", False))
+        return {
+            "status": "healthy" if ready else "unhealthy",
+            "engine_loaded": engine is not None,
+            "last_check": datetime.now().isoformat()
+        }
+
     @staticmethod
     async def check_file_system_health() -> Dict[str, Any]:
         """Check file system health and permissions"""
@@ -109,8 +121,8 @@ class ServiceHealthChecker:
     async def check_cpu_health() -> Dict[str, Any]:
         """Check CPU health"""
         try:
-            # Get CPU usage over 1 second
-            cpu_percent = psutil.cpu_percent(interval=1)
+            # Average since the previous call; an interval here would block the event loop.
+            cpu_percent = psutil.cpu_percent(interval=None)
             
             # Consider CPU unhealthy if consistently over 90%
             status = "healthy" if cpu_percent < 90 else "unhealthy"
@@ -135,6 +147,7 @@ class ServiceHealthChecker:
             # Run all health checks concurrently
             results = await asyncio.gather(
                 ServiceHealthChecker.check_database_health(db),
+                ServiceHealthChecker.check_face_recognition_service(),
                 ServiceHealthChecker.check_file_system_health(),
                 ServiceHealthChecker.check_memory_health(),
                 ServiceHealthChecker.check_cpu_health(),
@@ -154,6 +167,7 @@ class ServiceHealthChecker:
                 "services": {
                     "database": database_health if isinstance(database_health, dict) else {"status": "error", "error": str(database_health)},
                     "face_recognition": face_health if isinstance(face_health, dict) else {"status": "error", "error": str(face_health)},
+                    "file_system": fs_health if isinstance(fs_health, dict) else {"status": "error", "error": str(fs_health)},
                     "memory": memory_health if isinstance(memory_health, dict) else {"status": "error", "error": str(memory_health)},
                     "cpu": cpu_health if isinstance(cpu_health, dict) else {"status": "error", "error": str(cpu_health)}
                 },

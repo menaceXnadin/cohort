@@ -72,11 +72,14 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 
 **Auth (`contexts/AuthProvider.tsx`):**
 - The JWT is stored under the key **`authToken`**: localStorage when "remember me" is on, sessionStorage otherwise. **Always use `src/lib/authToken.ts`** (`getAuthToken()` reads both, `setAuthToken()` replaces it in whichever storage holds it, `clearAuthToken()` clears both); never touch `localStorage` directly.
-- On load, the provider reads the token. If the token has expired it calls `POST /auth/refresh-token`. Otherwise it calls `GET /auth/me` (`api.auth.getUser`) and sets `user`. Only a 401 logs the user out; network errors keep the session.
+- On load, the provider reads the token and calls `GET /auth/me`. An expired token is dropped; network errors don't clear it.
+- **Renewal:** the server only refreshes tokens that still work, so the provider renews the token when it has under 10 minutes left (checked every minute and when the tab becomes visible). A computer that sleeps past the expiry has to sign in again.
+- **End of session:** on a 401 the `api` client clears the token and fires `SESSION_ENDED_EVENT`; the provider then clears the user, and `ProtectedRoute` shows the login page. Signing out in one tab signs out the others. A 403 never ends the session.
+- The QueryClient (`lib/queryClient.ts`) is emptied on every sign-in and sign-out, so one user's data can't reach the next.
 - Read auth with `const { user, loading, signIn, signOut } = useAuth()`. `user.role` is `admin`, `teacher` (or `faculty`) or `student`. Self-registration is disabled.
 
 **Guards:**
-- `ProtectedRoute` shows `FullPageLoader` while `loading`, sends anonymous users to `/login` (with `state.from`), and enforces the portal for the path: `/app*` → admin, `/teacher*` → teacher/faculty, `/student*` and `/face-registration` → student. A user on the wrong portal is sent to **their own** home (`/app`, `/teacher` or `/student`), so redirects can't loop.
+- `ProtectedRoute` shows `FullPageLoader` while `loading`, sends anonymous users to `/login` (with `state.from`), and enforces the portal for the path: `/app*` → admin, `/teacher*` → teacher/faculty, `/student*` and `/face-registration` → student. A user on the wrong portal is sent to **their own** home (`/app`, `/teacher` or `/student`), so redirects can't loop. Roles are mapped in `lib/portalRole.ts`; a role with no portal gets `NoPortalNotice` (with a sign-out button), never the student portal.
 - `AdminRoute` sends non-admins to their own home (teachers to `/teacher`, students to `/student`).
 - `RoleRedirect` (`/dashboard`) sends admins to `/app`, teachers and faculty to `/teacher`, and everyone else to `/student`. After login, go through `/dashboard`.
 - `LoginPage` is a **single sign-in form** (email and password) for every role. There are no role tabs: the user never picks a role, and the role the server returns decides the destination (`admin` → `/app`, `teacher`/`faculty` → `/teacher`, otherwise `/student`). If `ProtectedRoute` sent the user to `/login` from a page in that same portal, they go back to it (with its query string); otherwise they go to the portal home. Errors show inline in the alert above the form.
@@ -175,8 +178,8 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 
 | Namespace | Purpose (main methods) |
 |---|---|
-| `auth` | `login`, `getUser` (`/auth/me`), `refreshToken`, `logout` |
-| `students`, `teachers`, `faculties`, `subjects`, `classes` | CRUD. `teachers.*Assignment`, `getUnassignedSchedules`; `faculties.getCascadePreview` |
+| `auth` | `login`, `getUser` (`/auth/me`), `refreshToken`, `logout` (ends the session on the server), `changePassword` |
+| `students`, `teachers`, `faculties`, `subjects`, `classes` | CRUD. `teachers.*Assignment`, `getUnassignedSchedules`; `faculties.getCascadePreview`; `students.getNotes`, `students.addNote` |
 | `schedules` | `getStudentToday()` and **`getStudentTodayContext()`** (`/schedules/student/today?envelope=true`, which returns `{classes, term_state, day_status, date}`), plus timetable CRUD and `toggle` |
 | `sessions` | Contract v1 `/attendance/sessions*`: `list(filters)`, `getRegister(id)`, `submitRegister(id, {entries, reason?, confirm_held?, mark_remaining_absent?})`, `cancel` and `uncancel(id, reason)`, `clearReview`, `createMakeup`, `listUnrecorded({from,to,limit,offset})` |
 | `records` | `setMetricsExclusion(recordId, excluded, reason)`, `getAudit(recordId)` |
@@ -192,13 +195,13 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 
 `apiClient.get|post|put|delete(path, body?)` returns `{data}` (an axios-like shape over `apiRequest`). It is used by analytics, password reset and calendar settings. For new code, add a typed method to `api` instead.
 
-**Error behaviour:** for any non-2xx response, `apiRequest` throws an `Error` whose `message` is a readable string taken from `detail` (string, `{message}`, `{code}` or a FastAPI validation array; never `[object Object]`). The error carries `.status` and `.response = {status, data}`. On a 401 or 403 it tries `refreshToken()` once and retries. If that fails, a 401 clears `authToken`. A 204 or empty body resolves to `undefined`.
+**Error behaviour:** for any non-2xx response, `apiRequest` throws an `Error` whose `message` is a readable string taken from `detail` (string, `{message}`, `{code}` or a FastAPI validation array; never `[object Object]`). The error carries `.status` and `.response = {status, data}`. A 401 ends the session (§3), unless the token was replaced while the request was running, in which case it retries once. A 204 or empty body resolves to `undefined`.
 - `parseApiError(err)` returns `{status, code, message, detail, data, errors}`. `code` is the structured code (`invalid_entries`, `confirm_held`, `session_cancelled`, ...). `errors` holds the per-row `{student_id, code, message}` entries.
 - `getErrorDetailField(info, key)` looks in `detail.key`, then `detail.details.key`, then `body.key` (for example `students_without_record`, `term_state`).
 - `attendance-admin/errors.ts` adds `errorField`, `entryErrors`, `isEntryValidationError` and `legacyFailure(body)`. The last one normalizes older HTTP-200 `{success:false, code}` bodies.
 
 ### TanStack Query
-- The QueryClient in `App.tsx` uses `staleTime` 5 minutes, `retry` up to 2 (never on auth errors), and no refetch on window focus or reconnect. Override these per query when you need live data.
+- The QueryClient in `lib/queryClient.ts` uses `staleTime` 5 minutes, `retry` up to 2 (never on auth errors), and no refetch on window focus or reconnect. Override these per query when you need live data.
 - Keys are kebab-case arrays: the resource first, then its params. Examples: `['students']`, `['faculties']`, `['subjects', facultyId]`, `['session-register', sessionId]`, `['class-sessions']`, `['unrecorded-sessions', params]`, `['auto-absent-status']`, `['teacher-dashboard']`, `['teacher-subject-attendance', subject, semester, date, sessionId]`, `['attendance-policy']` (`ATTENDANCE_POLICY_QUERY_KEY`), `['student-today-schedule']` (`STUDENT_TODAY_QUERY_KEY`, shared by the dashboard, the schedule card and the check-in hook), face keys `['presence-code', id]`, `['face-attempts', id]`, `['student-face', id]`, `['face-policy']` and the student policy/enrolment keys in `components/face/faceQueries.ts`.
 - After a write, invalidate every view that shows the data. Example: after a register save, `SessionRegister` invalidates `session-register`, `class-sessions`, `unrecorded-sessions` and `auto-absent-status`. After term edits, invalidate `['attendance-policy']` **and** call `api.attendancePolicy.invalidate()`, because the module cache otherwise keeps serving the old policy for 5 minutes.
 
@@ -244,18 +247,20 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Teachers: `pages/TeachersPage.tsx`. CRUD plus schedule assignments (`teachers.addAssignment`, `getUnassignedSchedules`).
 - Faculties: `pages/FacultiesPage.tsx`. Faculties and subjects, with a cascade-delete preview.
 - Schedules: `components/ScheduleManagement.tsx`. Weekly timetable CRUD and toggle.
-- Academic Calendar: `pages/AcademicCalendar.tsx` (react-big-calendar, very large). Uses direct `fetch` to `http://localhost:8000` and `CalendarGeneratorControl`.
+- Academic Calendar: `pages/AcademicCalendar.tsx` (react-big-calendar, very large). Uses direct `fetch` to `/api/...` and `CalendarGeneratorControl`.
 - Attendance: `pages/AttendancePage.tsx`, which shows `TermStateBanner` and three tabs:
   - Admin workflow: `components/attendance/EnhancedAttendanceManagement.tsx`. "By subject" opens `DateSessionRegister`, which resolves the sessions on a date and then shows `SessionRegister`. "By student" opens `StudentDayAttendance`, which writes one `recordSingle` per changed session.
   - Daily report: `AttendanceTable` driven by `useAttendanceData`.
-  - Individual analysis: `IndividualStudentAnalysis`.
+  - Individual analysis: `IndividualStudentAnalysis`. The picked student is kept in sessionStorage and reloaded after a refresh. Staff notes (`StudentNotes`, key `['student-notes', id]`) are saved on the server and included in the export and print. Action items are not saved.
 - Session register: `components/attendance-admin/SessionRegister.tsx`. Search, per-row status, reason, mark-remaining-absent, cancel and restore, audit and exclusion menus.
 - Unrecorded sessions: `components/attendance-admin/UnrecordedSessionsPanel.tsx`, shown on the Auto-Absent page.
 - Semester Setup: `pages/SemesterConfigurationPage.tsx`. Tab "terms" (`api.semesterConfig`, lifecycle state comes from the server) and tab "legacy" (embeds `AcademicCalendarSettings`). Invalidates the policy after changes.
 - Auto-Absent: `pages/AutoAbsentManagementPage.tsx`. Finalizer status, manual trigger, run history and `UnrecordedSessionsPanel`.
 - Analytics: `pages/AnalyticsPage.tsx` wraps `components/AdvancedAnalyticsDashboard.tsx` (`apiClient` calls to `/analytics/*`).
-- Settings: `pages/SettingsPage.tsx` (tabs general, system, notifications, reports, account, and **Face verification** with `FacePolicySettingsCard`) and `pages/AttendanceThresholdSettings.tsx` (policy bands and thresholds).
-- Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`), `AdminGenerateResetLinkPage`.
+- Settings: `pages/SettingsPage.tsx` (tabs System, **Face verification** with `FacePolicySettingsCard`, and Account with `ChangePasswordForm`) and `pages/AttendanceThresholdSettings.tsx` (policy bands and thresholds).
+- Notification bell: `components/NotificationCenter.tsx`, the admin's own inbox. Dismiss hides a notification for this user only. Links are opened only if `safeActionUrl` accepts them.
+- Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.
+- Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`: all students or one faculty).
 
 **Teacher (each page wraps itself in `TeacherSidebar`)**
 - `pages/TeacherDashboard.tsx`: today's classes, session cancel and restore (`SessionCancelDialog`), member `TermStateBanner`.

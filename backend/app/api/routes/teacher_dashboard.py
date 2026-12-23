@@ -1296,8 +1296,7 @@ async def send_teacher_notification(
         "danger": NotificationType.danger
     }
     
-    # Create notification with subject-specific scope
-    # We'll use faculty_specific scope since students are grouped by faculty
+    # One class = one cohort (faculty + semester)
     notification = EnhancedNotification(
         title=notification_data.title,
         message=notification_data.message,
@@ -1305,6 +1304,7 @@ async def send_teacher_notification(
         priority=priority_map.get(notification_data.priority, NotificationPriority.medium),
         scope=NotificationScope.faculty_specific,
         target_faculty_id=schedule.faculty_id,
+        target_semester=notification_data.semester,
         sender_id=current_user.id,
         sender_name=current_teacher.name,
         is_active=True,
@@ -1334,13 +1334,14 @@ async def _notify_cohort(
     title: str,
     message: str,
     faculty_id: int,
+    semester: int,
     sender_id: int,
     sender_name: str,
     payload: Dict[str, Any],
     priority: str = "high",
     ntype: str = "warning",
 ) -> Optional[int]:
-    """Create a faculty-scoped notification in its own transaction (after the session change was
+    """Notify one cohort (faculty + semester) in its own transaction (after the session change was
     committed). A failure is logged and never undoes the committed change."""
     from app.models.notifications import EnhancedNotification, NotificationScope, NotificationPriority, NotificationType
     try:
@@ -1351,6 +1352,7 @@ async def _notify_cohort(
             priority=getattr(NotificationPriority, priority, NotificationPriority.medium),
             scope=NotificationScope.faculty_specific,
             target_faculty_id=faculty_id,
+            target_semester=semester,
             sender_id=sender_id,
             sender_name=sender_name,
             is_active=True,
@@ -1453,6 +1455,7 @@ async def cancel_class(
                 f"has been cancelled.\n\nReason: {reason}\n\nYou will be notified if the class is rescheduled."
             ),
             faculty_id=info["faculty_id"],
+            semester=info["semester"],
             sender_id=sender_id,
             sender_name=sender_name,
             payload={
@@ -1546,6 +1549,7 @@ async def uncancel_class(
                 f"{info['start_time']} will take place as scheduled."
             ),
             faculty_id=info["faculty_id"],
+            semester=info["semester"],
             sender_id=sender_id,
             sender_name=sender_name,
             payload={

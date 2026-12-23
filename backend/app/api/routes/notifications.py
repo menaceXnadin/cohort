@@ -1,255 +1,167 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, func, update, desc, text
-from typing import List
-from datetime import datetime
+from sqlalchemy import select, and_, or_, func, literal, update, desc
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core.clock import utc_now
-from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
-from app.api.dependencies import get_current_user
+from app.api.dependencies import get_current_user, get_student_for_user, has_role, require_admin_role
 from app.models import User, Student, Admin, Faculty
-from app.models.notifications import EnhancedNotification, NotificationReadReceipt, NotificationScope, NotificationPriority, NotificationType
+from app.models.notifications import EnhancedNotification, NotificationReadReceipt, NotificationScope
 from app.schemas.notifications import NotificationCreate, BulkNotificationResponse
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
-# Simple notification structure for now
+N = EnhancedNotification
+
+
+async def _addressed_to(db: AsyncSession, user: User) -> list:
+    """SQL conditions for the live notifications addressed to ``user``: the one definition behind
+    the list, the inbox, reading and dismissing. Teachers and unknown roles have no inbox (403)."""
+    reach = [N.scope == NotificationScope.global_scope, N.target_user_id == user.id]
+    if has_role(user, "student"):
+        student = await get_student_for_user(db, user)
+        if student is None:
+            raise HTTPException(status_code=403, detail="Access denied")
+        reach.append(and_(
+            N.scope == NotificationScope.faculty_specific,
+            N.target_faculty_id == student.faculty_id,
+            or_(N.target_semester.is_(None), N.target_semester == student.semester),
+        ))
+    elif not has_role(user, "admin"):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return [N.is_active.is_(True), or_(N.expires_at.is_(None), N.expires_at > utc_now()), or_(*reach)]
+
+
+async def _addressed_or_error(db: AsyncSession, notification_id: int, user: User) -> None:
+    """404 when the notification doesn't exist, 403 when it isn't addressed to ``user``."""
+    conditions = await _addressed_to(db, user)
+    if not (await db.execute(select(N.id).where(N.id == notification_id, N.is_active.is_(True)))).scalar():
+        raise HTTPException(status_code=404, detail="Notification not found")
+    if not (await db.execute(select(N.id).where(N.id == notification_id, *conditions))).scalar():
+        raise HTTPException(status_code=403, detail="Not authorized for this notification")
+
+
+async def _save_receipt(db: AsyncSession, notification_id: int, user_id: int, *, dismiss: bool) -> None:
+    """Record that the user read (and optionally dismissed) a notification; keeps earlier times."""
+    now = utc_now()
+    R = NotificationReadReceipt
+    changes = {"read_at": func.coalesce(R.read_at, now)}
+    if dismiss:
+        changes["dismissed_at"] = func.coalesce(R.dismissed_at, now)
+    await db.execute(
+        pg_insert(R).values(notification_id=notification_id, user_id=user_id, read_at=now,
+                            dismissed_at=now if dismiss else None)
+        .on_conflict_do_update(index_elements=["notification_id", "user_id"], set_=changes)
+    )
+    await db.commit()
+
+
 @router.get("/faculties")
 async def get_faculties_for_notifications(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Get list of faculties for notification targeting. Admin only."""
-    
-    print("[DEBUG] Fetching faculties for notifications")
-    print(f"[DEBUG] Current user: {current_user.email}")
+    """Faculties with their student counts, for choosing who to notify. Admin only."""
+    rows = (await db.execute(
+        select(Faculty.id, Faculty.name, Faculty.description, func.count(Student.id))
+        .outerjoin(Student, Student.faculty_id == Faculty.id)
+        .group_by(Faculty.id).order_by(Faculty.name)
+    )).all()
+    return [{"id": i, "name": name, "description": description or "", "student_count": count}
+            for i, name, description, count in rows]
 
-    # Check if user is admin
-    print("[DEBUG] Checking if user is admin")
-    result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-    admin = result.scalar_one_or_none()
-    print(f"[DEBUG] Admin found: {admin}")
-
-    if not admin:
-        print("[DEBUG] User is not an admin")
-        raise HTTPException(status_code=403, detail="Admin access required")
-
-    # Fetch faculties with students eagerly loaded
-    result = await db.execute(select(Faculty).options(selectinload(Faculty.students)))
-    faculties = result.scalars().all()
-
-    print(f"[DEBUG] Faculties found: {len(faculties)}")
-    
-    return [
-        {
-            "id": faculty.id,
-            "name": faculty.name,
-            "description": faculty.description or "",
-            "student_count": len(faculty.students) if faculty.students else 0
-        }
-        for faculty in faculties
-    ]
 
 @router.post("/", response_model=BulkNotificationResponse)
 async def create_simple_notification(
     notification_data: NotificationCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Create a notification and save it to the database. Admin only."""
-    
-    print(f"[DEBUG] Creating notification - User: {current_user.email} (ID: {current_user.id})")
-    print(f"[DEBUG] Notification data: {notification_data}")
-    
-    # Check if user is admin
-    result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-    admin = result.scalar_one_or_none()
-    print(f"[DEBUG] Admin check result: {admin}")
-    
-    if not admin:
-        print(f"[DEBUG] User is not admin, rejecting request")
-        raise HTTPException(status_code=403, detail="Only admins can create notifications")
-    
+    """Send a notification to everyone, one faculty (optionally one semester) or one user. Admin only."""
+    data = notification_data.model_dump()
+    scope = data["scope"].value
+    # A target is required by its scope and dropped for any other, so none is silently ignored.
+    if scope == "faculty_specific":
+        if data["target_faculty_id"] is None:
+            raise HTTPException(status_code=400, detail="Choose a faculty for this notification")
+        data["target_user_id"] = None
+        where = [Student.faculty_id == data["target_faculty_id"]]
+        if data["target_semester"] is not None:
+            where.append(Student.semester == data["target_semester"])
+        recipients_count = (await db.execute(select(func.count(Student.id)).where(*where))).scalar_one()
+    elif scope == "individual":
+        if data["target_user_id"] is None:
+            raise HTTPException(status_code=400, detail="Choose who should receive this notification")
+        if not (await db.execute(select(User.id).where(User.id == data["target_user_id"]))).scalar():
+            raise HTTPException(status_code=404, detail="Recipient not found")
+        data["target_faculty_id"] = data["target_semester"] = None
+        recipients_count = 1
+    else:
+        data["target_faculty_id"] = data["target_semester"] = data["target_user_id"] = None
+        recipients_count = (await db.execute(select(func.count(Student.id)))).scalar_one() + (
+            await db.execute(select(func.count(Admin.id)))).scalar_one()
+    for key in ("type", "priority", "scope"):
+        data[key] = data[key].value
+
+    notification = EnhancedNotification(
+        **data, sender_id=current_user.id, sender_name=current_user.full_name or current_user.email, is_active=True)
     try:
-        print(f"[DEBUG] Creating notification object...")
-        # Create the notification from the validated pydantic model
-        notification_dict = notification_data.model_dump()
-        print(f"[DEBUG] Notification dict: {notification_dict}")
-        
-        new_notification = EnhancedNotification(
-            **notification_dict,
-            sender_id=current_user.id,
-            sender_name=current_user.full_name or current_user.email,
-            is_active=True
-        )
-        
-        print(f"[DEBUG] Created notification object: {new_notification}")
-        print(f"[DEBUG] Notification scope: {new_notification.scope}")
-        print(f"[DEBUG] Notification type: {new_notification.type}")
-        
-        # Add to database
-        db.add(new_notification)
-        print(f"[DEBUG] Added notification to session")
-        
-        await db.flush()  # Get the ID without committing yet
-        print(f"[DEBUG] Flushed session, notification ID: {new_notification.id}")
-        
-        # Calculate recipients count based on scope
-        recipients_count = 0
-        
-        if new_notification.scope == NotificationScope.global_scope:
-            print(f"[DEBUG] Calculating recipients for global scope")
-            # Count all students and admins
-            student_count_result = await db.execute(select(func.count(Student.id)))
-            admin_count_result = await db.execute(select(func.count(Admin.id)))
-            recipients_count = student_count_result.scalar_one() + admin_count_result.scalar_one()
-            print(f"[DEBUG] Global scope recipients: {recipients_count}")
-            
-        elif new_notification.scope == NotificationScope.faculty_specific and new_notification.target_faculty_id:
-            print(f"[DEBUG] Calculating recipients for faculty scope: {new_notification.target_faculty_id}")
-            # Count students in specific faculty
-            result = await db.execute(
-                select(func.count(Student.id)).where(Student.faculty_id == new_notification.target_faculty_id)
-            )
-            recipients_count = result.scalar_one()
-            print(f"[DEBUG] Faculty scope recipients: {recipients_count}")
-            
-        elif new_notification.scope == NotificationScope.individual and new_notification.target_user_id:
-            print(f"[DEBUG] Individual notification to user: {new_notification.target_user_id}")
-            # Individual notification
-            recipients_count = 1
-        
-        # Commit the transaction
-        print(f"[DEBUG] Committing transaction...")
+        db.add(notification)
         await db.commit()
-        print(f"[DEBUG] Transaction committed successfully")
-        
-        await db.refresh(new_notification)
-        print(f"[DEBUG] Notification refreshed: ID={new_notification.id}")
-        
-        return BulkNotificationResponse(
-            success=True,
-            notification_id=new_notification.id,
-            recipients_count=recipients_count,
-            message=f"Notification '{new_notification.title}' created successfully and sent to {recipients_count} recipients"
-        )
-        
-    except Exception as e:
+    except Exception:
         await db.rollback()
-        print(f"[ERROR] Failed to create notification: {str(e)}")
-        print(f"[ERROR] Exception type: {type(e)}")
-        import traceback
-        print(f"[ERROR] Traceback: {traceback.format_exc()}")
-        raise HTTPException(status_code=500, detail=f"Failed to create notification: {str(e)}")
+        logger.exception("Failed to create notification")
+        raise HTTPException(status_code=500, detail="Failed to create notification")
+    return BulkNotificationResponse(
+        success=True,
+        notification_id=notification.id,
+        recipients_count=recipients_count,
+        message=f"Notification '{notification.title}' created successfully and sent to {recipients_count} recipients"
+    )
+
 
 @router.get("/")
 async def get_notifications(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get notifications for the current user."""
-    
-    try:
-        print(f"[DEBUG] Getting notifications for user: {current_user.email} (ID: {current_user.id})")
-        
-        # Check if user is a student or admin
-        result = await db.execute(select(Student).filter(Student.user_id == current_user.id))
-        student = result.scalar_one_or_none()
-        result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-        admin = result.scalar_one_or_none()
-        
-        print(f"[DEBUG] User roles - Admin: {admin is not None}, Student: {student is not None}")
-        
-        if not student and not admin:
-            raise HTTPException(status_code=403, detail="Access denied")
-        
-        notifications_query = None
-        
-        if admin:
-            print(f"[DEBUG] User is admin, fetching admin notifications")
-            # Admins can see all notifications and their own created notifications
-            notifications_query = select(EnhancedNotification).options(
-                selectinload(EnhancedNotification.read_receipts)
-            ).filter(
-                and_(
-                    EnhancedNotification.is_active == True,
-                    or_(
-                        EnhancedNotification.scope == NotificationScope.global_scope,
-                        EnhancedNotification.sender_id == current_user.id,
-                        EnhancedNotification.target_user_id == current_user.id
-                    )
-                )
-            ).order_by(EnhancedNotification.created_at.desc())
-            
-        elif student:
-            print(f"[DEBUG] User is student, fetching student notifications")
-            print(f"[DEBUG] Student faculty_id: {student.faculty_id}")
-            print(f"[DEBUG] Student faculty name: {student.faculty}")
-            # Students see notifications targeted to them
-            notifications_query = select(EnhancedNotification).options(
-                selectinload(EnhancedNotification.read_receipts)
-            ).filter(
-                and_(
-                    EnhancedNotification.is_active == True,
-                    or_(
-                        EnhancedNotification.scope == NotificationScope.global_scope,
-                        and_(
-                            EnhancedNotification.scope == NotificationScope.faculty_specific,
-                            EnhancedNotification.target_faculty_id == student.faculty_id
-                        ),
-                        EnhancedNotification.target_user_id == current_user.id
-                    )
-                )
-            ).order_by(EnhancedNotification.created_at.desc())
-        
-        result = await db.execute(notifications_query)
-        notifications = result.scalars().all()
-        
-        print(f"[DEBUG] Found {len(notifications)} notifications")
-        for notif in notifications:
-            print(f"[DEBUG] Notification: ID={notif.id}, Title={notif.title}, Scope={notif.scope.value}, Target Faculty ID={notif.target_faculty_id}")
-            if notif.scope == NotificationScope.faculty_specific:
-                print(f"[DEBUG]   Faculty-specific notification - Student faculty_id={student.faculty_id if student else 'N/A'}, Target faculty_id={notif.target_faculty_id}")
-        
-        
-        # Format response
-        response_notifications = []
-        for notification in notifications:
-            # Check if user has read this notification
-            read_receipt = None
-            for receipt in notification.read_receipts:
-                if receipt.user_id == current_user.id:
-                    read_receipt = receipt
-                    break
-            
-            response_notifications.append({
-                "id": notification.id,
-                "title": notification.title,
-                "message": notification.message,
-                "type": notification.type.value,
-                "priority": notification.priority.value,
-                "scope": notification.scope.value,
-                "sender_id": notification.sender_id,
-                "sender_name": notification.sender_name,
-                "target_faculty_id": notification.target_faculty_id,
-                "target_user_id": notification.target_user_id,
-                "action_url": notification.action_url,
-                "expires_at": notification.expires_at.isoformat() if notification.expires_at else None,
-                "created_at": notification.created_at.isoformat(),
-                "updated_at": notification.updated_at.isoformat(),
-                "is_read": read_receipt is not None,
-                "read_at": read_receipt.read_at.isoformat() if read_receipt else None
-            })
-        
-        return response_notifications
-        
-    except HTTPException:
-        # 403/404 raised above must reach the caller, not be turned into a 500.
-        raise
-    except Exception as e:
-        print(f"[ERROR] Failed to fetch notifications: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to fetch notifications: {str(e)}")
+    """Notifications for the current user, newest first. Admins also see the ones they sent."""
+    where = and_(*await _addressed_to(db, current_user))
+    if has_role(current_user, "admin"):
+        where = or_(where, and_(N.is_active.is_(True), N.sender_id == current_user.id))
+    R = NotificationReadReceipt
+    rows = (await db.execute(
+        select(N, R.id, R.read_at)
+        .outerjoin(R, and_(R.notification_id == N.id, R.user_id == current_user.id))
+        .where(where).order_by(N.created_at.desc(), N.id.desc()).offset(skip).limit(limit)
+    )).all()
+    return [{
+        "id": n.id,
+        "title": n.title,
+        "message": n.message,
+        "type": n.type.value,
+        "priority": n.priority.value,
+        "scope": n.scope.value,
+        "sender_id": n.sender_id,
+        "sender_name": n.sender_name,
+        "target_faculty_id": n.target_faculty_id,
+        "target_semester": n.target_semester,
+        "target_user_id": n.target_user_id,
+        "action_url": n.action_url,
+        "expires_at": n.expires_at.isoformat() if n.expires_at else None,
+        "created_at": n.created_at.isoformat(),
+        "updated_at": n.updated_at.isoformat(),
+        "is_read": receipt_id is not None,
+        "read_at": read_at.isoformat() if read_at else None,
+    } for n, receipt_id, read_at in rows]
+
 
 @router.put("/{notification_id}/read")
 async def mark_notification_as_read(
@@ -257,91 +169,25 @@ async def mark_notification_as_read(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Mark a notification as read."""
-    
-    try:
-        # Check if notification exists
-        result = await db.execute(
-            select(EnhancedNotification).filter(EnhancedNotification.id == notification_id)
-        )
-        notification = result.scalar_one_or_none()
-        
-        if not notification:
-            raise HTTPException(status_code=404, detail="Notification not found")
-        
-        # Check if read receipt already exists
-        result = await db.execute(
-            select(NotificationReadReceipt).filter(
-                and_(
-                    NotificationReadReceipt.notification_id == notification_id,
-                    NotificationReadReceipt.user_id == current_user.id
-                )
-            )
-        )
-        existing_receipt = result.scalar_one_or_none()
-        
-        if not existing_receipt:
-            # Create new read receipt
-            read_receipt = NotificationReadReceipt(
-                notification_id=notification_id,
-                user_id=current_user.id
-            )
-            db.add(read_receipt)
-            await db.commit()
-        
-        return {
-            "success": True,
-            "message": f"Notification {notification_id} marked as read"
-        }
-        
-    except HTTPException:
-        # 403/404 raised above must reach the caller, not be turned into a 500.
-        raise
-    except Exception as e:
-        await db.rollback()
-        print(f"[ERROR] Failed to mark notification as read: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to mark notification as read: {str(e)}")
+    """Mark a notification as read (same as ``POST /{id}/mark-read``)."""
+    await _addressed_or_error(db, notification_id, current_user)
+    await _save_receipt(db, notification_id, current_user.id, dismiss=False)
+    return {"success": True, "message": f"Notification {notification_id} marked as read"}
+
 
 @router.delete("/{notification_id}")
 async def delete_notification(
     notification_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Delete a notification. Only admins can delete notifications."""
-    
-    try:
-        # Check if user is admin
-        result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-        admin = result.scalar_one_or_none()
-        if not admin:
-            raise HTTPException(status_code=403, detail="Only admins can delete notifications")
-        
-        # Check if notification exists
-        result = await db.execute(
-            select(EnhancedNotification).filter(EnhancedNotification.id == notification_id)
-        )
-        notification = result.scalar_one_or_none()
-        
-        if not notification:
-            raise HTTPException(status_code=404, detail="Notification not found or access denied")
-        
-        # Hard delete - actually remove from database
-        await db.delete(notification)
-        await db.commit()
-        
-        return {
-            "success": True,
-            "message": f"Notification {notification_id} deleted successfully"
-        }
-        
-    except HTTPException:
-        # 403/404 raised above must reach the caller, not be turned into a 500.
-        raise
-    except Exception as e:
-        await db.rollback()
-        print(f"[ERROR] Failed to delete notification: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to delete notification: {str(e)}")
+    """Delete a notification for everyone. Admin only. To hide it for yourself, dismiss it."""
+    notification = (await db.execute(select(N).where(N.id == notification_id))).scalar_one_or_none()
+    if not notification:
+        raise HTTPException(status_code=404, detail="Notification not found or access denied")
+    await db.delete(notification)
+    await db.commit()
+    return {"success": True, "message": f"Notification {notification_id} deleted successfully"}
 
 
 # ============================================================================
@@ -358,34 +204,11 @@ async def get_inbox(
 ):
     """
     Inbox for the current user (student/admin). Returns notifications relevant to this user
-    (global, faculty-specific to their faculty, or individual) excluding dismissed.
+    (global, their faculty or class, or individual) excluding dismissed and expired ones.
     """
     
-    # Check if user is a student or admin
-    result = await db.execute(select(Student).filter(Student.user_id == current_user.id))
-    student = result.scalar_one_or_none()
-    result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-    admin = result.scalar_one_or_none()
-    
-    if not student and not admin:
-        raise HTTPException(status_code=403, detail="Access denied")
-    
-    # Build relevance conditions
-    if admin:
-        relevance = or_(
-            EnhancedNotification.scope == NotificationScope.global_scope,
-            EnhancedNotification.target_user_id == current_user.id,
-        )
-    elif student:
-        relevance = or_(
-            EnhancedNotification.scope == NotificationScope.global_scope,
-            and_(
-                EnhancedNotification.scope == NotificationScope.faculty_specific,
-                EnhancedNotification.target_faculty_id == student.faculty_id,
-            ),
-            EnhancedNotification.target_user_id == current_user.id,
-        )
-    
+    conditions = await _addressed_to(db, current_user)
+
     # LEFT JOIN receipts for this user to evaluate read/dismiss state
     receipts_subq = (
         select(NotificationReadReceipt)
@@ -397,7 +220,7 @@ async def get_inbox(
     query = (
         select(EnhancedNotification, receipts_subq.c.read_at, receipts_subq.c.dismissed_at)
         .outerjoin(receipts_subq, receipts_subq.c.notification_id == EnhancedNotification.id)
-        .where(and_(EnhancedNotification.is_active == True, relevance))
+        .where(*conditions)
     )
     
     # Exclude dismissed always
@@ -422,6 +245,7 @@ async def get_inbox(
             "priority": notif.priority.value,
             "scope": notif.scope.value,
             "sender_name": notif.sender_name,
+            "action_url": notif.action_url,
             "created_at": notif.created_at.isoformat(),
             "payload": safe_payload,
             "is_read": read_at is not None,
@@ -436,64 +260,9 @@ async def mark_notification_read(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Mark a notification as read for the current user (idempotent).
-    """
-    # Verify notification is relevant
-    notif_result = await db.execute(
-        select(EnhancedNotification).where(EnhancedNotification.id == notification_id)
-    )
-    notif = notif_result.scalar_one_or_none()
-    if not notif or not notif.is_active:
-        raise HTTPException(status_code=404, detail="Notification not found")
-    
-    # Check user access
-    result = await db.execute(select(Student).filter(Student.user_id == current_user.id))
-    student = result.scalar_one_or_none()
-    result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-    admin = result.scalar_one_or_none()
-    
-    if admin:
-        is_relevant = (
-            notif.scope == NotificationScope.global_scope or
-            notif.target_user_id == current_user.id
-        )
-    elif student:
-        is_relevant = (
-            notif.scope == NotificationScope.global_scope or
-            (notif.scope == NotificationScope.faculty_specific and notif.target_faculty_id == student.faculty_id) or
-            notif.target_user_id == current_user.id
-        )
-    else:
-        raise HTTPException(status_code=403, detail="Access denied")
-    
-    if not is_relevant:
-        raise HTTPException(status_code=403, detail="Not authorized for this notification")
-    
-    # Upsert receipt
-    receipt_result = await db.execute(
-        select(NotificationReadReceipt).where(
-            and_(
-                NotificationReadReceipt.notification_id == notification_id,
-                NotificationReadReceipt.user_id == current_user.id,
-            )
-        )
-    )
-    receipt = receipt_result.scalar_one_or_none()
-    now = utc_now()
-    if receipt:
-        if receipt.read_at is None:
-            receipt.read_at = now
-    else:
-        new_receipt = NotificationReadReceipt(
-            notification_id=notification_id,
-            user_id=current_user.id,
-            read_at=now,
-            dismissed_at=None,
-        )
-        db.add(new_receipt)
-    
-    await db.commit()
+    """Mark a notification as read for the current user (idempotent)."""
+    await _addressed_or_error(db, notification_id, current_user)
+    await _save_receipt(db, notification_id, current_user.id, dismiss=False)
     return {"success": True}
 
 
@@ -503,63 +272,9 @@ async def dismiss_notification_for_user(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Dismiss a single notification for the current user (idempotent).
-    """
-    notif_result = await db.execute(
-        select(EnhancedNotification).where(EnhancedNotification.id == notification_id)
-    )
-    notif = notif_result.scalar_one_or_none()
-    if not notif or not notif.is_active:
-        raise HTTPException(status_code=404, detail="Notification not found")
-    
-    # Check user access
-    result = await db.execute(select(Student).filter(Student.user_id == current_user.id))
-    student = result.scalar_one_or_none()
-    result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-    admin = result.scalar_one_or_none()
-    
-    if admin:
-        is_relevant = (
-            notif.scope == NotificationScope.global_scope or
-            notif.target_user_id == current_user.id
-        )
-    elif student:
-        is_relevant = (
-            notif.scope == NotificationScope.global_scope or
-            (notif.scope == NotificationScope.faculty_specific and notif.target_faculty_id == student.faculty_id) or
-            notif.target_user_id == current_user.id
-        )
-    else:
-        raise HTTPException(status_code=403, detail="Access denied")
-    
-    if not is_relevant:
-        raise HTTPException(status_code=403, detail="Not authorized for this notification")
-    
-    receipt_result = await db.execute(
-        select(NotificationReadReceipt).where(
-            and_(
-                NotificationReadReceipt.notification_id == notification_id,
-                NotificationReadReceipt.user_id == current_user.id,
-            )
-        )
-    )
-    receipt = receipt_result.scalar_one_or_none()
-    now = utc_now()
-    if receipt:
-        receipt.dismissed_at = receipt.dismissed_at or now
-        if receipt.read_at is None:
-            receipt.read_at = now
-    else:
-        new_receipt = NotificationReadReceipt(
-            notification_id=notification_id,
-            user_id=current_user.id,
-            read_at=now,
-            dismissed_at=now,
-        )
-        db.add(new_receipt)
-    
-    await db.commit()
+    """Hide a notification for the current user only (idempotent)."""
+    await _addressed_or_error(db, notification_id, current_user)
+    await _save_receipt(db, notification_id, current_user.id, dismiss=True)
     return {"success": True}
 
 
@@ -568,81 +283,19 @@ async def dismiss_all_notifications_for_user(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Dismiss all relevant notifications for current user.
-    Performs an INSERT ... SELECT for missing receipts and an UPDATE for existing ones.
-    """
-    # Check user type
-    result = await db.execute(select(Student).filter(Student.user_id == current_user.id))
-    student = result.scalar_one_or_none()
-    result = await db.execute(select(Admin).filter(Admin.user_id == current_user.id))
-    admin = result.scalar_one_or_none()
-    
-    if not student and not admin:
-        raise HTTPException(status_code=403, detail="Access denied")
-    
-    # INSERT missing receipts as dismissed in a single SQL statement
-    if admin:
-        insert_sql = text(
-            """
-            INSERT INTO notification_read_receipts (notification_id, user_id, read_at, dismissed_at)
-            SELECT n.id, :uid, NOW(), NOW()
-            FROM enhanced_notifications n
-            LEFT JOIN notification_read_receipts r
-              ON r.notification_id = n.id AND r.user_id = :uid
-            WHERE n.is_active = TRUE
-              AND (
-                    n.scope = :global
-                 OR n.target_user_id = :uid
-              )
-              AND r.id IS NULL
-            """
-        )
-        await db.execute(
-            insert_sql,
-            {
-                "uid": current_user.id,
-                "global": "global_scope",
-            },
-        )
-    elif student:
-        insert_sql = text(
-            """
-            INSERT INTO notification_read_receipts (notification_id, user_id, read_at, dismissed_at)
-            SELECT n.id, :uid, NOW(), NOW()
-            FROM enhanced_notifications n
-            LEFT JOIN notification_read_receipts r
-              ON r.notification_id = n.id AND r.user_id = :uid
-            WHERE n.is_active = TRUE
-              AND (
-                    n.scope = :global
-                 OR (n.scope = :faculty AND n.target_faculty_id = :fid)
-                 OR n.target_user_id = :uid
-              )
-              AND r.id IS NULL
-            """
-        )
-        await db.execute(
-            insert_sql,
-            {
-                "uid": current_user.id,
-                "fid": student.faculty_id,
-                "global": "global_scope",
-                "faculty": "faculty_specific",
-            },
-        )
-    
-    # UPDATE existing receipts to set dismissed_at where not already dismissed
+    """Dismiss everything in the current user's inbox."""
+    conditions = await _addressed_to(db, current_user)
+    now = utc_now()
+    R = NotificationReadReceipt
     await db.execute(
-        update(NotificationReadReceipt)
-        .where(
-            and_(
-                NotificationReadReceipt.user_id == current_user.id,
-                NotificationReadReceipt.dismissed_at.is_(None),
-            )
-        )
-        .values(dismissed_at=utc_now(), read_at=func.coalesce(NotificationReadReceipt.read_at, utc_now()))
+        pg_insert(R).from_select(
+            ["notification_id", "user_id", "read_at", "dismissed_at"],
+            select(N.id, literal(current_user.id), literal(now), literal(now)).where(*conditions),
+        ).on_conflict_do_nothing(index_elements=["notification_id", "user_id"])
     )
-    
+    await db.execute(
+        update(R).where(R.user_id == current_user.id, R.dismissed_at.is_(None))
+        .values(dismissed_at=now, read_at=func.coalesce(R.read_at, now))
+    )
     await db.commit()
     return {"success": True}

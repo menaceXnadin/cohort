@@ -2,19 +2,23 @@
 Teacher Management API Routes
 Handles teacher registration, profile management, and listing.
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete as sa_delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from typing import List
 from app.core.database import get_db
-from app.core.security import get_password_hash
+from app.core.security import aget_password_hash
 from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student, AttendanceRecord
-from app.schemas import TeacherCreate, Teacher as TeacherSchema, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
+from app.schemas import TeacherCreate, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
 from app.utils.teacher_id_generator import generate_teacher_id
 from app.api.dependencies import get_current_user, require_admin_role, has_role
 from app.api.routes.schedules import find_schedule_conflicts
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/teachers", tags=["Teachers"])
 
@@ -84,7 +88,7 @@ async def create_teacher(
             user = User(
                 email=teacher_data.user.email,
                 full_name=teacher_data.user.full_name,
-                hashed_password=get_password_hash(teacher_data.user.password),
+                hashed_password=await aget_password_hash(teacher_data.user.password),
                 role=UserRole.faculty,
                 is_active=True
             )
@@ -123,14 +127,14 @@ async def create_teacher(
             error_msg = str(e).lower()
             if "unique" in error_msg and "teacher_id" in error_msg and attempt < max_retries - 1:
                 # Retry with a new ID
-                import logging
-                logging.warning(f"Teacher ID collision detected, retrying... (attempt {attempt + 1})")
+                logger.warning(f"Teacher ID collision detected, retrying... (attempt {attempt + 1})")
                 continue
             else:
                 # Re-raise if it's not a teacher_id collision or we're out of retries
+                logger.exception("Failed to create teacher")
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Failed to create teacher: {str(e)}"
+                    detail="Failed to create teacher"
                 )
     
     # If we exhausted all retries
@@ -140,10 +144,18 @@ async def create_teacher(
     )
 
 
+def _visible_teacher(teacher: Teacher, viewer: User) -> TeacherSchema:
+    """The directory entry; the phone number only for admins and the teacher themselves."""
+    out = TeacherSchema.model_validate(teacher)
+    if not (has_role(viewer, "admin") or teacher.user_id == viewer.id):
+        out.phone_number = None
+    return out
+
+
 @router.get("/", response_model=List[TeacherSchema])
 async def list_teachers(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
     faculty_id: int = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -156,11 +168,9 @@ async def list_teachers(
     if faculty_id:
         query = query.where(Teacher.faculty_id == faculty_id)
     
-    query = query.offset(skip).limit(limit)
+    query = query.order_by(Teacher.id).offset(skip).limit(limit)
     result = await db.execute(query)
-    teachers = result.scalars().all()
-    
-    return teachers
+    return [_visible_teacher(t, current_user) for t in result.scalars().all()]
 
 
 @router.get("/me", response_model=TeacherSchema)
@@ -211,7 +221,7 @@ async def get_teacher(
             detail="Teacher not found"
         )
     
-    return teacher
+    return _visible_teacher(teacher, current_user)
 
 
 def _apply_teacher_update(teacher: Teacher, teacher_update: TeacherUpdate) -> None:
@@ -232,12 +242,12 @@ def _apply_teacher_update(teacher: Teacher, teacher_update: TeacherUpdate) -> No
 
 @router.put("/me", response_model=TeacherSchema)
 async def update_current_teacher(
-    teacher_update: TeacherUpdate,
+    teacher_update: TeacherSelfUpdate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Update current teacher's profile.
+    Update your own contact details (phone, office). Everything else is admin-only.
     """
     if not has_role(current_user, "faculty"):
         raise HTTPException(
@@ -256,16 +266,8 @@ async def update_current_teacher(
             detail="Teacher profile not found"
         )
     
-    # Verify faculty exists if updating
-    if teacher_update.faculty_id:
-        result = await db.execute(select(Faculty).where(Faculty.id == teacher_update.faculty_id))
-        if not result.scalar_one_or_none():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Faculty not found"
-            )
-    
-    _apply_teacher_update(teacher, teacher_update)
+    for field, value in teacher_update.model_dump(exclude_unset=True).items():
+        setattr(teacher, field, value)
     
     await db.commit()
     

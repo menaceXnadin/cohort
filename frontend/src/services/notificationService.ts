@@ -22,6 +22,7 @@ export interface Notification {
   sender_name: string;
   created_at: string;
   is_read: boolean;
+  action_url?: string | null;
 }
 
 export interface Faculty {
@@ -30,6 +31,10 @@ export interface Faculty {
   description: string;
   student_count: number;
 }
+
+/** Links come from other users: allow only pages of this site and http(s) addresses. */
+export const safeActionUrl = (url: string | null | undefined): string | undefined =>
+  url && (/^\/(?![/\\])/.test(url) || /^https?:\/\//i.test(url)) ? url : undefined;
 
 class NotificationService {
   private getAuthHeaders(): HeadersInit {
@@ -58,8 +63,6 @@ class NotificationService {
         null
     };
 
-    console.log('Sending notification data:', JSON.stringify(transformedNotification, null, 2));
-
     const response = await fetch(`${API_BASE_URL}/notifications/`, {
       method: 'POST',
       headers: this.getAuthHeaders(),
@@ -70,7 +73,7 @@ class NotificationService {
       const error = await response.json();
       console.error('Notification creation failed with status:', response.status);
       console.error('Error response:', error);
-      throw new Error(JSON.stringify(error) || 'Failed to create notification');
+      throw new Error(typeof error?.detail === 'string' ? error.detail : 'Failed to create notification');
     }
 
     return response.json();

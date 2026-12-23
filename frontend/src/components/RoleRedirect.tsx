@@ -2,6 +2,8 @@ import * as React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/useAuth';
 import { FullPageLoader } from '@/components/layout/FullPageLoader';
+import { NoPortalNotice } from '@/components/NoPortalNotice';
+import { PORTAL_HOME, portalRole } from '@/lib/portalRole';
 
 /**
  * Component that redirects users based on their role
@@ -24,15 +26,8 @@ const RoleRedirect: React.FC = () => {
     return <Navigate to="/login" replace />;
   }
 
-  // Redirect based on user role
-  if (user.role === 'admin') {
-    return <Navigate to="/app" replace />;
-  } else if (user.role === 'teacher' || user.role === 'faculty') {
-    return <Navigate to="/teacher" replace />;
-  } else {
-    // Default to student dashboard for any other role
-    return <Navigate to="/student" replace />;
-  }
+  const role = portalRole(user.role);
+  return role ? <Navigate to={PORTAL_HOME[role]} replace /> : <NoPortalNotice />;
 };
 
 export default RoleRedirect;

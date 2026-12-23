@@ -421,9 +421,9 @@ async def reset_attendance_thresholds(
 async def get_system_settings(
     category: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Get all system settings, optionally filtered by category"""
+    """All system settings (admin only: they include the face-match and anti-spoof thresholds)."""
     query = select(SystemSetting).where(SystemSetting.is_active.is_(True))
     if category:
         query = query.where(SystemSetting.category == category)
@@ -435,9 +435,9 @@ async def get_system_settings(
 async def get_system_setting(
     key: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_admin_role)
 ):
-    """Get a specific system setting by key"""
+    """One system setting by key (admin only)."""
     setting = (await db.execute(select(SystemSetting).where(SystemSetting.key == key))).scalars().first()
     if not setting:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Setting '{key}' not found")

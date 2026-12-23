@@ -2,80 +2,76 @@ import React, { useState, useEffect } from 'react';
 import { AuthContext, AuthContextType } from './AuthContext';
 import { api } from '@/integrations/api/client';
 import { User } from '@/integrations/api/types';
-import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/authToken';
+import { SESSION_ENDED_EVENT, clearAuthToken, getAuthToken, tokenExpiry } from '@/lib/authToken';
+import { queryClient } from '@/lib/queryClient';
+
+const REFRESH_BEFORE_MS = 10 * 60 * 1000;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Restore the session on load.
   useEffect(() => {
-    // Check if user is authenticated on initial load
-    const checkAuthStatus = async () => {
-      setLoading(true);
-      try {
-        // Check both localStorage and sessionStorage for auth token
-        const token = getAuthToken();
-        if (token) {
-          // Check if token is expired
-          const parts = token.split('.');
-          let isExpired = false;
-          if (parts.length === 3) {
-            try {
-              const payload = JSON.parse(atob(parts[1]));
-              const now = Math.floor(Date.now() / 1000);
-              if (payload.exp && payload.exp < now) {
-                isExpired = true;
-              }
-            } catch (e) {
-              isExpired = true;
-            }
-          } else {
-            isExpired = true;
-          }
-
-          if (isExpired) {
-            // Try to refresh token
-            try {
-              const refreshResult = await api.auth.refreshToken();
-              setUser(refreshResult.user);
-              setAuthToken(refreshResult.token);
-              setLoading(false);
-              return;
-            } catch (refreshError) {
-              console.error('Token refresh failed:', refreshError);
-              clearAuthToken();
-              setUser(null);
-              setLoading(false);
-              return;
-            }
-          }
-
-          // Token is valid, get user info
-          try {
-            const userData = await api.auth.getUser();
-            setUser(userData);
-          } catch (error) {
-            // Only log out if error is 401 (unauthorized), otherwise keep user and show error
-            if (error?.response?.status === 401) {
-              clearAuthToken();
-              setUser(null);
-            } else {
-              console.error('Network or server error retrieving user:', error);
-              // Keep user, don't log out for temporary issues
-            }
-          }
-        } else {
-          setUser(null);
+    const restore = async () => {
+      const token = getAuthToken();
+      if (token && (tokenExpiry(token) ?? 0) > Date.now()) {
+        try {
+          setUser(await api.auth.getUser());
+        } catch (error) {
+          // A rejected token has already been cleared by the api client.
+          console.error('Could not restore the session:', error);
         }
+      } else if (token) {
+        clearAuthToken();
+      }
+      setLoading(false);
+    };
+    void restore();
+  }, []);
+
+  // Signed out by the server (session ended or revoked), or in another tab.
+  useEffect(() => {
+    const endLocally = () => {
+      queryClient.clear();
+      setUser(null);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if ((e.key === 'authToken' || e.key === null) && !getAuthToken()) endLocally();
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, endLocally);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SESSION_ENDED_EVENT, endLocally);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  // The server only refreshes tokens that still work, so renew before the current one runs out.
+  useEffect(() => {
+    if (!user) return;
+    let busy = false;
+    const renewIfNeeded = async () => {
+      const token = getAuthToken();
+      const expiry = token ? tokenExpiry(token) : null;
+      if (busy || !expiry || expiry - Date.now() > REFRESH_BEFORE_MS) return;
+      busy = true;
+      try {
+        await api.auth.refreshToken();
       } catch (error) {
-        console.error('Auth status check error:', error);
-        // Don't log out for temporary errors
+        console.warn('Could not renew the session yet:', error); // tried again on the next tick
       } finally {
-        setLoading(false);
+        busy = false;
       }
     };
-    checkAuthStatus();
-  }, []);
+    const timer = setInterval(renewIfNeeded, 60_000);
+    document.addEventListener('visibilitychange', renewIfNeeded); // timers are throttled in background tabs
+    void renewIfNeeded();
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', renewIfNeeded);
+    };
+  }, [user]);
 
   // Authentication methods using only our backend API
   const signIn = async (email: string, password: string, rememberMe: boolean = true) => {
@@ -88,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const storage = rememberMe ? localStorage : sessionStorage;
       storage.setItem('authToken', authResponse.token);
       
+      queryClient.clear();
       setUser(authResponse.user);
       return { error: null, user: authResponse.user };
     } catch (error) {
@@ -103,10 +100,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOutUser = async () => {
-    // Sign out from our backend
     await api.auth.logout();
-    // Clear tokens from both storages
-    clearAuthToken();
+    queryClient.clear();
     setUser(null);
   };
 

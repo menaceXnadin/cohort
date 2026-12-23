@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from typing import Optional, Union
 from jose import JWTError, jwt
+import anyio
 import bcrypt
 from fastapi import HTTPException, status
 from app.core.config import settings
@@ -24,6 +25,22 @@ def get_password_hash(password: str) -> str:
     """Hash a password using direct bcrypt."""
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+
+# Checked when the account does not exist, so response time doesn't reveal which emails do.
+_DUMMY_HASH = bcrypt.hashpw(b"no-such-account", bcrypt.gensalt()).decode("utf-8")
+
+
+async def averify_password(plain_password: str, hashed_password: Optional[str]) -> bool:
+    """``verify_password`` in a worker thread: bcrypt takes ~0.2 s and would block the event loop.
+    ``None`` (unknown account) costs the same time and is always False."""
+    ok = await anyio.to_thread.run_sync(verify_password, plain_password, hashed_password or _DUMMY_HASH)
+    return ok and hashed_password is not None
+
+
+async def aget_password_hash(password: str) -> str:
+    """``get_password_hash`` in a worker thread."""
+    return await anyio.to_thread.run_sync(get_password_hash, password)
+
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     """Create a JWT access token."""

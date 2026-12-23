@@ -147,6 +147,7 @@ def configure_environment() -> HarnessDBConfig:
         "SECRET_KEY": TEST_SECRET_KEY,
         "ALGORITHM": "HS256",
         "ACCESS_TOKEN_EXPIRE_MINUTES": "30",
+        "SESSION_MAX_DAYS": "7",
         # CORS
         "ALLOWED_ORIGINS": '["http://test"]',
         # Face recognition (the service itself is stubbed, see support/fake_face.py)
@@ -168,7 +169,8 @@ def configure_environment() -> HarnessDBConfig:
         # Application
         "PROJECT_NAME": "AttendAI (tests)",
         "VERSION": "test",
-        "DEBUG": "false",  # also disables SQL echo
+        "DEBUG": "false",
+        "SQL_ECHO": "false",
         # Scheduler / clock (current + planned settings, see DOMAIN_RULES §1, §7)
         "ENABLE_AUTO_ABSENT_SCHEDULER": "false",
         "RUN_SCHEDULER": "false",

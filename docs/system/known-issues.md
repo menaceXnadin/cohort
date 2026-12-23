@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-12, after the schema cleanup and timestamptz migrations (`q20261212_schema_cleanup`, `r20261212_timestamptz`).
+Last updated 2026-12-24, after the security pass (`u20261224_security_hardening`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -18,10 +18,14 @@ Last updated 2026-12-12, after the schema cleanup and timestamptz migrations (`q
 - **Student users without a profile.** 41 local users with role `student` have no `students` row. They can log in but every student endpoint returns 404. This is a data problem, not fixed by a migration.
 
 ## Backend
-- **`GET /students` returns `face_encoding`** to admins and teachers. It was kept for response compatibility; drop it from the payload when the frontend no longer needs it.
+- **No password-reset email.** Admins generate the link and pass it on themselves.
+- **Teachers and students can't change their password in the UI.** `POST /auth/change-password` works for every role, but only the admin Settings page has the form.
+- **The student list stops at 1,000.** `GET /students` caps `limit` at 1,000 and the UI doesn't page or search on the server, so larger universities would see a cut-off list.
+- **No general audit log.** Attendance changes are logged; edits to people, settings and roles are not.
+- **Inactive timetable rows still count** when deciding which cohorts a teacher can see.
 - **Public read endpoints.** `/schedules/today` now requires login; the remaining unauthenticated reads are listed below.
 - **Old calculators.** `accurate_attendance_calculator.py`, `academic_calculator.py`, `session_metrics_service.py` and `streak_badge_system.py` are now thin delegates to `attendance_metrics`; new code should call `attendance_metrics` directly. `subject_tallies` in `accurate_attendance_calculator.py` is a batch helper still used by analytics.
-- **`services/system_monitor.py` is dead code.** It imports models that don't exist (`UserSession`, `ProcessingQueue`, `SystemMetrics`). Its call from `get_current_user` was removed; don't wire it back in. Delete it when convenient.
+- **`services/system_monitor.py` is dead code.** It imports models that don't exist (`ProcessingQueue`, `SystemMetrics`). Its call from `get_current_user` was removed; don't wire it back in. Delete it when convenient.
 - **Whole-term, school-wide aggregates are slow at 50,000 students.** Measured on the 13.8M-record load database: admin streak leaderboard ~29 s, top performers ~11 s, subject-wise ~6–7 s, `/attendance/summary` (admin) ~7 s, class averages ~6.5 s, insights ~4.5 s, attendance trends ~0.6 s. Cohort- and student-scoped calls are fast (<200 ms). These scan every countable record of the term; indexes can't fix that. The fix is a rollup (per student-subject-term counters maintained by `attendance_recording.py`, or a snapshot computed by the scheduler after the finalizer). The default `work_mem` (4 MB) also makes some of them spill to disk.
 - **Dashboard totals are estimates on large tables.** `/dashboard/stats`, `/sidebar/stats` and an unfiltered `/attendance` use PostgreSQL's row estimate once a table has 100,000+ rows, since an exact count of 10M+ rows takes seconds.
 - **Untested concurrency.** Truly simultaneous writes are protected by row locks and unique constraints, but they aren't load-tested.

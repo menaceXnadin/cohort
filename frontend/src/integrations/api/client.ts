@@ -10,7 +10,7 @@ import {
   User,
   RegisterData,
 } from './types';
-import { clearAuthToken, getAuthToken, setAuthToken } from '@/lib/authToken';
+import { SESSION_ENDED_EVENT, clearAuthToken, getAuthToken, setAuthToken, tokenExpiry } from '@/lib/authToken';
 
 // Vite dev server proxies "/api" to FastAPI at http://127.0.0.1:8000
 const API_BASE = '/api';
@@ -506,6 +506,14 @@ export interface FaceAttemptsResponse {
   summary: { total: number; successes: number; failures: number; by_outcome: Record<string, number> };
 }
 
+/** `GET /students/{id}/notes` (staff only). */
+export interface StudentNote {
+  id: number;
+  note: string;
+  author_name: string;
+  created_at: string;
+}
+
 /** `GET /students/{id}/face` (admin). */
 export interface StudentFaceInfo {
   student_id: number;
@@ -788,27 +796,15 @@ const apiRequest = async <T = any>(
       errorDetails = { detail: errorText || 'Authentication failed' };
     }
 
-    // Attempt a one-time token refresh on 401/403 if not already retried
-    const shouldAttemptRefresh = !options.skipAuth && !options._retry && (res.status === 401 || res.status === 403);
-    if (shouldAttemptRefresh) {
-      try {
-        // Lazy import via existing api reference below
-        const refreshed = await api.auth.refreshToken();
-        if (refreshed?.token) {
-          // Retry original request with _retry flag to avoid loops
-          return await apiRequest<T>(path, { ...options, _retry: true });
-        }
-      } catch (refreshErr) {
-        console.warn('[API] Token refresh failed:', refreshErr);
-        // fall through to throw original auth error
-      }
-    }
-
-    // If it's a 401, the token might be expired - clear it
-    if (res.status === 401) {
-      clearAuthToken();
-      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-        console.warn('[API] Token expired, clearing localStorage');
+    // A 403 means "signed in, but not allowed", so only a 401 ends the session. If the token was
+    // replaced while this request was on its way (refresh, new sign-in), retry with the new one.
+    if (res.status === 401 && !options.skipAuth) {
+      const current = getAuthToken();
+      if (current && current !== token) {
+        if (!options._retry) return apiRequest<T>(path, { ...options, _retry: true });
+      } else if (token) {
+        clearAuthToken();
+        window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
       }
     }
 
@@ -865,35 +861,6 @@ const apiRequest = async <T = any>(
   return text as unknown as T;
 };
 
-// Helpers for token validation (best-effort checks)
-const base64UrlDecode = (input: string): string => {
-  let base64 = input.replace(/-/g, '+').replace(/_/g, '/');
-  const pad = base64.length % 4;
-  if (pad === 2) base64 += '==';
-  else if (pad === 3) base64 += '=';
-  else if (pad !== 0) base64 += '===';
-  return atob(base64);
-};
-
-const isValidTokenFormat = (token: string): boolean => {
-  if (!token || typeof token !== 'string') return false;
-  const parts = token.split('.');
-  return parts.length === 3 && parts.every((p) => p.length > 0);
-};
-
-const isTokenLikelyExpired = (token: string): boolean => {
-  try {
-    if (!isValidTokenFormat(token)) return true;
-    const parts = token.split('.');
-    const payloadJson = base64UrlDecode(parts[1]);
-    const payload = JSON.parse(payloadJson);
-    const now = Math.floor(Date.now() / 1000);
-    return !!(payload.exp && payload.exp < now);
-  } catch {
-    return true;
-  }
-};
-
 // API client methods
 export const api = {
   // Auth methods
@@ -913,9 +880,6 @@ export const api = {
       // Store token in localStorage
       setAuthToken(response.access_token);
       
-      // Log successful login (remove in production)
-      console.log('[AUTH] Login successful for:', response.user?.email);
-
       return {
         user: {
           id: response.user.id.toString(),
@@ -959,9 +923,23 @@ export const api = {
       }
     },
 
-    logout: (): Promise<void> => {
-      clearAuthToken();
-      return Promise.resolve();
+    /** Ends the session on the server too. Signs out locally even when the server can't be reached. */
+    logout: async (): Promise<void> => {
+      try {
+        if (getAuthToken()) await apiRequest('/auth/logout', { method: 'POST' });
+      } catch (error) {
+        console.warn('[API] Could not end the session on the server:', error);
+      } finally {
+        clearAuthToken();
+      }
+    },
+
+    /** Change your own password; every other device is signed out. */
+    changePassword: async (currentPassword: string, newPassword: string): Promise<{ success: boolean; message: string }> => {
+      return apiRequest('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      });
     },
 
     getUser: async (): Promise<User> => {
@@ -978,35 +956,18 @@ export const api = {
       }
     },
 
-    refreshToken: async (): Promise<AuthResponse> => {
-      try {
-        const response = await apiRequest('/auth/refresh-token', {
-          method: 'POST',
-          skipAuth: false, // Include auth header but prevent retry
-          _retry: true, // Prevent infinite loop by marking as retry
-        });
-
-        setAuthToken(response.access_token);
-
-        return {
-          user: {
-            id: response.user.id.toString(),
-            name: response.user.full_name,
-            email: response.user.email,
-            role: response.user.role,
-          },
-          token: response.access_token,
-        };
-      } catch (error) {
-        clearAuthToken();
-        throw new Error('Failed to refresh token');
-      }
+    /** Swap a still-valid token for a fresh one. The server refuses expired tokens, so call it early. */
+    refreshToken: async (): Promise<void> => {
+      const before = getAuthToken();
+      const response = await apiRequest('/auth/refresh-token', { method: 'POST' });
+      // Signed out (or in again) meanwhile: don't bring the old session back.
+      if (response?.access_token && getAuthToken() === before) setAuthToken(response.access_token);
     },
 
     checkAuthStatus: async (): Promise<boolean> => {
       try {
         const token = getAuthToken();
-        if (!token || isTokenLikelyExpired(token)) return false;
+        if (!token || (tokenExpiry(token) ?? 0) <= Date.now()) return false;
         await api.auth.getUser();
         return true;
       } catch {
@@ -1068,6 +1029,15 @@ export const api = {
         face_registered_at: response.face_registered_at ?? null,
         face_enrollment_status: (response.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
       } as Student;
+    },
+
+    /** Staff notes about a student, newest first (never shown to students). */
+    getNotes: async (id: string | number): Promise<StudentNote[]> => {
+      return (await apiRequest(`/students/${id}/notes`)) ?? [];
+    },
+
+    addNote: async (id: string | number, note: string): Promise<StudentNote> => {
+      return apiRequest(`/students/${id}/notes`, { method: 'POST', body: JSON.stringify({ note }) });
     },
 
     /** Admin: face enrolment status, templates and audit events. */
@@ -1267,10 +1237,8 @@ export const api = {
     },
 
     getCalendar: async (year: number, month: number) => {
-      console.log('API: Calling attendance calendar with:', { year, month });
       try {
         const response = await apiRequest(`/attendance/calendar?year=${year}&month=${month}`);
-        console.log('API: Calendar response received:', response);
         
         // The backend returns { calendar_data: [...], month: X, year: Y }
         // We need to extract calendar_data

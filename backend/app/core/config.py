@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     secret_key: str
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
+    session_max_days: int = 7  # Absolute lifetime of a sign-in; refreshing a token never extends it
     
     # CORS
     allowed_origins: List[str]
@@ -42,7 +43,9 @@ class Settings(BaseSettings):
     # Application
     project_name: str = "Cohort"
     version: str = "1.0.0"
-    debug: bool = True
+    # Debug tools (e.g. /api/__routes) and request logging. Keep off outside development.
+    debug: bool = False
+    sql_echo: bool = False  # Log every SQL statement (parameter values are always hidden)
     
     # Scheduler
     enable_auto_absent_scheduler: bool = True  # Enable automatic absent marking

@@ -41,7 +41,7 @@ import { api } from '@/integrations/api/client';
 import { StudentCreateData } from '@/integrations/api/types';
 import { useAuth } from '@/contexts/useAuth';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { clearAuthToken, getAuthToken } from '@/lib/authToken';
+import { clearAuthToken } from '@/lib/authToken';
 
 // Fluent-style native dropdown (neutral stroke with accessible bottom border)
 const selectClass =
@@ -389,15 +389,11 @@ const StudentsPage = () => {
     queryKey: ['students'],
     queryFn: async () => {
       const data = await api.students.getAll();
-      console.log('[StudentsPage] Raw API data:', data);
       if (!data || data.length === 0) {
         return [];
       }
       // Use the exact faculty value from backend response
       return data.map(student => {
-        console.log(`[StudentsPage] Processing student:`, student);
-        console.log(`[StudentsPage] Faculty value:`, student.faculty);
-        console.log(`[StudentsPage] Faculty type:`, typeof student.faculty);
         
         const mapped: StudentRow = {
           id: student.id || '',
@@ -417,7 +413,6 @@ const StudentsPage = () => {
           face_registered_at: student.face_registered_at ?? null,
         };
         
-        console.log(`[StudentsPage] Mapped student:`, mapped);
         return mapped;
       });
     },
@@ -532,25 +527,10 @@ const StudentsPage = () => {
     [students]
   );
 
-  React.useEffect(() => {
-    console.log('[StudentsPage] Mapped students for StudentList:', students);
-  }, [students]);
-
   // Add student mutation - now includes account creation with password
   const addStudentMutation = useMutation({
     mutationFn: async (student: StudentFormData) => {
       try {
-        console.log('[Frontend] Starting student creation with data:', student);
-        console.log('[Frontend] Current user:', user); // Debug current user
-        console.log('[Frontend] Auth token present:', !!getAuthToken());
-        
-        // Debug: Check current auth status
-        try {
-          const currentUser = await api.auth.getUser();
-          console.log('[Frontend] Verified current user from API:', currentUser);
-        } catch (authError) {
-          console.log('[Frontend] Failed to get current user:', authError);
-        }
         
         // Check if user is admin
         if (user?.role !== 'admin') {
@@ -584,10 +564,8 @@ const StudentsPage = () => {
           role: 'student',
         };
         
-        console.log('[Frontend] Mapped student data for API:', createData);
         
         const result = await api.students.create(createData);
-        console.log('[Frontend] Student creation successful:', result);
         return result;
       } catch (error) {
         console.error('[Frontend] Error adding student:', error);
@@ -595,8 +573,6 @@ const StudentsPage = () => {
       }
     },
     onSuccess: (data) => {
-      console.log('[Frontend] Student addition successful:', data);
-      console.log('[Frontend] Auto-generated Student ID:', data.student_id);
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       void refetch(); // Explicitly refetch students data
       setActiveTab('list');
@@ -623,7 +599,6 @@ const StudentsPage = () => {
       }
       
       try {
-        console.log('[Frontend] Updating student with data:', student);
         
         // Map our form data to match backend expected format
         const updateData = {
@@ -638,10 +613,8 @@ const StudentsPage = () => {
           emergency_contact: student.emergency_contact,
         };
         
-        console.log('[Frontend] Mapped update data for API:', updateData);
         
         const result = await api.students.update(student.id, updateData);
-        console.log('[Frontend] Student update successful:', result);
         return result;
       } catch (error) {
         console.error('Error updating student:', error);
@@ -649,7 +622,6 @@ const StudentsPage = () => {
       }
     },
     onSuccess: () => {
-      console.log('[Frontend] Student update successful, refreshing student list');
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       void refetch(); // Explicitly refetch students data
       setSelectedStudent(undefined);
@@ -672,8 +644,6 @@ const StudentsPage = () => {
   const deleteStudentMutation = useMutation({
     mutationFn: async (studentId: string) => {
       try {
-        console.log('[Frontend] Starting delete mutation for student ID:', studentId);
-        console.log('[Frontend] Student ID type:', typeof studentId);
         
         // Basic validation
         if (!studentId || studentId === 'undefined' || studentId === 'null') {
@@ -682,7 +652,6 @@ const StudentsPage = () => {
         
         // Call the API delete method (same pattern as create)
         const result = await api.students.delete(studentId);
-        console.log('[Frontend] Delete API call completed successfully');
         return studentId;
       } catch (error) {
         console.error('[Frontend] Error in delete mutation:', error);
@@ -690,13 +659,12 @@ const StudentsPage = () => {
       }
     },
     onSuccess: (deletedStudentId) => {
-      console.log('[Frontend] Delete mutation onSuccess triggered for:', deletedStudentId);
       // Same pattern as add student - invalidate queries and show toast
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       void refetch(); // Explicitly refetch students data
       toast({
-        title: "Student Deleted",
-        description: "The student has been successfully removed from the system.",
+        title: "Student Removed",
+        description: "The student can no longer sign in. Attendance records are kept.",
       });
     },
     onError: (error) => {
@@ -721,8 +689,6 @@ const StudentsPage = () => {
   };
 
   const handleDeleteStudent = (studentId: string) => {
-    console.log("Attempting to delete student with ID:", studentId);
-    console.log("Student ID type:", typeof studentId);
 
     // Enhanced validation
     if (!studentId || studentId === 'undefined' || studentId === 'null' || studentId.trim() === '') {
@@ -747,14 +713,10 @@ const StudentsPage = () => {
       return;
     }
 
-    const confirmed = window.confirm('Are you sure you want to delete this student? This action cannot be undone and will remove all associated data including attendance records and marks.');
-    console.log("Delete confirmation result:", confirmed);
+    const confirmed = window.confirm('Remove this student? They will no longer be able to sign in. Their attendance records are kept.');
 
     if (confirmed) {
-      console.log("Proceeding with deletion for student ID:", studentId);
       deleteStudentMutation.mutate(studentId);
-    } else {
-      console.log("User cancelled deletion");
     }
   };
 

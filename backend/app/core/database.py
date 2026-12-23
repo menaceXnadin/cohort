@@ -8,7 +8,8 @@ from app.core.config import settings
 # Async engine for FastAPI
 async_engine = create_async_engine(
     settings.database_url,
-    echo=settings.debug,
+    echo=settings.sql_echo,
+    hide_parameters=True,  # password hashes, reset tokens and embeddings must never reach a log
     future=True,
     pool_size=10,
     max_overflow=20,
@@ -20,7 +21,8 @@ async_engine = create_async_engine(
 # Sync engine for Alembic migrations
 sync_engine = create_engine(
     settings.database_url_sync,
-    echo=settings.debug
+    echo=settings.sql_echo,
+    hide_parameters=True
 )
 
 # Session makers

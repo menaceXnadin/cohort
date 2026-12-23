@@ -239,10 +239,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
   
   // User role detection
   const isAdmin = useMemo(() => {
-    console.log('👤 Current user object:', user);
-    const adminStatus = user?.role === 'admin';
-    console.log('🔍 User role detected:', user?.role, '| isAdmin:', adminStatus);
-    return adminStatus;
+    return user?.role === 'admin';
   }, [user]);
 
   // State management
@@ -377,35 +374,8 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     });
   }, [filteredEvents, currentDate, currentView]);
 
-  // Debug: Log filtered events when they change
-  useEffect(() => {
-    console.log(`🎯 Current view: ${currentView}`);
-    console.log('🎯 Filtered events for calendar:', viewFilteredEvents);
-    console.log('🎯 Number of filtered events:', viewFilteredEvents.length);
-    console.log('🎯 Calendar events raw:', calendarEvents);
-    console.log('🎯 Events state raw:', events);
-    
-    // Debug sessions specifically
-    const sessionEvents = viewFilteredEvents.filter(event => 
-      event.title?.startsWith('[SESSION]') || (event.resource as ExtendedCalendarEvent)?.isSession
-    );
-    console.log(`🎯 Session events found in ${currentView} view:`, sessionEvents.length, sessionEvents);
-    
-    // Debug main events specifically
-    const mainEvents = viewFilteredEvents.filter(event => 
-      !(event.title?.startsWith('[SESSION]') || (event.resource as ExtendedCalendarEvent)?.isSession)
-    );
-    console.log(`🎯 Main events found in ${currentView} view:`, mainEvents.length, mainEvents);
-    
-    if (viewFilteredEvents.length > 0) {
-      console.log('🎯 First filtered event structure:', viewFilteredEvents[0]);
-      console.log('🎯 First event has resource?', !!viewFilteredEvents[0]?.resource);
-    }
-  }, [viewFilteredEvents, calendarEvents, events, currentView]);
-
   // Fetch events from API
   const fetchEvents = useCallback(async () => {
-    console.log('🚀 Fetching events for date:', currentDate);
     setLoading(true);
     
     try {
@@ -427,7 +397,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       });
 
       const apiUrl = `/api/calendar/events?${params.toString()}`;
-      console.log('📡 Calling API:', apiUrl);
 
       const response = await fetch(apiUrl, {
         headers: {
@@ -442,7 +411,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       }
 
       const data: CalendarEvent[] = await response.json();
-      console.log('✅ API Response Data:', data);
 
       // Fetch sessions for each event if user is admin
       const eventsWithSessions = await Promise.all(
@@ -461,8 +429,8 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                 const sessions = await sessionsResponse.json();
                 return { ...event, sessions };
               }
-            } catch (error) {
-              console.log('No sessions found for event:', event.id);
+            } catch {
+              // Show the event without its sessions.
             }
           }
           return event;
@@ -498,7 +466,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
         // Add individual sessions as separate calendar events (only for daily/weekly views)
         if (event.sessions && event.sessions.length > 0) {
-          console.log(`🎯 Processing ${event.sessions.length} sessions for event "${event.title}":`, event.sessions);
           event.sessions.forEach((session) => {
             // Fix: session.start_time is already in HH:MM:SS format, don't add :00
             const sessionStartTime = session.start_time.length === 5 ? session.start_time + ':00' : session.start_time;
@@ -511,7 +478,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               event.start_date + 'T' + sessionEndTime
             );
             
-            console.log(`  📅 Creating session calendar event: "${session.title}" from ${sessionStart} to ${sessionEnd} (times: ${sessionStartTime} - ${sessionEndTime})`);
             
             // Debug: Check if the dates are valid
             if (isNaN(sessionStart.getTime()) || isNaN(sessionEnd.getTime())) {
@@ -534,14 +500,11 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
             };
             
             formattedEvents.push(sessionCalendarEvent);
-            console.log(`  ✅ Added session to formattedEvents:`, sessionCalendarEvent);
           });
           
-          console.log(`🔄 Total sessions processed for "${event.title}": ${event.sessions.length}`);
         }
       });
 
-      console.log('📅 Final events for calendar:', formattedEvents);
       setCalendarEvents(formattedEvents as Array<{
         id: number;
         title: string;
@@ -556,7 +519,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       setSnackbar({ open: true, message: 'Could not load calendar events.', severity: 'error' });
     } finally {
       setLoading(false);
-      console.log('✅ Fetching complete.');
     }
   }, [currentDate, user?.role]);
 
@@ -658,7 +620,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
         return;
       }
 
-      console.log('Creating session - checking for existing events on this date/time');
 
       // Check if there's already an event on this date/time that we can add a session to
       const existingEvents = events.filter(event => 
@@ -673,7 +634,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       if (existingEvents.length > 0) {
         // Use existing event - pick the first suitable one
         targetEventId = existingEvents[0].id;
-        console.log(`Found existing event ID ${targetEventId} - adding session to it`);
       } else {
         // Create a minimal parent event just for this session
         const eventData = {
@@ -689,7 +649,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
           is_all_day: false
         };
 
-        console.log('No suitable existing event found - creating minimal container event:', eventData);
 
         const eventResponse = await fetch('/api/calendar/events', {
           method: 'POST',
@@ -709,7 +668,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
         const createdEvent = await eventResponse.json();
         targetEventId = createdEvent.id;
-        console.log('Created container event with ID:', targetEventId);
       }
 
       // Create session in event_sessions table
@@ -726,7 +684,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
         attendance_required: sessionForm.attendance_required || false
       };
 
-      console.log('Creating session in event_sessions table:', sessionData);
 
       const sessionResponse = await fetch(`/api/event-sessions/events/${targetEventId}/sessions`, {
         method: 'POST',
@@ -745,7 +702,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       }
 
       const createdSession = await sessionResponse.json();
-      console.log('✅ Created session successfully:', createdSession);
 
       // Reset form
       setSessionForm({
@@ -837,7 +793,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     if (!isAdmin) return; // Only admins can create events
     
     const clickedDate = date.format('YYYY-MM-DD');
-    console.log('📅 Cell clicked for date:', clickedDate, 'hour:', hour, 'view:', currentView);
     
     // Determine start and end time based on view and hour
     let startTime = '';
@@ -898,18 +853,14 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
   // Handle event click - Simplified for debugging
   const handleEventClick = (event: Event) => {
-    console.log('--- EVENT CLICK HANDLER TRIGGERED ---');
-    console.log('Clicked Event Object:', event);
     
     const calendarEvent = event.resource as ExtendedCalendarEvent;
     if (calendarEvent && calendarEvent.id) {
-      console.log('Event resource is valid:', calendarEvent);
       
       // Check if this is a session click (either marked as isSession or has [SESSION] prefix)
       const isSession = calendarEvent.isSession || (typeof event.title === 'string' && event.title.startsWith('[SESSION]'));
       
       if (isSession) {
-        console.log('🎯 Session clicked! Opening session interface...', calendarEvent);
         // The session data is in the calendarEvent itself (it was created from session data)
         const sessionData: EventSession = {
           id: calendarEvent.id,
@@ -931,7 +882,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
         setSelectedSession(sessionData);
         setShowEditSessionModal(true);
       } else {
-        console.log('📅 Main event clicked! Opening event details...');
         setSelectedEvent(calendarEvent);
         setShowEventModal(true);
       }
@@ -969,8 +919,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     if (!selectedEvent) return;
     
     try {
-      console.log('🔄 Updating event with data:', eventForm);
-      console.log('🔄 Event ID:', selectedEvent.id);
       
       const token = getAuthToken();
       const response = await fetch(`/api/calendar/events/${selectedEvent.id}`, {
@@ -984,7 +932,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
       if (response.ok) {
         const updatedEvent = await response.json();
-        console.log('✅ Event updated successfully:', updatedEvent);
         
         // Reset form and close modal
         setEventForm({
@@ -1044,7 +991,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
         });
 
         if (response.ok) {
-          console.log('Event deleted successfully');
           setShowEventModal(false);
           setSelectedEvent(null);
           fetchEvents();
@@ -1063,7 +1009,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
     try {
       const token = getAuthToken();
-      const response = await fetch(`/api/event-sessions/${selectedSession.id}`, {
+      const response = await fetch(`/api/event-sessions/sessions/${selectedSession.id}`, {
         method: 'PUT',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -1085,7 +1031,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       });
 
       if (response.ok) {
-        console.log('Session updated successfully');
         setSnackbar({ open: true, message: 'Session updated successfully!', severity: 'success' });
         setShowEditSessionModal(false);
         setSelectedSession(null);
@@ -1126,7 +1071,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
       if (response.ok) {
         const savedSettings = await response.json();
-        console.log('Settings saved successfully:', savedSettings);
         setSettings(prev => ({ ...prev, ...settingsForm }));
         setShowSettingsModal(false);
         
@@ -1269,7 +1213,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
       if (response.ok) {
         const newEvent = await response.json();
-        console.log('Event created successfully:', newEvent);
         
         // Reset form
         setEventForm({
@@ -1350,21 +1293,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     fetchEvents();
     fetchStats();
   }, [fetchEvents]);
-
-  // Debug filtered events whenever they change
-  useEffect(() => {
-    console.log('🚨 FILTERED EVENTS UPDATED:', filteredEvents);
-    console.log('🚨 Events count:', filteredEvents.length);
-    if (filteredEvents.length > 0) {
-      console.log('🚨 First event details:', {
-        title: filteredEvents[0].title,
-        start: filteredEvents[0].start,
-        end: filteredEvents[0].end,
-        allDay: filteredEvents[0].allDay,
-        resource: filteredEvents[0].resource
-      });
-    }
-  }, [filteredEvents]);
 
   // ---------- Presentation-only derived data (side panel) ----------
   const upcomingEvents = useMemo(() => {

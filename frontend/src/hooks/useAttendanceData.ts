@@ -146,7 +146,6 @@ export const useAttendanceData = () => {
         // Server-side filters
         const formattedDate = format(selectedDate, 'yyyy-MM-dd');
         filters.date = formattedDate;
-        console.log('[ATTENDANCE HOOK] Fetching with date filter:', formattedDate, 'Raw date:', selectedDate);
 
         if (selectedClass && selectedClass !== 'all' && selectedClass !== '') {
           filters.subjectId = selectedClass;

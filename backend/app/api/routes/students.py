@@ -1,37 +1,47 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, text, func, delete as sa_delete
+from sqlalchemy import select, func, tuple_, delete as sa_delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
 from datetime import date, datetime
-from app.core.clock import app_today
+from app.core.clock import app_today, utc_now
 from app.core.database import get_db
-from app.models import Student, User, Faculty, AttendanceRecord
+from app.models import Student, StudentNote, User, Faculty, AttendanceRecord
 from app.schemas import Student as StudentSchema, StudentCreate, StudentUpdate
-from app.api.dependencies import get_current_admin, get_current_user, require_admin_role, has_role
+from app.api.dependencies import (
+    get_current_admin, get_current_user, get_teacher_cohorts, get_teacher_for_user, has_role,
+    require_admin_role, require_teacher_or_admin, resolve_student_scope,
+)
+from app.core.security import aget_password_hash
 from app.services import face_enrollment, face_store
 from app.services.domain_errors import DomainError
 from app.utils import generate_student_id
+
+logger = logging.getLogger(__name__)
+
+_EMAIL = TypeAdapter(EmailStr)  # an invalid stored email would break that user's sign-in
 
 router = APIRouter(prefix="/students", tags=["students"])
 
 @router.get("/")
 async def get_all_students(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all students (admin and teachers can see all, students see only themselves)."""
+    """List students: admins see all, teachers the cohorts they teach, students only themselves."""
     if has_role(current_user, "admin"):
         # Admin can see all students
         result = await db.execute(
             select(Student).options(
                 selectinload(Student.user),
                 selectinload(Student.faculty_rel)
-            ).offset(skip).limit(limit)
+            ).order_by(Student.id).offset(skip).limit(limit)
         )
     elif has_role(current_user, "student"):
         # Students can only see themselves
@@ -41,15 +51,20 @@ async def get_all_students(
                 selectinload(Student.faculty_rel)
             ).where(Student.user_id == current_user.id)
         )
-    else:
-        # Teachers can see all students (you might want to restrict this)
+    elif has_role(current_user, "teacher"):
+        # Teachers read only the cohorts they teach (domain-rules §9).
+        teacher = await get_teacher_for_user(db, current_user)
+        cohorts = await get_teacher_cohorts(db, teacher.id) if teacher else set()
         result = await db.execute(
             select(Student).options(
                 selectinload(Student.user),
                 selectinload(Student.faculty_rel)
-            ).offset(skip).limit(limit)
+            ).where(tuple_(Student.faculty_id, Student.semester).in_(sorted(cohorts)))
+            .order_by(Student.id).offset(skip).limit(limit)
         )
-    
+    else:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+
     students = result.scalars().all()
     
     # Convert to simple dict format to avoid serialization issues
@@ -66,7 +81,6 @@ async def get_all_students(
                     "is_active": student.user.is_active
                 }
             
-            print(f"[DEBUG] Processing student {student.student_id}")
             faculty_name = "Unknown Faculty"
             if student.faculty_rel:
                 faculty_name = student.faculty_rel.name
@@ -91,10 +105,9 @@ async def get_all_students(
                 "user": user_data
             }
             student_list.append(student_data)
-        except Exception as e:
-            print(f"Error processing student {getattr(student, 'id', 'unknown')}: {str(e)}")
-    
-    print(f"Returning {len(student_list)} students")
+        except Exception:
+            logger.exception("Could not serialize student %s", student.id)
+
     return student_list
 
 @router.get("/{student_id}")
@@ -118,12 +131,8 @@ async def get_student(
             detail="Student not found"
         )
     
-    # Check permissions
-    if has_role(current_user, "student") and student.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not enough permissions"
-        )
+    # Students: themselves. Teachers: cohorts they teach. Unknown roles: 403.
+    await resolve_student_scope(current_user, student_id, db)
     
     return {
         "id": student.id,
@@ -151,9 +160,6 @@ async def create_student(
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new student (admin only)."""
-    print(f"[Backend] Student data batch: {getattr(student_data, 'batch', 'NOT_FOUND')}")
-    print(f"[Backend] Student data semester: {getattr(student_data, 'semester', 'NOT_FOUND')}")
-    print(f"[Backend] Student data year: {getattr(student_data, 'year', 'NOT_FOUND')}")
     
     # Admin only
     if not has_role(current_user, "admin"):
@@ -164,7 +170,6 @@ async def create_student(
     # Check if email already exists
     result = await db.execute(select(User).where(User.email == student_data.user.email))
     if result.scalar_one_or_none():
-        print(f"[Backend] Email already exists: {student_data.user.email}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already registered"
@@ -175,18 +180,16 @@ async def create_student(
         try:
             generated_id = await generate_student_id(student_data.faculty_id, db)
             student_data.student_id = generated_id
-            print(f"[Backend] Auto-generated student ID: {generated_id}")
-        except Exception as e:
-            print(f"[Backend] Error generating student ID: {str(e)}")
+        except Exception:
+            logger.exception("Failed to generate a student ID")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to generate student ID: {str(e)}"
+                detail="Failed to generate student ID"
             )
     else:
         # Check if manually provided student ID already exists
         result = await db.execute(select(Student).where(Student.student_id == student_data.student_id))
         if result.scalar_one_or_none():
-            print(f"[Backend] Student ID already exists: {student_data.student_id}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Student ID already exists"
@@ -194,17 +197,14 @@ async def create_student(
     
     try:
         # Create user first
-        from app.core.security import get_password_hash
-        print(f"[Backend] Creating user: {student_data.user.full_name} ({student_data.user.email})")
         user = User(
             email=student_data.user.email,
             full_name=student_data.user.full_name,
-            hashed_password=get_password_hash(student_data.user.password),
+            hashed_password=await aget_password_hash(student_data.user.password),
             role="student"
         )
         db.add(user)
         await db.flush()  # Get the user ID
-        print(f"[Backend] Created user with ID: {user.id}, Name: {user.full_name}")
         
         # Get faculty information - faculty_id is required
         if not student_data.faculty_id:
@@ -222,10 +222,8 @@ async def create_student(
             )
         
         faculty_name = faculty.name
-        print(f"[Backend] Selected faculty: {faculty_name} (ID: {student_data.faculty_id})")
         
         # Create student profile
-        print(f"[Backend] Creating student profile: ID={student_data.student_id}, Faculty={faculty_name} (ID: {student_data.faculty_id})")
         student = Student(
             user_id=user.id,
             student_id=student_data.student_id,
@@ -240,9 +238,7 @@ async def create_student(
         db.add(student)
         await db.commit()
         await db.refresh(student)
-        print(f"[Backend] Created student with ID: {student.id}, Faculty: {student.faculty}, Faculty_ID: {student.faculty_id}")
         await db.refresh(student)
-        print(f"[Backend] Created student with ID: {student.id}")
         
         # Reload the student with faculty relationship
         await db.refresh(student, ["user", "faculty_rel"])
@@ -263,14 +259,16 @@ async def create_student(
                 "is_active": student.user.is_active
             }
         }
-        print(f"[Backend] Returning student data: {response_data}")
         return response_data
-    except Exception as e:
-        print(f"[Backend] Error creating student: {str(e)}")
+    except HTTPException:
         await db.rollback()
+        raise
+    except Exception:
+        await db.rollback()
+        logger.exception("Failed to create student")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create student: {str(e)}"
+            detail="Failed to create student"
         )
 
 @router.put("/{student_id}")
@@ -398,6 +396,10 @@ async def update_student(
 
         new_email = student_data.get('email')
         if new_email not in (None, "") and student.user and new_email != student.user.email:
+            try:
+                new_email = _EMAIL.validate_python(new_email)
+            except ValidationError:
+                raise HTTPException(status_code=400, detail="Enter a valid email address")
             dup = (await db.execute(
                 select(User.id).where(User.email == new_email, User.id != student.user_id).limit(1)
             )).scalar_one_or_none()
@@ -454,11 +456,12 @@ async def update_student(
     try:
         await db.commit()
         await db.refresh(student)
-    except Exception as e:
+    except Exception:
         await db.rollback()
+        logger.exception("Failed to update student %s", student_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update student: {str(e)}"
+            detail="Failed to update student"
         )
 
     await db.refresh(student, ["user"])
@@ -549,6 +552,53 @@ async def delete_student(
         "deactivated": False,
         "deleted": True,
     }
+
+
+# ----------------------------------------------------------------- staff notes
+
+class StudentNoteCreate(BaseModel):
+    note: str = Field(..., max_length=5000)
+
+
+def _note_out(n: StudentNote) -> dict:
+    return {"id": n.id, "note": n.note, "author_name": n.author_name, "created_at": n.created_at.isoformat()}
+
+
+@router.get("/{student_id}/notes")
+async def list_student_notes(
+    student_id: int,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(require_teacher_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Staff notes about a student, newest first (admins; teachers of the student's cohort)."""
+    await resolve_student_scope(current_user, student_id, db)
+    rows = (await db.execute(
+        select(StudentNote).where(StudentNote.student_id == student_id)
+        .order_by(StudentNote.created_at.desc(), StudentNote.id.desc()).offset(skip).limit(limit)
+    )).scalars().all()
+    return [_note_out(n) for n in rows]
+
+
+@router.post("/{student_id}/notes", status_code=status.HTTP_201_CREATED)
+async def add_student_note(
+    student_id: int,
+    body: StudentNoteCreate,
+    current_user: User = Depends(require_teacher_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Add a staff note. Notes can't be edited or deleted, and students never see them."""
+    text = body.note.strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Write a note first")
+    await resolve_student_scope(current_user, student_id, db)
+    await _student_or_404(db, student_id)
+    note = StudentNote(student_id=student_id, author_user_id=current_user.id,
+                       author_name=current_user.full_name, note=text, created_at=utc_now())
+    db.add(note)
+    await db.commit()
+    return _note_out(note)
 
 
 # ------------------------------------------------------------------- face (§8)

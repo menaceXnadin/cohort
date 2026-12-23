@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -6,10 +8,12 @@ from typing import List
 from datetime import datetime
 from app.core.clock import utc_now
 from app.core.database import get_db
-from app.core.security import get_password_hash
+from app.core.security import aget_password_hash
 from app.models import User, Admin, UserRole
 from app.schemas import Admin as AdminSchema, AdminCreate, AdminBase, User as UserSchema
 from app.api.dependencies import get_current_admin
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admins", tags=["admin management"])
 
@@ -91,7 +95,7 @@ async def create_admin(
         user = User(
             email=admin_data.user.email,
             full_name=admin_data.user.full_name,
-            hashed_password=get_password_hash(admin_data.user.password),
+            hashed_password=await aget_password_hash(admin_data.user.password),
             role=UserRole.admin,
             is_active=True,
             created_at=utc_now(),
@@ -99,8 +103,7 @@ async def create_admin(
         )
         
         db.add(user)
-        await db.commit()
-        await db.refresh(user)
+        await db.flush()  # one commit for login + profile: never leave an admin login without a profile
         
         # Create admin profile
         admin_profile = Admin(
@@ -121,15 +124,17 @@ async def create_admin(
         
         db.add(admin_profile)
         await db.commit()
+        await db.refresh(admin_profile)
         await db.refresh(admin_profile, ["user"])
         
         return admin_profile
         
-    except Exception as e:
+    except Exception:
         await db.rollback()
+        logger.exception("Failed to create admin")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create admin: {str(e)}"
+            detail="Failed to create admin"
         )
 
 @router.put("/{admin_id}", response_model=AdminSchema)
@@ -182,17 +187,19 @@ async def update_admin(
         admin.user.updated_at = utc_now()
         
         await db.commit()
+        await db.refresh(admin)
         await db.refresh(admin, ["user"])
         
         return admin
         
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         await db.rollback()
+        logger.exception("Failed to update admin")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update admin: {str(e)}"
+            detail="Failed to update admin"
         )
 
 @router.delete("/{admin_id}")
@@ -233,9 +240,10 @@ async def delete_admin(
         
         return {"message": "Admin deleted successfully"}
         
-    except Exception as e:
+    except Exception:
         await db.rollback()
+        logger.exception("Failed to delete admin")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to delete admin: {str(e)}"
+            detail="Failed to delete admin"
         )

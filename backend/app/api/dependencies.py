@@ -3,12 +3,13 @@ from typing import Optional, Set, Tuple
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import verify_token
-from app.models import User, Student, Admin, Teacher, ClassSchedule
+from app.core.clock import utc_now
+from app.models import User, Student, Admin, Teacher, ClassSchedule, UserSession
 
 security = HTTPBearer()
 
@@ -70,8 +71,14 @@ async def get_current_user(
             detail="Invalid user ID in token"
         )
 
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
+    # Signed-in tokens name their session (``sid``): revoked or expired sessions stop at once.
+    sid = payload.get("sid")
+    row = (await db.execute(
+        select(User, UserSession.expires_at, UserSession.revoked_at)
+        .outerjoin(UserSession, and_(UserSession.id == str(sid or ""), UserSession.user_id == User.id))
+        .where(User.id == user_id)
+    )).first()
+    user = row[0] if row else None
 
     if user is None:
         raise HTTPException(
@@ -85,6 +92,12 @@ async def get_current_user(
             detail="Inactive user"
         )
 
+    if sid is not None and (row.expires_at is None or row.revoked_at is not None or row.expires_at <= utc_now()):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has ended"
+        )
+
     # Ensure the role in the token matches the user's role in the database
     if role_of(user) != _normalize_role(role):
         raise HTTPException(
@@ -93,6 +106,14 @@ async def get_current_user(
         )
 
     return user
+
+
+def get_session_id(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _user: User = Depends(get_current_user),
+) -> Optional[str]:
+    """Session id of the caller's (already validated) token; ``None`` for tokens without one."""
+    return verify_token(credentials.credentials).get("sid")
 
 
 def require_roles(*roles):

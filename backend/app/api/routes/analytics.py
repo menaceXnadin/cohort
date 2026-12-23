@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_user, resolve_student_scope
+from app.api.dependencies import get_current_user, require_admin_role, require_teacher_or_admin, resolve_student_scope
 from app.core.clock import app_now, app_today
 from app.core.database import get_db
 from app.models import Mark, Student, Subject, User
@@ -50,7 +50,7 @@ def _sum_counts(per_day: dict, days=None) -> Counts:
 async def get_class_averages(
     class_id: Optional[int] = None,
     term_id: Optional[int] = Query(None, description="Term id; default = reporting term"),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_teacher_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """School-wide attendance average (session-weighted over the reporting term) and marks."""
@@ -213,7 +213,7 @@ async def get_attendance_trends(
 @router.get("/weekly-breakdown")
 async def get_weekly_breakdown(
     days: int = Query(7, ge=1, le=366),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_teacher_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Day-by-day attendance for the last ``days`` days (countable records only)."""
@@ -252,13 +252,13 @@ async def get_weekly_breakdown(
 
 @router.get("/top-performers")
 async def get_top_performers(
-    limit: int = 10,
-    min_classes: int = 5,
+    limit: int = Query(10, ge=1, le=100),
+    min_classes: int = Query(5, ge=0),
     term_id: Optional[int] = Query(None, description="Term id; default = reporting term"),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_admin_role),
     db: AsyncSession = Depends(get_db),
 ):
-    """Students with the highest attendance (Rule §8, batch computed)."""
+    """Students with the highest attendance (Rule §8, batch computed). Admin only: it names students."""
     try:
         policy = await get_attendance_policy(db)
         overall = await compute_students_overall(db, term_id=term_id, policy=policy)
@@ -328,7 +328,7 @@ async def get_top_performers(
 @router.get("/subject-wise")
 async def get_subject_wise_analytics(
     term_id: Optional[int] = Query(None, description="Term id; default = reporting term"),
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_teacher_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Attendance per subject over the reporting term (3 batch queries, no per-subject loop)."""
@@ -380,7 +380,7 @@ async def get_subject_wise_analytics(
 
 @router.get("/insights")
 async def get_intelligent_insights(
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_teacher_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Rule-based insights over countable attendance (thresholds from the policy)."""
@@ -441,7 +441,7 @@ async def get_intelligent_insights(
 
 @router.get("/dashboard-summary")
 async def get_dashboard_summary(
-    current_user=Depends(get_current_user),
+    current_user=Depends(require_teacher_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Today / last 7 days / last 30 days summary over countable records."""

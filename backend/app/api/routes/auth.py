@@ -1,52 +1,69 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
+import secrets
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from datetime import timedelta, datetime
+from datetime import timedelta
 from app.core.clock import utc_now
 from app.core.database import get_db
-from app.core.security import verify_password, create_access_token, get_password_hash
+from app.core.security import aget_password_hash, averify_password
 from app.core.config import settings
 from app.models import User, Student, Admin, PasswordResetToken
 from app.schemas import (
     LoginRequest, Token, UserCreate, User as UserSchema,
     StudentCreate, Student as StudentSchema,
-    PasswordResetRequest, PasswordResetConfirm, PasswordResetResponse
+    PasswordChangeRequest, PasswordResetRequest, PasswordResetConfirm, PasswordResetResponse
 )
-from app.api.dependencies import get_current_user, get_current_admin
+from app.api.dependencies import get_current_user, get_current_admin, get_session_id
+from app.services import auth_sessions
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+
+def _client_ip(request: Request) -> str:
+    # Behind a reverse proxy, run uvicorn with --proxy-headers or every client shares one address.
+    return (request.client.host if request.client else "unknown")[:45]
+
+
+def _too_many_attempts(retry_after: int) -> HTTPException:
+    minutes = max(1, round(retry_after / 60))
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=f"Too many failed attempts. Try again in about {minutes} minute{'' if minutes == 1 else 's'}.",
+        headers={"Retry-After": str(retry_after)},
+    )
+
 
 @router.post("/login", response_model=Token)
 async def login(
     login_data: LoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
-    """Authenticate user and return access token."""
-    # Find user by email
-    result = await db.execute(select(User).where(User.email == login_data.email))
-    user = result.scalar_one_or_none()
-    
-    if not user or not verify_password(login_data.password, user.hashed_password):
+    """Sign in: returns an access token bound to a new session. Repeated failures get 429."""
+    email_key, ip = login_data.email.strip().lower(), _client_ip(request)
+    retry_after = await auth_sessions.login_retry_after(db, email_key, ip)
+    if retry_after is not None:
+        raise _too_many_attempts(retry_after)
+
+    user = (await db.execute(select(User).where(User.email == login_data.email))).scalar_one_or_none()
+    if not await averify_password(login_data.password, user.hashed_password if user else None):
+        await auth_sessions.record_login_failure(db, email_key, ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password"
         )
-    
+
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account is inactive"
         )
-    
-    # Create access token
-    access_token = create_access_token(data={"sub": str(user.id), "role": user.role.value})
-    
-    # (Session tracking via system_monitor.SessionManager removed: it imports
-    # models that do not exist and could leave the request transaction aborted.)
 
+    await auth_sessions.clear_login_failures(db, email_key, ip)
+    session_id = await auth_sessions.start_session(db, user)
+    await db.commit()
     return Token(
-        access_token=access_token,
+        access_token=auth_sessions.access_token_for(user, session_id),
         user=UserSchema.from_orm(user)
     )
 
@@ -77,7 +94,7 @@ async def register_student(
     user = User(
         email=student_data.user.email,
         full_name=student_data.user.full_name,
-        hashed_password=get_password_hash(student_data.user.password),
+        hashed_password=await aget_password_hash(student_data.user.password),
         role="student"  # FIXED: Correct indentation
     )
     db.add(user)
@@ -107,23 +124,66 @@ async def get_current_user_info(
 
 @router.post("/logout")
 async def logout(
-    current_user: User = Depends(get_current_user),
+    session_id: str | None = Depends(get_session_id),
     db: AsyncSession = Depends(get_db)
 ):
-    """Logout user (tokens are stateless; the client discards its token)."""
+    """End this session: its access tokens stop working immediately."""
+    if session_id:
+        await auth_sessions.revoke_session(db, session_id)
+        await db.commit()
     return {"message": "Successfully logged out"}
 
 @router.post("/refresh-token", response_model=Token)
 async def refresh_token(
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    session_id: str | None = Depends(get_session_id),
 ):
-    """Refresh access token."""
-    access_token = create_access_token(data={"sub": str(current_user.id), "role": current_user.role.value})
-    
+    """New access token for the same session (which keeps its original end date)."""
+    if not session_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in again")
     return Token(
-        access_token=access_token,
+        access_token=auth_sessions.access_token_for(current_user, session_id),
         user=UserSchema.from_orm(current_user)
     )
+
+
+@router.post("/change-password")
+async def change_password(
+    body: PasswordChangeRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session_id: str | None = Depends(get_session_id),
+    db: AsyncSession = Depends(get_db)
+):
+    """Change your own password. Signs out every other session. Wrong guesses share the login throttle."""
+    email_key, ip = current_user.email.lower(), _client_ip(request)
+    retry_after = await auth_sessions.login_retry_after(db, email_key, ip)
+    if retry_after is not None:
+        raise _too_many_attempts(retry_after)
+    if not await averify_password(body.current_password, current_user.hashed_password):
+        await auth_sessions.record_login_failure(db, email_key, ip)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Choose a different password")
+    current_user.hashed_password = await aget_password_hash(body.new_password)
+    await auth_sessions.revoke_user_sessions(db, current_user.id, keep=session_id)
+    await db.commit()
+    return {"success": True, "message": "Password changed. Other devices have been signed out."}
+
+
+async def _unused_reset_tokens(db: AsyncSession, user_id: int) -> list[PasswordResetToken]:
+    return list((await db.execute(
+        select(PasswordResetToken)
+        .where(PasswordResetToken.user_id == user_id, PasswordResetToken.is_used.is_(False))
+    )).scalars().all())
+
+
+def _new_reset_token(user_id: int) -> tuple[PasswordResetToken, str]:
+    """The row to store (hash only) and the raw token, which exists nowhere else."""
+    raw, now = secrets.token_urlsafe(32), utc_now()
+    row = PasswordResetToken(user_id=user_id, token=auth_sessions.hash_reset_token(raw),
+                             expires_at=now + timedelta(hours=1), created_at=now)
+    return row, raw
 
 
 @router.post("/forgot-password", response_model=PasswordResetResponse)
@@ -131,37 +191,24 @@ async def forgot_password(
     request: PasswordResetRequest,
     db: AsyncSession = Depends(get_db)
 ):
-    """Public password reset request.
-    New simplified logic:
-    - Always (re)issues a fresh token for an existing user (no throttling) so admin sees the newest request.
-    - Invalidates all previous unused tokens for that user.
-    - Does NOT leak token or URL to the caller.
-    - Returns generic success regardless of user existence.
+    """Public password reset request: puts the user on the admins' list and always answers the same.
+
+    While a request or an admin-issued link is still valid, asking again changes nothing. Otherwise
+    anyone who knows the email could keep cancelling the link the admin sent.
     """
-    import secrets, asyncio
+    import asyncio
     start_time = utc_now()
     normalized_email = request.email.strip().lower()
-    result = await db.execute(
+    user = (await db.execute(
         select(User).where(func.lower(User.email) == normalized_email)
-    )
-    user = result.scalar_one_or_none()
+    )).scalars().first()
     if user:
-        now = utc_now()
-        existing = (await db.execute(
-            select(PasswordResetToken)
-            .where(PasswordResetToken.user_id == user.id)
-            .where(PasswordResetToken.is_used == False)
-        )).scalars().all()
-        for t in existing:
-            t.is_used = True
-        new_token = PasswordResetToken(
-            user_id=user.id,
-            token=secrets.token_urlsafe(32),
-            expires_at=now + timedelta(hours=1),
-            created_at=now  # explicit so we control timezone (UTC naive)
-        )
-        db.add(new_token)
-        await db.commit()
+        existing = await _unused_reset_tokens(db, user.id)
+        if not any(t.expires_at > start_time for t in existing):
+            for t in existing:
+                t.is_used = True
+            db.add(_new_reset_token(user.id)[0])
+            await db.commit()
     # Constant response time padding (basic side-channel noise)
     elapsed = (utc_now() - start_time).total_seconds()
     if elapsed < 0.25:
@@ -174,40 +221,29 @@ async def admin_generate_reset_link(
     db: AsyncSession = Depends(get_db),
     current_admin: Admin = Depends(get_current_admin)
 ):
-    """Admin-only: Always issues a fresh token (previous unused tokens invalidated)."""
-    import secrets
+    """Admin-only: issue a fresh link (earlier unused ones stop working). The link is returned
+    once; only its hash is stored."""
     normalized_email = request.email.strip().lower()
-    result = await db.execute(
+    user = (await db.execute(
         select(User).where(func.lower(User.email) == normalized_email)
-    )
-    user = result.scalar_one_or_none()
+    )).scalars().first()
     if not user:
         return PasswordResetResponse(success=False, message="User not found")
-    now = utc_now()
-    prev = (await db.execute(
-        select(PasswordResetToken)
-        .where(PasswordResetToken.user_id == user.id)
-        .where(PasswordResetToken.is_used == False)
-    )).scalars().all()
-    for t in prev:
+    for t in await _unused_reset_tokens(db, user.id):
         t.is_used = True
-    new_token = PasswordResetToken(
-        user_id=user.id,
-        token=secrets.token_urlsafe(32),
-        expires_at=now + timedelta(hours=1),
-        created_at=now
-    )
-    db.add(new_token)
+    row, raw = _new_reset_token(user.id)
+    db.add(row)
     await db.commit()
-    reset_url = f"{settings.frontend_base_url}/reset-password?token={new_token.token}"
-    return PasswordResetResponse(success=True, message="Reset link generated", reset_token=new_token.token, reset_url=reset_url)
+    reset_url = f"{settings.frontend_base_url}/reset-password?token={raw}"
+    return PasswordResetResponse(success=True, message="Reset link generated", reset_token=raw, reset_url=reset_url)
 
 @router.get("/admin/reset-requests")
 async def admin_list_reset_requests(
     db: AsyncSession = Depends(get_db),
     current_admin: Admin = Depends(get_current_admin)
 ):
-    """Admin-only: List all unused tokens with server-evaluated expiry flag."""
+    """Admin-only: list open reset requests. ``token`` is always null: links are shown only once,
+    by ``generate-reset-link``."""
     now = utc_now()
     result = await db.execute(
         select(PasswordResetToken, User)
@@ -218,18 +254,16 @@ async def admin_list_reset_requests(
     rows = result.all()
     out = []
     for token, user in rows:
-        created_iso = token.created_at.isoformat() + 'Z' if not token.created_at.isoformat().endswith('Z') else token.created_at.isoformat()
-        expires_iso = token.expires_at.isoformat() + 'Z' if not token.expires_at.isoformat().endswith('Z') else token.expires_at.isoformat()
         expired = now > token.expires_at
         out.append({
             "id": token.id,
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role.value,
-            "created_at": created_iso,
-            "expires_at": expires_iso,
+            "created_at": token.created_at.isoformat(),
+            "expires_at": token.expires_at.isoformat(),
             "expired": expired,
-            "token": token.token,
+            "token": None,
         })
     return {"success": True, "requests": out}
 
@@ -245,8 +279,9 @@ async def reset_password(
     # Find the reset token
     result = await db.execute(
         select(PasswordResetToken)
-        .where(PasswordResetToken.token == request.token)
+        .where(PasswordResetToken.token == auth_sessions.hash_reset_token(request.token))
         .where(PasswordResetToken.is_used == False)
+        .with_for_update()  # one token, one use, even when submitted twice at once
     )
     token_record = result.scalar_one_or_none()
     
@@ -276,7 +311,8 @@ async def reset_password(
         )
     
     # Update password
-    user.hashed_password = get_password_hash(request.new_password)
+    user.hashed_password = await aget_password_hash(request.new_password)
+    await auth_sessions.revoke_user_sessions(db, user.id)
     
     # Mark token as used
     token_record.is_used = True

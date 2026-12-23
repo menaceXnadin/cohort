@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Progress } from '@/components/ui/progress';
@@ -47,9 +47,11 @@ import {
   Info16Regular,
 } from '@fluentui/react-icons';
 import { api } from '@/integrations/api/client';
+import { useStudentNotes } from '@/hooks/useStudentNotes';
 import { useToast } from '@/hooks/use-toast';
 import AttendanceChart from '@/components/AttendanceChart';
 import EnhancedStudentSelector from './EnhancedStudentSelector';
+import StudentNotes from './StudentNotes';
 import {
   NO_DATA,
   describeEligibility,
@@ -188,6 +190,10 @@ const riskBadgeKey = (insights: StudentInsights) => {
   return 'critical';
 };
 
+/** The printed report is built as an HTML string, so text people typed must be escaped. */
+const escapeHtml = (value: unknown): string =>
+  String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 const IndividualStudentAnalysis: React.FC = () => {
   const [students, setStudents] = useState<Student[]>([]);
   
@@ -196,6 +202,9 @@ const IndividualStudentAnalysis: React.FC = () => {
     return sessionStorage.getItem('individualAnalysisSelectedStudent') || '';
   });
   
+  // Answers for a student who is no longer selected are dropped
+  const currentStudent = useRef(selectedStudent);
+
   // Don't cache the actual data - always fetch fresh
   const [studentInsights, setStudentInsights] = useState<StudentInsights | null>(null);
   const [attendanceTrends, setAttendanceTrends] = useState<AttendanceTrend[]>([]);
@@ -213,7 +222,7 @@ const IndividualStudentAnalysis: React.FC = () => {
     due_date: '',
   });
   const [decisionRecords, setDecisionRecords] = useState<DecisionRecord[]>([]);
-  const [teacherNotes, setTeacherNotes] = useState('');
+  const { data: teacherNotes = [] } = useStudentNotes(selectedStudent);
   const [isExporting, setIsExporting] = useState(false);
   const { toast } = useToast();
 
@@ -307,16 +316,17 @@ const IndividualStudentAnalysis: React.FC = () => {
         subjects: normalizedSubjects,
       };
 
-      setStudentInsights(enhancedInsights);
+      if (currentStudent.current === studentId) setStudentInsights(enhancedInsights);
     } catch (error) {
       console.error('Error fetching student analysis:', error);
+      if (currentStudent.current !== studentId) return;
       toast({
         title: "Error",
         description: "Failed to load student analysis",
         variant: "destructive",
       });
     } finally {
-      setLoading(false);
+      if (currentStudent.current === studentId) setLoading(false);
     }
   }, [toast]);
 
@@ -324,7 +334,7 @@ const IndividualStudentAnalysis: React.FC = () => {
     try {
       const studentIdNum = parseInt(studentId);
       const trends = await api.analytics.getAttendanceTrends(studentIdNum);
-      setAttendanceTrends(trends);
+      if (currentStudent.current === studentId) setAttendanceTrends(trends);
     } catch (error) {
       console.error('Error fetching attendance trends:', error);
     }
@@ -332,21 +342,24 @@ const IndividualStudentAnalysis: React.FC = () => {
 
   const handleStudentSelect = useCallback((studentId: string) => {
     setSelectedStudent(studentId);
-    
-    // Persist selected student to sessionStorage
     if (studentId) {
       sessionStorage.setItem('individualAnalysisSelectedStudent', studentId);
-      fetchStudentAnalysis(studentId);
-      fetchAttendanceTrends(studentId);
     } else {
-      setStudentInsights(null);
-      setAttendanceTrends([]);
-      setActionItems([]);
-      
-      // Clear sessionStorage when student is deselected
       sessionStorage.removeItem('individualAnalysisSelectedStudent');
     }
-  }, [fetchStudentAnalysis, fetchAttendanceTrends]);
+  }, []);
+
+  // Runs for a newly picked student and for one restored from sessionStorage after a reload.
+  useEffect(() => {
+    currentStudent.current = selectedStudent;
+    setStudentInsights(null);
+    setAttendanceTrends([]);
+    setActionItems([]);
+    if (selectedStudent) {
+      void fetchStudentAnalysis(selectedStudent);
+      void fetchAttendanceTrends(selectedStudent);
+    }
+  }, [selectedStudent, fetchStudentAnalysis, fetchAttendanceTrends]);
 
   const addActionItem = () => {
     if (!newActionItem.title || !newActionItem.description) {
@@ -579,7 +592,7 @@ const IndividualStudentAnalysis: React.FC = () => {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Student Analysis Report - ${selectedStudentData.name}</title>
+          <title>Student Analysis Report - ${escapeHtml(selectedStudentData.name)}</title>
           <style>
             body { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', sans-serif; margin: 20px; color: #242424; }
             .header { text-align: center; margin-bottom: 30px; border-bottom: 2px solid #E0E0E0; padding-bottom: 20px; }
@@ -622,8 +635,8 @@ const IndividualStudentAnalysis: React.FC = () => {
     return `
       <div class="header">
         <h1>Individual Student Analysis Report</h1>
-        <p><strong>Student:</strong> ${selectedStudentData.name} (${selectedStudentData.student_id})</p>
-        <p><strong>Faculty:</strong> ${selectedStudentData.faculty} | <strong>Semester:</strong> ${selectedStudentData.semester}</p>
+        <p><strong>Student:</strong> ${escapeHtml(selectedStudentData.name)} (${escapeHtml(selectedStudentData.student_id)})</p>
+        <p><strong>Faculty:</strong> ${escapeHtml(selectedStudentData.faculty)} | <strong>Semester:</strong> ${selectedStudentData.semester}</p>
         <p><strong>Generated:</strong> ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}</p>
       </div>
 
@@ -673,8 +686,8 @@ const IndividualStudentAnalysis: React.FC = () => {
                 const badgeKey = !band ? 'none' : band.tone === 'brand' ? 'excellent' : band.tone === 'success' ? 'good' : band.tone === 'warning' ? 'warning' : band.tone === 'destructive' ? 'critical' : 'none';
                 return `
                 <tr>
-                  <td>${subject.subject_name}</td>
-                  <td>${subject.subject_code}</td>
+                  <td>${escapeHtml(subject.subject_name)}</td>
+                  <td>${escapeHtml(subject.subject_code)}</td>
                   <td>${subject.total_classes}</td>
                   <td>${subject.attended}${subject.excused ? `<div style="font-size: 12px; color: #616161;">Excused: ${subject.excused}</div>` : ''}</td>
                   <td>${subject.late ?? NO_DATA}</td>
@@ -694,9 +707,9 @@ const IndividualStudentAnalysis: React.FC = () => {
           <h2>Action Items & Recommendations</h2>
           ${actionItems.map(action => `
             <div class="action-item">
-              <h4>${action.title} <span class="badge badge-${action.priority === 'low' ? 'good' : action.priority === 'medium' ? 'warning' : 'critical'}">${action.priority.toUpperCase()}</span></h4>
-              <p>${action.description}</p>
-              <p><strong>Status:</strong> ${action.status.replace('_', ' ').toUpperCase()} | <strong>Due:</strong> ${action.due_date}</p>
+              <h4>${escapeHtml(action.title)} <span class="badge badge-${action.priority === 'low' ? 'good' : action.priority === 'medium' ? 'warning' : 'critical'}">${action.priority.toUpperCase()}</span></h4>
+              <p>${escapeHtml(action.description)}</p>
+              <p><strong>Status:</strong> ${action.status.replace('_', ' ').toUpperCase()} | <strong>Due:</strong> ${escapeHtml(action.due_date)}</p>
             </div>
           `).join('')}
         </div>
@@ -707,18 +720,21 @@ const IndividualStudentAnalysis: React.FC = () => {
           <h2>AI Insights & Recommendations</h2>
           ${studentInsights.recommendations.map((rec, index) => `
             <div style="background-color: #EBF3FC; border-left: 4px solid #0F6CBD; padding: 15px; margin: 10px 0;">
-              <p>${rec}</p>
+              <p>${escapeHtml(rec)}</p>
             </div>
           `).join('')}
         </div>
       ` : ''}
 
-      ${teacherNotes ? `
+      ${teacherNotes.length > 0 ? `
         <div class="section">
           <h2>Teacher Notes</h2>
-          <div style="background-color: #FAFAFA; border: 1px solid #E0E0E0; padding: 15px; border-radius: 8px;">
-            <p style="white-space: pre-wrap;">${teacherNotes}</p>
-          </div>
+          ${teacherNotes.map(n => `
+            <div style="background-color: #FAFAFA; border: 1px solid #E0E0E0; padding: 15px; border-radius: 8px; margin: 10px 0;">
+              <p style="white-space: pre-wrap; margin-top: 0;">${escapeHtml(n.note)}</p>
+              <p style="font-size: 12px; color: #616161; margin-bottom: 0;">${escapeHtml(n.author_name)} · ${new Date(n.created_at).toLocaleString()}</p>
+            </div>
+          `).join('')}
         </div>
       ` : ''}
     `;
@@ -1424,44 +1440,7 @@ const IndividualStudentAnalysis: React.FC = () => {
                 </div>
               </section>
 
-              {/* Teacher Notes */}
-              <section className="rounded-lg bg-surface-default shadow">
-                <header className="flex items-center gap-2 border-b border-border-subtle px-5 py-4">
-                  <Note20Regular className="text-brand-foreground" aria-hidden />
-                  <h3 className="text-subheading text-text-primary">
-                    Teacher Notes & Decision Log
-                  </h3>
-                </header>
-                <div className="space-y-4 p-5">
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="isa-teacher-notes" className="text-body-strong text-text-primary">
-                      Add Notes (decisions made, observations, etc.)
-                    </label>
-                    <Textarea
-                      id="isa-teacher-notes"
-                      value={teacherNotes}
-                      onChange={(e) => setTeacherNotes(e.target.value)}
-                      placeholder="Record your observations, decisions made, and follow-up actions..."
-                      rows={4}
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <Button
-                      onClick={() => {
-                        // Save notes logic would go here
-                        toast({
-                          title: "Notes Saved",
-                          description: "Teacher notes have been recorded",
-                        });
-                        setTeacherNotes('');
-                      }}
-                    >
-                      <Save16Regular aria-hidden />
-                      Save Notes
-                    </Button>
-                  </div>
-                </div>
-              </section>
+              <StudentNotes key={selectedStudent} studentId={selectedStudent} />
             </>
           ) : (
             <div className="flex flex-col items-center rounded-lg bg-surface-default px-6 py-12 text-center shadow">

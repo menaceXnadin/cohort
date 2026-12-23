@@ -24,6 +24,9 @@ from .attendance_sessions import (
     REAL_ATTENDANCE_SOURCES,
 )
 
+# Login sessions, login throttle, staff notes about students
+from .auth import LoginFailure, StudentNote, UserSession
+
 # Face verification (docs/system/face-verification.md)
 from .face import (
     FaceTemplate, FaceChallenge, FaceVerificationAttempt, FaceEnrollmentEvent,
@@ -335,7 +338,7 @@ class PasswordResetToken(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    token = Column(String, unique=True, nullable=False, index=True)
+    token = Column(String, unique=True, nullable=False, index=True)  # SHA-256 hex of the token, never the token itself
     expires_at = Column(DateTime(timezone=True), nullable=False)
     is_used = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

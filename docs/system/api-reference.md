@@ -28,16 +28,17 @@ wins.
 
 ### 1.2 Authentication
 - `POST /api/auth/login` with `{email, password}` returns `{access_token, token_type: "bearer", user: {id, email, full_name, role, is_active, created_at, updated_at}}`.
-- Send `Authorization: Bearer <token>`. The JWT claims are `sub` (users.id as a string) and `role`.
+- Send `Authorization: Bearer <token>`. The JWT claims are `sub` (users.id as a string), `role` and `sid` (sign-in session).
   Lifetime is `settings.access_token_expire_minutes` (default 30). `POST /auth/refresh-token` needs a
-  token that is still valid. Logout does nothing on the server (tokens are stateless).
-- `get_current_user` returns 401 when the token is invalid or expired, the user is missing or
+  token that is still valid. Logout ends the session, so its tokens stop working at once
+  (architecture.md, "Sign-in and sessions").
+- `get_current_user` returns 401 when the token is invalid or expired, its session has ended, the user is missing or
   inactive, or the token's role differs from the DB role. Messages: "Could not validate credentials",
   "User not found", "Inactive user", "Role mismatch".
 - **No `Authorization` header gives 403 `{"detail":"Not authenticated"}`** (FastAPI 0.116
   `HTTPBearer`). A non-Bearer scheme also gives 403. A wrong role gives 403
-  ("Not enough permissions" / "Admin access required" / ...). The client wrapper calls refresh-token
-  once on any 401/403, then throws.
+  ("Not enough permissions" / "Admin access required" / ...). The client renews tokens
+  before they expire; a 401 signs the user out, a 403 doesn't.
 
 ### 1.3 Roles and guards
 The stored roles are `admin`, `faculty` (the teacher role) and `student`. `has_role(user, "teacher")`
@@ -112,24 +113,27 @@ superseded; 410 = retired.
 ### 2.1 Auth — `routes/auth.py` — `api.auth`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| POST | /auth/login | public | Email+password → token + user. 401 "Incorrect email or password" / "Account is inactive" |
+| POST | /auth/login | public | Email+password → token + user; starts a session. 401 "Incorrect email or password" / "Account is inactive". 429 + `Retry-After` after repeated failures |
 | POST | /auth/register-student | admin+ | DEPRECATED legacy student creation (does not set faculty_id/semester/batch). The UI uses `POST /students/` |
 | GET | /auth/me | auth | Current user |
-| POST | /auth/logout | auth | No-op (stateless) |
-| POST | /auth/refresh-token | auth | Re-issue a token (same `Token` shape) |
-| POST | /auth/forgot-password | public | Records a reset request: issues a fresh token, invalidates older ones, never returns the token |
-| POST | /auth/admin/generate-reset-link | admin+ | Issue a fresh reset token/link for a user |
-| GET | /auth/admin/reset-requests | admin+ | Unused reset tokens with server-computed expiry flag |
-| POST | /auth/reset-password | public | Set a new password with a valid reset token |
+| POST | /auth/logout | auth | End this session |
+| POST | /auth/refresh-token | auth | New token for the same session (same `Token` shape). 401 once the session has ended |
+| POST | /auth/change-password | auth | `{current_password, new_password}` (≥8 chars). 400 wrong or unchanged password, 429 throttled. Signs out the user's other sessions |
+| POST | /auth/forgot-password | public | Puts the user on the admins' request list. Always answers the same. Changes nothing while a request or link is still valid |
+| POST | /auth/admin/generate-reset-link | admin+ | Issue a reset link (1 hour, single use). Returned only here; earlier links stop working |
+| GET | /auth/admin/reset-requests | admin+ | Open requests with server-computed expiry flag. `token` is always `null` |
+| POST | /auth/reset-password | public | Set a new password with a valid reset token. Signs the user out everywhere |
 
 ### 2.2 Students — `routes/students.py` — `api.students`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /students/ | auth | `skip`,`limit`. Admin and teacher: all students. Student: only self |
-| GET | /students/{student_id} | auth | One student. Students can read only their own |
+| GET | /students/ | auth | `skip`,`limit` (1–1000). Admin: all. Teacher: only cohorts they teach. Student: only self |
+| GET | /students/{student_id} | auth | One student. Teachers: only cohorts they teach. Students: only their own |
 | POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique |
 | PUT | /students/{student_id} | auth→admin/self | Admin: any field, validated. Student: own contact fields only (phone_number, emergency_contact, profile_image_url). A changed protected field → 403 |
 | DELETE | /students/{student_id} | admin | Default deactivates the login. `?hard=true` deletes only when there are no attendance records (409 otherwise) |
+| GET | /students/{student_id}/notes | admin/teacher+scope | Staff notes, newest first (`skip`, `limit` 1–200): `[{id, note, author_name, created_at}]`. Students get 403 |
+| POST | /students/{student_id}/notes | admin/teacher+scope | `{note}` (1–5000 chars) → 201. Notes can't be edited or deleted |
 | GET | /students/{student_id}/face | admin | Face enrolment status, template poses and the last 50 enrolment events (face-verification.md §8) |
 | POST | /students/{student_id}/face/reset | admin | `{reason}` (≥3 chars, else 400 `reason_required`). Deletes the templates; status `reset`, so the student can enrol again |
 
@@ -149,9 +153,9 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | POST | /teachers/ | admin | Create teacher account (201) |
-| GET | /teachers/ | auth | List teachers (`skip`,`limit`,`faculty_id`) |
+| GET | /teachers/ | auth | List teachers (`skip`,`limit`,`faculty_id`). `phone_number` is null unless the caller is an admin or that teacher |
 | GET | /teachers/me | auth→faculty | Own teacher profile |
-| PUT | /teachers/me | auth→faculty | Update own profile |
+| PUT | /teachers/me | auth→faculty | Update own contact fields (`phone_number`, `office_location`); other fields are ignored |
 | GET | /teachers/{teacher_id} | auth | One teacher |
 | PUT | /teachers/{teacher_id} | admin | Update teacher |
 | DELETE | /teachers/{teacher_id} | admin | Delete teacher (204) |
@@ -363,8 +367,8 @@ at-risk/critical boundary equals `attendance_minimum`. Writes that break this �
 | PUT | /system-settings/attendance-thresholds/{threshold_id} | admin | Update band (set must stay valid) |
 | DELETE | /system-settings/attendance-thresholds/{threshold_id} | admin | Delete band (204) |
 | POST | /system-settings/attendance-thresholds/reset | admin | Reset to defaults (at-risk starts at the current minimum) |
-| GET | /system-settings/settings | auth | Settings (`category?`) |
-| GET | /system-settings/settings/{key} | auth | One setting |
+| GET | /system-settings/settings | admin | Settings (`category?`) |
+| GET | /system-settings/settings/{key} | admin | One setting |
 | PUT | /system-settings/settings/{key} | admin | `{value: {...}, description?, is_active?}`. Can create `attendance_minimum`, `attendance_policy`, `academic_calendar_type`, `face_verification`. `face_verification` merges partial values; unknown keys, wrong types, out-of-range numbers and inconsistent pairs (`frames_max < frames_min`, `frontal_max_yaw ≥ head_turn_min_yaw`, `max_brightness ≤ min_brightness`) → 400. `attendance_minimum.percentage` must be in (0,100] and moves the band boundary |
 
 ### 2.18 Analytics, metrics, dashboards — `analytics.py`, `academic_metrics.py`, `session_metrics.py`, `comprehensive.py` — `api.analytics`, `api.academicMetrics`, `api.dashboard`
@@ -373,14 +377,14 @@ Every percentage comes from `services/attendance_metrics.py` (§3.7). Endpoints 
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /analytics/class-averages | auth | School-wide session-weighted average over the reporting term (`class_id?, term_id?`) |
+| GET | /analytics/class-averages | admin/teacher | School-wide session-weighted average over the reporting term (`class_id?, term_id?`) |
 | GET | /analytics/student-insights/{student_id} | auth+scope | Term metrics, policy-band risk, short-term trend |
 | GET | /analytics/attendance-trends | auth+scope | Daily rate over the last `days` (`student_id?`) |
-| GET | /analytics/weekly-breakdown | auth | Day-by-day for last `days` |
-| GET | /analytics/top-performers | auth | Highest attendance (`limit, min_classes, term_id?`) |
-| GET | /analytics/subject-wise | auth | Per-subject over the reporting term |
-| GET | /analytics/insights | auth | Rule-based insights (policy thresholds) |
-| GET | /analytics/dashboard-summary | auth | Today / 7 / 30-day summary. Each block has counts, `considered` (= `total_records`), `percentage` (null when no data), `has_data`, `band`, `band_label`, `eligible` and `eligibility_provisional` from `attendance_metrics`; the admin dashboard reads it |
+| GET | /analytics/weekly-breakdown | admin/teacher | Day-by-day for last `days` |
+| GET | /analytics/top-performers | admin | Highest attendance (`limit` 1–100, `min_classes, term_id?`) |
+| GET | /analytics/subject-wise | admin/teacher | Per-subject over the reporting term |
+| GET | /analytics/insights | admin/teacher | Rule-based insights (policy thresholds) |
+| GET | /analytics/dashboard-summary | admin/teacher | Today / 7 / 30-day summary. Each block has counts, `considered` (= `total_records`), `percentage` (null when no data), `has_data`, `band`, `band_label`, `eligible` and `eligibility_provisional` from `attendance_metrics`; the admin dashboard reads it |
 | GET | /academic-metrics/calculate | auth | Planned instructional days/periods for a range (`start_date, end_date` required) |
 | GET | /academic-metrics/current-semester | auth (+scope for `student_id`) | Planned days/periods for the reporting term + the student's metrics |
 | GET | /academic-metrics/detailed-breakdown | auth | Instructional days with planned sessions |
@@ -391,23 +395,24 @@ Every percentage comes from `services/attendance_metrics.py` (§3.7). Endpoints 
 | GET | /session-metrics/deviation-summary | auth | Planned vs held days, unrecorded/cancelled counts |
 | GET | /session-metrics/student-specific | auth→own student | Own range metrics |
 | GET | /dashboard/stats | admin | Row counts of main tables (exact below 100,000 rows, the planner's estimate above; an exact count of 10M+ attendance rows is a multi-second scan) |
-| GET | /sidebar/stats | auth | Sidebar counters (`attendance_rate` = today attended/considered; table totals are estimates above 100,000 rows, as in `/dashboard/stats`) |
-| GET | /system/health | auth | Process/system health metrics |
-| GET | /realtime/metrics | auth | System monitoring metrics |
+| GET | /sidebar/stats | admin/teacher | Sidebar counters (`attendance_rate` = today attended/considered; table totals are estimates above 100,000 rows, as in `/dashboard/stats`) |
+| GET | /system/health | admin | Process/system health metrics |
+| GET | /realtime/metrics | admin | System load, signed-in users, today's records (`processing_queue` is always 0) |
 | GET | /attendance-with-details/ | auth→role-scoped | DEPRECATED: records with student/subject relations, paginated newest first. Optional `skip` (0), `limit` (100, 1–1000), `start_date`, `end_date`. `total_records` counts every match (estimate for an unfiltered admin call); also returns `skip, limit, returned, has_more` |
 | GET | /student-performance/ | auth | DEPRECATED: per-student performance data |
 
 ### 2.19 Notifications — `routes/notifications.py` — `frontend/src/services/notificationService.ts`
 These handlers accept only **student or admin** callers. Teachers get 403 and use `/teacher/notifications/*`.
+One rule decides who a notification reaches: everyone, a faculty, a class (`target_faculty_id` + `target_semester`) or one user; expired and inactive ones are hidden. Read and dismissed state is per user.
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | GET | /notifications/faculties | auth→admin | Faculties (with students) for targeting |
-| POST | /notifications/ | auth→admin | Create notification |
-| GET | /notifications/ | auth→student/admin | Notifications for the caller |
+| POST | /notifications/ | auth→admin | Create notification. `individual` needs `target_user_id` (400 without, 404 unknown) |
+| GET | /notifications/ | auth→student/admin | Notifications for the caller (`skip`, `limit` default 200, max 500) |
 | PUT | /notifications/{notification_id}/read | auth | Mark read |
-| DELETE | /notifications/{notification_id} | auth→admin | Delete |
-| GET | /notifications/inbox | auth→student/admin | Inbox (`only_unread, skip, limit`), excludes dismissed |
+| DELETE | /notifications/{notification_id} | auth→admin | Delete for every recipient |
+| GET | /notifications/inbox | auth→student/admin | Inbox (`only_unread, skip, limit`), excludes dismissed; includes `action_url` |
 | POST | /notifications/{notification_id}/mark-read | auth→student/admin | Mark read (idempotent) |
 | POST | /notifications/{notification_id}/dismiss | auth→student/admin | Dismiss one |
 | POST | /notifications/dismiss-all | auth→student/admin | Dismiss all |

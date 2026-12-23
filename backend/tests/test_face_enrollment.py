@@ -625,7 +625,7 @@ async def test_admin_face_endpoints_unknown_student(client, world, auth_headers)
 # ==================================================================== student payloads
 async def test_student_payloads_never_include_embeddings(client, db, enrolled, auth_headers):
     w = enrolled
-    res = await client.get("/api/students/?limit=100000", headers=auth_headers(w.admin))
+    res = await client.get("/api/students/?limit=1000", headers=auth_headers(w.admin))
     assert res.status_code == 200, res.text
     rows = {r["id"]: r for r in res.json()}
     me, other = rows[w.student.id], rows[w.other.id]

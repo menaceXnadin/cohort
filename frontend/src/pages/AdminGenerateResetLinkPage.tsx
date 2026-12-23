@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -29,19 +29,19 @@ interface ResetRequest {
   email: string;
   full_name: string;
   role: string;
-  created_at: string; // UTC ISO string with Z
-  expires_at: string; // UTC ISO string with Z
+  created_at: string; // ISO 8601 with offset
+  expires_at: string; // ISO 8601 with offset
   expired: boolean;
-  token: string;
 }
 
 const AdminGenerateResetLinkPage: React.FC = () => {
   const [email, setEmail] = useState('');
-  const [link, setLink] = useState<string | null>(null);
+  const [link, setLink] = useState<{ url: string; email: string } | null>(null);
+  const linkRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
 
-  const { data: requestsData, isLoading: requestsLoading, refetch } = useQuery({
+  const { data: requestsData, isLoading: requestsLoading, isError, refetch } = useQuery({
     queryKey: ['password-reset-requests'],
     queryFn: async () => {
       const res = await apiClient.get<{ success: boolean; requests: ResetRequest[] }>('/auth/admin/reset-requests');
@@ -61,7 +61,7 @@ const AdminGenerateResetLinkPage: React.FC = () => {
         { email: targetEmail }
       );
       if (res.data?.success && res.data.reset_url) {
-        setLink(res.data.reset_url);
+        setLink({ url: res.data.reset_url, email: targetEmail });
         toast({ title: 'Reset link generated', description: 'Share this link securely with the user.' });
         refetch(); // Refresh pending requests
       } else {
@@ -75,6 +75,11 @@ const AdminGenerateResetLinkPage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  // The link box sits below the request list, so bring it into view.
+  useEffect(() => {
+    if (link) linkRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [link]);
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -139,6 +144,10 @@ const AdminGenerateResetLinkPage: React.FC = () => {
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand-subtle border-t-brand" aria-hidden />
               <span>Loading requests...</span>
             </div>
+          ) : isError ? (
+            <p role="alert" className="px-6 py-12 text-center text-body text-status-error">
+              Couldn't load the reset requests. Use Refresh to try again.
+            </p>
           ) : pendingRequests.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
               <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-status-success-subtle text-status-success">
@@ -197,22 +206,9 @@ const AdminGenerateResetLinkPage: React.FC = () => {
                         )}
                       </TableCell>
                       <TableCell className="px-4 py-2.5 text-right">
-                        {req.expired ? (
-                          <Badge variant="destructive" shape="pill">
-                            Expired
-                          </Badge>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              const url = `${window.location.origin}/reset-password?token=${req.token}`;
-                              copyToClipboard(url);
-                            }}
-                          >
-                            <Copy16Regular aria-hidden /> Copy Link
-                          </Button>
-                        )}
+                        <Button size="sm" variant="outline" disabled={loading} onClick={() => onGenerate(req.email)}>
+                          <Key16Regular aria-hidden /> Generate link
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -252,15 +248,15 @@ const AdminGenerateResetLinkPage: React.FC = () => {
           </div>
 
           {link && (
-            <div className="space-y-2 rounded-md border border-status-success-border bg-status-success-subtle px-3 py-3" role="status">
+            <div ref={linkRef} className="space-y-2 rounded-md border border-status-success-border bg-status-success-subtle px-3 py-3" role="status">
               <div className="flex items-center gap-2 text-body-strong text-text-primary">
                 <CheckmarkCircle16Filled className="shrink-0 text-status-success" aria-hidden />
-                <span>Link Generated Successfully</span>
+                <span className="min-w-0 break-words">Reset link for {link.email}</span>
               </div>
               <div className="flex gap-2">
                 <Input
                   readOnly
-                  value={link}
+                  value={link.url}
                   onFocus={(e) => e.currentTarget.select()}
                   className="font-mono text-caption"
                   aria-label="Generated reset link"
@@ -268,7 +264,7 @@ const AdminGenerateResetLinkPage: React.FC = () => {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => copyToClipboard(link!)}
+                  onClick={() => copyToClipboard(link.url)}
                   className="flex-shrink-0"
                 >
                   <Copy16Regular aria-hidden /> Copy
@@ -276,7 +272,7 @@ const AdminGenerateResetLinkPage: React.FC = () => {
               </div>
               <p className="flex items-center gap-1 text-caption text-text-secondary">
                 <ShieldLock16Regular className="shrink-0 text-status-success" aria-hidden />
-                Share securely • Valid for 1 hour • Single-use only
+                Shown only once • Valid for 1 hour • Single use • Replaces earlier links
               </p>
             </div>
           )}

@@ -13,6 +13,8 @@ Domain rules (DOMAIN_RULES §4, §9, §13.6):
   sessions the event cancelled. Responses add ``session_impact``.
 """
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Path, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -34,6 +36,8 @@ from app.services.domain_errors import DomainError
 
 #: Event types whose create/edit/(de)activation reconciles class sessions (Rule §13.6).
 SESSION_DRIVING_TYPES = (EventType.HOLIDAY, EventType.EXAM, EventType.CANCELLED_CLASS)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 
@@ -384,10 +388,10 @@ async def get_calendar_events(
         return enhanced_events
         
     except Exception as e:
-        print(f"Calendar events error: {e}")
+        logger.exception("Calendar events error")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error fetching calendar events: {str(e)}"
+            detail="Error fetching calendar events"
         )
 
 @router.get("/month/{year}/{month}", response_model=MonthViewResponse)

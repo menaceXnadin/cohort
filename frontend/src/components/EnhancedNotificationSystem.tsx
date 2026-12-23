@@ -6,7 +6,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/useAuth';
-import { notificationService, type Notification as ApiNotification } from '@/services/notificationService';
+import { notificationService, safeActionUrl, type Notification as ApiNotification } from '@/services/notificationService';
 import {
   Alert20Regular,
   Alert24Regular,
@@ -46,25 +46,21 @@ const EnhancedNotificationSystem: React.FC = () => {
     const loadNotifications = async () => {
       setIsLoading(true);
       try {
-        console.log('[Frontend] Fetching inbox for user:', user?.email, 'Role:', user?.role, 'Only unread:', onlyUnread);
         const notificationsData = await notificationService.getInbox(onlyUnread, 0, 20);
-        console.log('[Frontend] Received inbox data:', notificationsData);
         
         // Ensure notificationsData is an array
         const notificationsArray = Array.isArray(notificationsData) ? notificationsData : [];
-        console.log('[Frontend] Inbox array length:', notificationsArray.length);
 
-        // Transform API data to include action_url and adjust timestamp format
+        // Transform API data to the shape this list renders
         const transformedNotifications = notificationsArray.map(notif => ({
           ...notif,
           timestamp: notif.created_at,
-          action_url: notif.type === 'announcement' ? '/student-dashboard' : undefined
+          action_url: safeActionUrl(notif.action_url)
         }));
 
         // Sort notifications by timestamp descending
         const sortedNotifications = transformedNotifications.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
         setNotifications(sortedNotifications);
-        console.log('[Frontend] Final inbox set:', sortedNotifications.length, 'notifications');
       } catch (error) {
         console.error('Failed to load inbox:', error);
         toast({
