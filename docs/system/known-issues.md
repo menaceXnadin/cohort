@@ -10,14 +10,14 @@ Last updated 2026-12-24, after the security pass (`u20261224_security_hardening`
 
 ## Data model and schema
 - **Model drift.** Models outside the redesigned tables don't match the live DB exactly; `compare_metadata` reported 94 differences on 2026-10-18, none in the redesigned tables. The reconciled tables are `attendance_records`, `students`, `class_schedules`, `semester_configurations` and the new tables. Never run `alembic revision --autogenerate` without reviewing every operation, because it would propose destructive changes.
-- **Alembic can't build an empty database.** The chain has 4 root migrations that assume pre-existing tables, so `alembic upgrade head` fails on an empty DB. Tests work around this with `backend/tests/schema/baseline.sql`. A proper fix is to squash to a baseline revision and stamp the live DB.
-- **No bootstrap for a fresh install.** A new database can be built the way the tests do it (`baseline.sql` + `seed_reference.sql`, `alembic stamp n20251103_payload_receipts`, `alembic upgrade head`), but there is no script to create the first admin or demo users, so a fresh database has no logins.
+- **Alembic alone can't build an empty database.** The chain has 4 root migrations that assume existing tables. `python -m app.cli setup-db` works around it by starting from a baseline dump. Squashing the chain would be cleaner.
 - **No promotion workflow and no per-term enrollment history.** `students.semester` is the current cohort and `cohort_since` marks the last change. Moving a cohort between semesters is a manual admin edit.
 - **Legacy tables kept.** `academic_years`, `class_schedule_templates`, `academic_calendar_config` (deprecated; writes return 410) and `event_attendance`. `event_sessions`/`session_attendance` are used by the admin academic-calendar page. `classes`, `face_recognition_logs`, the `students_backup_*` tables and the view `student_attendance_summary` were dropped by `q20261212_schema_cleanup`, along with the duplicate indexes and constraints.
 - **Subjects without a faculty.** 120 local subjects have `faculty_id` NULL. The API allows it, so the column stays nullable; they never appear in a faculty's timetable or roster.
 - **Student users without a profile.** 41 local users with role `student` have no `students` row. They can log in but every student endpoint returns 404. This is a data problem, not fixed by a migration.
 
 ## Backend
+- **The Docker files are out of date.** `backend/docker-compose.yml` lacks the required `SECRET_KEY` and `ALLOWED_ORIGINS`, starts an unused Redis and an older PostgreSQL, and never sets up the database. There is no `.dockerignore`, so an image built locally would contain `backend/.env`.
 - **No password-reset email.** Admins generate the link and pass it on themselves.
 - **Teachers and students can't change their password in the UI.** `POST /auth/change-password` works for every role, but only the admin Settings page has the form.
 - **The student list stops at 1,000.** `GET /students` caps `limit` at 1,000 and the UI doesn't page or search on the server, so larger universities would see a cut-off list.

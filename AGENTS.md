@@ -17,6 +17,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
 | `backend/alembic/` | Migrations (head `u20261224_security_hardening`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
+| `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build on pushes to `master` and on pull requests |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |
 | `frontend/src/` | React app: `App.tsx` (routes), `components/layout/` (Teams-style shell), `components/ui/` (Fluent-styled primitives), `components/attendance-admin/`, `components/landing/` (public landing page), `pages/`, `integrations/api/client.ts` (the `api` client), `index.css` + `tailwind.config.ts` (design tokens) |
 | `docs/system/` | **Current documentation** (architecture, domain rules, face verification, database, API, frontend, testing, known issues) |
@@ -25,6 +26,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 ## Commands
 - **Backend dev server:** `cd backend && venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000`. On Linux or macOS use `venv/bin/python`.
 - **Migrations:** `cd backend && venv/Scripts/python.exe -m alembic upgrade head`
+- **New database from scratch:** `cd backend && venv/Scripts/python.exe -m app.cli setup-db`, then `... -m app.cli create-admin --email <email> --name <name>` (asks for the password)
 - **Backend tests:** `cd backend && venv/Scripts/python.exe -m pytest -q`. They build a throwaway `attendancedb_test`. When running tests in parallel, give each run its own database with `ATTENDAI_TEST_DB_NAME=attendancedb_test_gw<N>` (the harness only accepts names matching `^attendancedb_(test|migtest|load)(_gw\d+)?$`).
 - **Frontend:** `cd frontend && npm run dev` (:8080, proxies `/api` to :8000), `npm run build`, `npm run lint`, `npx tsc -p tsconfig.app.json --noEmit` (must report 0 errors). Use **npm**, not bun.
 
@@ -56,7 +58,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 - **Several events per day are legal.** Don't use `scalar_one_or_none()` on events, schedules for a subject, or conflict queries; use `.first()` or `exists()`.
 - **The local DB has a live term.** "Autumn 2026" (2026-09-13 to 2027-01-15, exams from 2027-01-04) covers today and `tracking_start_date` is 2026-09-13, so classes, check-in and auto-absent are active locally. Without a term covering today the app reports `between_terms` and shows no classes. See [`docs/system/known-issues.md`](docs/system/known-issues.md) for the local data state.
 - **Few teacher assignments:** only 30 of 2,160 timetable rows have a teacher, so most sessions are admin-resolved.
-- **Alembic quirks:** `alembic upgrade head` doesn't work on an *empty* DB (4 root migrations; tests use `backend/tests/schema/baseline.sql`). Never run `alembic revision --autogenerate` blindly; models drift from the DB outside the redesigned tables.
+- **Alembic quirks:** `alembic upgrade head` doesn't work on an *empty* DB (4 root migrations); use `python -m app.cli setup-db`, which starts from `backend/alembic/baseline/`. Never run `alembic revision --autogenerate` blindly; models drift from the DB outside the redesigned tables.
 - **tsconfig:** if `frontend/tsconfig.app.json` gains `"ignoreDeprecations": "6.0"`, remove it. TypeScript 5.6 rejects it. Don't add `baseUrl` back either: TypeScript 6 (the editor) flags it as deprecated, and `paths` (`"@/*": ["./src/*"]`) resolves relative to the tsconfig without it.
 - **Frontend auth token:** read and write the JWT only through `frontend/src/lib/authToken.ts` (`getAuthToken`, `setAuthToken`, `clearAuthToken`). It may live in localStorage or sessionStorage.
 - **Frontend API base:** call the backend through `api.*` or relative `/api/...` URLs, never `http://localhost:8000`.

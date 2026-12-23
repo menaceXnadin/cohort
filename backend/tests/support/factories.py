@@ -1,4 +1,4 @@
-"""Async data factories writing explicit SQL against the *live* schema (tests/schema/baseline.sql).
+"""Async data factories writing explicit SQL against the *live* schema (alembic/baseline/schema.sql).
 
 The ORM models drift from the DB (audit-integrity.md A7), so factories use Core ``text()``
 inserts with the real column names and native enum casts. Every factory accepts ``**extra``

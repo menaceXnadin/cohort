@@ -106,6 +106,7 @@ Conventions:
 Business policy (minimum %, check-in window, grace, edit window, weekly off-day) lives in the database (`system_settings`), not in env vars.
 
 ## Running locally
+First time: copy `backend/env.example` to `backend/.env`, then run `python -m app.cli setup-db` and `create-admin` (see the README).
 - **Backend:** `cd backend && venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000`. On Linux or macOS use `venv/bin/python`. Importing the app loads the face engine (two InsightFace models + two anti-spoof models), which takes about 5–6 s; the first run downloads `buffalo_l` to `~/.insightface`.
 - **Database migrations:** `cd backend && venv/Scripts/python.exe -m alembic upgrade head`.
 - **Frontend:** `cd frontend && npm run dev`. It serves on :8080 and proxies `/api` to :8000.

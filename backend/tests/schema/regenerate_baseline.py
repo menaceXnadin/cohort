@@ -1,4 +1,4 @@
-"""Regenerate ``tests/schema/baseline.sql`` (and optionally ``seed_reference.sql``) from the live DB.
+"""Regenerate ``alembic/baseline/schema.sql`` (and optionally ``reference_data.sql``) from the live DB.
 
 READ-ONLY on the live database: runs ``pg_dump --schema-only`` and (with ``--seed``) plain
 SELECTs, both with ``default_transaction_read_only=on``. Nothing is ever written to live.
@@ -50,7 +50,7 @@ FROM public.attendance_thresholds ORDER BY id;
 
 SEED_HEADER = """\
 -- Reference rows copied (read-only SELECT) from live attendancedb.
--- Loaded into every test database after baseline.sql.
+-- Loaded into every test database after schema.sql.
 """
 
 SEED_FOOTER = """
@@ -87,7 +87,7 @@ def _env() -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--seed", action="store_true", help="also regenerate seed_reference.sql")
+    parser.add_argument("--seed", action="store_true", help="also regenerate reference_data.sql")
     parser.add_argument("--pg-bin", default=None)
     args = parser.parse_args()
 

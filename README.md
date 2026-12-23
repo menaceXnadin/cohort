@@ -232,23 +232,16 @@ venv/Scripts/activate            # Windows (Git Bash); on Linux/macOS: source ve
 pip install -r requirements.txt
 ```
 
-Create `backend/.env`. These four are required; the rest have defaults (see [`architecture.md` → Configuration](docs/system/architecture.md#configuration-backendenv-settings)):
+Copy `backend/env.example` to `backend/.env` and fill in the four required values; the rest have defaults (see [`architecture.md` → Configuration](docs/system/architecture.md#configuration-backendenv-settings)).
 
-```ini
-DATABASE_URL=postgresql+asyncpg://postgres:<password>@localhost:5432/attendancedb
-DATABASE_URL_SYNC=postgresql://postgres:<password>@localhost:5432/attendancedb
-SECRET_KEY=<a long random string>
-ALLOWED_ORIGINS=["http://localhost:8080"]
-```
-
-**Database.** The migration chain can't build an empty database (it has several root migrations that assume existing tables). Build one the way the test suite does: create `attendancedb`, load `backend/tests/schema/baseline.sql` and `backend/tests/schema/seed_reference.sql`, then:
+**Database.** With PostgreSQL running, this creates the database, builds the schema and adds the first administrator (it asks for a password):
 
 ```bash
-venv/Scripts/python.exe -m alembic stamp n20251103_payload_receipts
-venv/Scripts/python.exe -m alembic upgrade head
+venv/Scripts/python.exe -m app.cli setup-db
+venv/Scripts/python.exe -m app.cli create-admin --email you@example.com --name "Your Name"
 ```
 
-There is no seed script for user accounts yet, so a fresh database has no logins; see [`docs/system/known-issues.md`](docs/system/known-issues.md).
+`setup-db` is safe to repeat; on an existing database it only applies new migrations.
 
 Start the API (the first start downloads the InsightFace `buffalo_l` models to `~/.insightface`):
 

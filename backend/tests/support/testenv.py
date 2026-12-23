@@ -22,9 +22,9 @@ from sqlalchemy.engine import URL, make_url
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 TESTS_DIR = BACKEND_DIR / "tests"
-SCHEMA_DIR = TESTS_DIR / "schema"
-BASELINE_SQL = SCHEMA_DIR / "baseline.sql"
-SEED_SQL = SCHEMA_DIR / "seed_reference.sql"
+BASELINE_DIR = BACKEND_DIR / "alembic" / "baseline"  # shared with `python -m app.cli setup-db`
+BASELINE_SQL = BASELINE_DIR / "schema.sql"
+SEED_SQL = BASELINE_DIR / "reference_data.sql"
 DOTENV_PATH = BACKEND_DIR / ".env"
 
 #: Only databases whose name matches this may ever be created, dropped or written by the harness.
@@ -32,8 +32,8 @@ TEST_DB_NAME_RE = re.compile(r"^attendancedb_(test|migtest|load)(_gw\d+)?$")
 LIVE_DB_NAME = "attendancedb"
 DEFAULT_TEST_DB_NAME = "attendancedb_test"
 
-#: Alembic revision that ``baseline.sql`` corresponds to (live DB head when the dump was taken).
-BASELINE_REVISION = "n20251103_payload_receipts"
+#: Alembic revision that ``schema.sql`` corresponds to (live DB head when the dump was taken).
+BASELINE_REVISION = "n20251103_payload_receipts"  # same as app.cli.BASELINE_REVISION
 
 APP_TIMEZONE = "Asia/Kathmandu"
 #: Spelling used by the live server's ``TimeZone`` setting; both names are valid in PostgreSQL.

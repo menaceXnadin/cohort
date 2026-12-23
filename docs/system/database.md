@@ -362,7 +362,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 - There is a single head, `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
-- The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; the base schema exists only in real databases.
+- The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.
 
 ### What `o20261018_class_sessions` did
@@ -408,10 +408,12 @@ PostgreSQL cannot drop enum values, so **the `'excused'` label stays**. The `att
 
 ### Tests and empty databases
 
+`python -m app.cli setup-db` (`app/cli.py`) builds a new database the same way and is safe to repeat: it creates the database if it's missing, loads the baseline only when there are no tables, then upgrades. It refuses a database that has tables but no `alembic_version`.
+
 The pytest harness never builds the schema from models or from Alembic alone (details in [testing.md](testing.md)):
 1. Create `attendancedb_test`.
-2. Load `backend/tests/schema/baseline.sql`, a `pg_dump --schema-only --no-owner --no-privileges -T 'students_backup_*'` of the **pre-redesign** DB.
-3. Load `seed_reference.sql` (system_settings and thresholds).
+2. Load `backend/alembic/baseline/schema.sql`, a `pg_dump --schema-only --no-owner --no-privileges -T 'students_backup_*'` of the **pre-redesign** DB.
+3. Load `backend/alembic/baseline/reference_data.sql` (system_settings and thresholds).
 4. `alembic stamp n20251103_payload_receipts`, then `alembic upgrade head`.
 
 This way every run exercises the latest migration's DDL. `tests/schema/regenerate_baseline.py` re-dumps from live. Live is now at the new head, though, so regenerating would require moving `BASELINE_REVISION` in `tests/support/testenv.py`, and the redesign DDL would then no longer be tested.

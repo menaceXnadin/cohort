@@ -11,7 +11,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 - **Config:** `backend/pytest.ini` sets `testpaths=tests`, `asyncio_mode=auto` and session-scoped event loops. A repo-root `conftest.py` stops pytest from collecting the legacy scripts in `tests/backend/**`, some of which call `localhost:8000` when imported.
 - **Test database:** every session builds a throwaway `attendancedb_test` on the local PostgreSQL server:
   1. drop and create it;
-  2. load `backend/tests/schema/baseline.sql` (a schema-only dump of the pre-redesign database) and `seed_reference.sql`;
+  2. load `backend/alembic/baseline/schema.sql` (a schema-only dump of the pre-redesign database) and `reference_data.sql`;
   3. `alembic stamp n20251103_payload_receipts`;
   4. `alembic upgrade head`, so every run also exercises the latest migration.
 
@@ -47,6 +47,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py` | Pure face helpers, rotating codes, policy parsing and validation |
 | `tests/test_metrics_consumers.py` | Every percentage endpoint reports the same numbers |
 | `tests/test_route_guards.py` | Fails if any write endpoint lacks auth (allowlist: login, forgot/reset password) |
+| `tests/test_setup_cli.py` | `app.cli`: a fresh install gets the current schema and a working admin (uses its own `attendancedb_migtest*` database) |
 | `tests/test_harness_smoke.py` | Harness safety: DB guard, no `.env` leaks, scheduler off, rollback |
 
 Rules for tests:
@@ -54,6 +55,9 @@ Rules for tests:
 - If the code contradicts a rule, mark the test `xfail(strict=True, reason="SPEC VIOLATION: …")` and fix the code.
 
 If the schema baseline must change (rare), regenerate it with `backend/tests/schema/regenerate_baseline.py`. It reads from the live DB, read-only.
+
+## CI
+`.github/workflows/ci.yml` runs on pull requests and pushes to `master`: the backend suite against PostgreSQL 17 (`ATTENDAI_TEST_PG_URL`; the face engine is stubbed, so no models are downloaded) and the frontend type check, lint and build.
 
 ## Frontend
 There are no frontend unit tests. Checks:
