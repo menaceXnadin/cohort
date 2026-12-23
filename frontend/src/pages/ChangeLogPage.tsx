@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { api, type AuditEntry } from '@/integrations/api/client';
+import { PERMISSIONS } from '@/lib/permissions';
 
 const ALL = 'all';
 
@@ -59,6 +60,9 @@ const valueText = (field: string, value: unknown, names: Names): string => {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (names[field]) return names[field][String(value)] ?? `#${value}`;
+  if (field === 'permissions' && Array.isArray(value)) {
+    return value.map((name) => PERMISSIONS.find((p) => p.name === name)?.label ?? String(name)).join(', ') || 'None';
+  }
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 };
 
