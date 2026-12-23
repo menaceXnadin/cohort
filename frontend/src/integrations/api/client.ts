@@ -124,6 +124,14 @@ export interface UnrecordedSession extends ClassSessionInfo {
   age_days: number;
 }
 
+/** `GET /notifications/email-status` */
+export interface EmailStatus {
+  enabled: boolean;
+  waiting: number;
+  sent_last_24h: number;
+  failed_last_24h: number;
+}
+
 /** An administrator (`/admins/`). */
 export interface AdminAccount {
   id: number;
@@ -2027,6 +2035,11 @@ export const api = {
     deactivate: async (id: number): Promise<void> => {
       await apiRequest(`/admin/semester-config/${id}`, { method: 'DELETE' });
     },
+  },
+
+  /** Whether notifications can also be emailed, and the state of the outgoing queue (admins). */
+  email: {
+    status: async (): Promise<EmailStatus> => apiRequest('/notifications/email-status'),
   },
 
   /** Administrators (needs `manage_admins`). Unknown permission names → 422. */

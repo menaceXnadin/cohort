@@ -15,7 +15,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `w20261224_admin_permissions`) |
+| `backend/alembic/` | Migrations (head `x20261224_email_outbox`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build on pushes to `master` and on pull requests |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |

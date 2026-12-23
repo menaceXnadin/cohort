@@ -326,6 +326,7 @@ class PasswordResetResponse(BaseModel):
     message: str
     reset_token: Optional[str] = None
     reset_url: Optional[str] = None
+    delivery: Optional[str] = None  # forgot-password: "email" (a link is sent) or "admin" (an admin makes one)
 
 # Dashboard schemas
 class AttendanceStats(BaseModel):

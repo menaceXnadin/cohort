@@ -6,6 +6,7 @@ so logout and password changes take effect at once instead of when the token exp
 from __future__ import annotations
 
 import hashlib
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 from uuid import uuid4
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import utc_now
 from app.core.config import settings
 from app.core.security import create_access_token
-from app.models import LoginFailure, User, UserSession
+from app.models import LoginFailure, PasswordResetToken, User, UserSession
 
 THROTTLE_WINDOW = timedelta(minutes=15)
 # The per-account-and-address limit stops guessing without letting a stranger elsewhere lock the
@@ -29,6 +30,14 @@ MAX_FAILURES_IP = 300
 
 def hash_reset_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def new_reset_token(user_id: int) -> tuple[PasswordResetToken, str]:
+    """The row to store (hash only) and the raw token, which exists nowhere else."""
+    raw, now = secrets.token_urlsafe(32), utc_now()
+    row = PasswordResetToken(user_id=user_id, token=hash_reset_token(raw),
+                             expires_at=now + timedelta(hours=1), created_at=now)
+    return row, raw
 
 
 def access_token_for(user: User, session_id: str) -> str:

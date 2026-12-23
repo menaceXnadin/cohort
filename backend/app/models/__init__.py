@@ -30,6 +30,9 @@ from .auth import LoginFailure, StudentNote, UserSession
 # Change log for everything except attendance
 from .audit import AuditLog
 
+# Outgoing email queue
+from .email import EmailOutbox
+
 # Face verification (docs/system/face-verification.md)
 from .face import (
     FaceTemplate, FaceChallenge, FaceVerificationAttempt, FaceEnrollmentEvent,

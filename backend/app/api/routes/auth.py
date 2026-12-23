@@ -1,16 +1,13 @@
-import secrets
-
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from datetime import timedelta
 from app.core.clock import utc_now
 from app.core.database import get_db
 from app.core.security import aget_password_hash, averify_password
 from app.core.config import settings
 from app.models import User, Student, PasswordResetToken
 from app.schemas import (
-    LoginRequest, Token, UserCreate, User as UserSchema,
+    LoginRequest, Token, User as UserSchema,
     StudentCreate, Student as StudentSchema,
     PasswordChangeRequest, PasswordResetRequest, PasswordResetConfirm, PasswordResetResponse
 )
@@ -19,7 +16,7 @@ from app.api.dependencies import (
     require_permission, role_of,
 )
 from app.core import permissions
-from app.services import audit_log, auth_sessions
+from app.services import audit_log, auth_sessions, email_outbox
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -186,6 +183,7 @@ async def change_password(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Choose a different password")
     current_user.hashed_password = await aget_password_hash(body.new_password)
     await auth_sessions.revoke_user_sessions(db, current_user.id, keep=session_id)
+    await email_outbox.enqueue(db, email_outbox.PASSWORD_CHANGED, current_user.id)
     await db.commit()
     return {"success": True, "message": "Password changed. Other devices have been signed out."}
 
@@ -197,20 +195,15 @@ async def _unused_reset_tokens(db: AsyncSession, user_id: int) -> list[PasswordR
     )).scalars().all())
 
 
-def _new_reset_token(user_id: int) -> tuple[PasswordResetToken, str]:
-    """The row to store (hash only) and the raw token, which exists nowhere else."""
-    raw, now = secrets.token_urlsafe(32), utc_now()
-    row = PasswordResetToken(user_id=user_id, token=auth_sessions.hash_reset_token(raw),
-                             expires_at=now + timedelta(hours=1), created_at=now)
-    return row, raw
-
-
 @router.post("/forgot-password", response_model=PasswordResetResponse)
 async def forgot_password(
     request: PasswordResetRequest,
     db: AsyncSession = Depends(get_db)
 ):
-    """Public password reset request: puts the user on the admins' list and always answers the same.
+    """Public password reset request; always answers the same, whether or not the account exists.
+
+    With email on, the user is sent a link (at most three an hour); links already out keep working.
+    With email off, the request goes on the admins' list.
 
     While a request or an admin-issued link is still valid, asking again changes nothing. Otherwise
     anyone who knows the email could keep cancelling the link the admin sent.
@@ -221,18 +214,26 @@ async def forgot_password(
     user = (await db.execute(
         select(User).where(func.lower(User.email) == normalized_email)
     )).scalars().first()
-    if user:
+    if user and email_outbox.enabled():
+        if user.is_active:
+            await email_outbox.enqueue_password_reset(db, user.id)
+            await db.commit()
+    elif user:
         existing = await _unused_reset_tokens(db, user.id)
         if not any(t.expires_at > start_time for t in existing):
             for t in existing:
                 t.is_used = True
-            db.add(_new_reset_token(user.id)[0])
+            db.add(auth_sessions.new_reset_token(user.id)[0])
             await db.commit()
     # Constant response time padding (basic side-channel noise)
     elapsed = (utc_now() - start_time).total_seconds()
     if elapsed < 0.25:
         await asyncio.sleep(0.25 - elapsed)
-    return PasswordResetResponse(success=True, message="If the account exists, a reset request was recorded.")
+    if email_outbox.enabled():
+        return PasswordResetResponse(success=True, delivery="email",
+                                     message="If the account exists, a reset link is on its way to that address.")
+    return PasswordResetResponse(success=True, delivery="admin",
+                                 message="If the account exists, a reset request was recorded.")
 
 @router.post("/admin/generate-reset-link", response_model=PasswordResetResponse)
 async def admin_generate_reset_link(
@@ -251,7 +252,7 @@ async def admin_generate_reset_link(
     await ensure_permission(db, current_user, _RESET_PERMISSION[role_of(user)])
     for t in await _unused_reset_tokens(db, user.id):
         t.is_used = True
-    row, raw = _new_reset_token(user.id)
+    row, raw = auth_sessions.new_reset_token(user.id)
     db.add(row)
     await audit_log.record(db, "reset_link_issued", user)
     await db.commit()
@@ -296,7 +297,7 @@ async def reset_password(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Reset password using a valid reset token (no email notifications).
+    Reset password using a valid reset token.
     """
     
     # Find the reset token
@@ -340,6 +341,7 @@ async def reset_password(
     
     # Mark token as used
     token_record.is_used = True
+    await email_outbox.enqueue(db, email_outbox.PASSWORD_CHANGED, user.id)
     
     await db.commit()
     

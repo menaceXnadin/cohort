@@ -160,10 +160,13 @@ def configure_environment() -> HarnessDBConfig:
         "UPLOAD_DIR": upload_dir,
         "MAX_FILE_SIZE": "10485760",
         # Email: never the real SMTP account
+        "EMAIL_ENABLED": "false",
         "SMTP_HOST": "",
         "SMTP_PORT": "587",
         "SMTP_USER": "",
         "SMTP_PASSWORD": "",
+        "SMTP_FROM": "",
+        "SMTP_SECURITY": "starttls",
         "FRONTEND_BASE_URL": "http://frontend.test",
         "FRONTEND_PORT": "8080",
         # Application

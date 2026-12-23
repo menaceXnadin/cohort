@@ -85,7 +85,7 @@ Conventions:
 - **Sessions (`services/auth_sessions.py`, table `user_sessions`).** Each sign-in creates a row. `get_current_user` rejects the token once that row is revoked or older than `SESSION_MAX_DAYS` (default 7; refreshing never extends it). Logout revokes the session, changing your password revokes every *other* session, and resetting a password revokes all of them. A token without `sid` (issued before sessions existed, or by the test helper) works until it expires but can't be refreshed.
 - **Login throttle (table `login_failures`).** Within 15 minutes: 10 failures per email and address, 50 per email, 300 per address (a campus can share one). Over a limit → 429 with `Retry-After`. Wrong guesses in change-password count too.
 - **Behind a reverse proxy**, run uvicorn with `--proxy-headers` and `--forwarded-allow-ips`, otherwise every client shares the proxy's address and its limit.
-- **Reset links.** Only the SHA-256 of a reset token is stored, so a link is shown once, when an admin generates it. `forgot-password` only adds the user to the admins' list (no email is sent).
+- **Reset links.** Only the SHA-256 of a reset token is stored, so a link is shown once, when an admin generates it. `forgot-password` emails a link when email is on, and otherwise adds the user to the admins' list.
 - The scheduler deletes old `login_failures` and ended sessions on each run, so they pile up while it is off.
 - `get_current_user` rejects a token whose role differs from the user's role in the database.
 - Roles are `admin`, `faculty` (the teacher role; the profile lives in `teachers`) and `student`. Use `has_role(user, "teacher")`, which also matches faculty.
@@ -98,13 +98,23 @@ Conventions:
 - **Actor.** `get_current_user` calls `set_actor`; without a signed-in user the actor is "System". Resetting a password through a link counts as the account's owner. The name is copied, so it survives the account.
 - **Never recorded:** passwords (only that one changed), reset tokens and face data. `is_current` on terms is derived and left out.
 
+## Email
+**Off by default.** Nothing is queued or sent unless `EMAIL_ENABLED=true` and `SMTP_HOST` is set, even when SMTP credentials are in `.env`. `FRONTEND_BASE_URL` must be the public address, because the links start with it.
+- **Queue (`services/email_outbox.py`, table `email_outbox`).** A request adds a row in its own transaction; the mail is written when it is sent. No text and no reset link is ever stored.
+- **Worker.** `email_worker` starts with the app when email is on and `RUN_SCHEDULER` is true. Every 10 seconds it takes up to 20 due mails (`FOR UPDATE SKIP LOCKED`, so several processes are safe) and sends them over one connection in a thread. Account mails go before notifications.
+- **Failures.** Retried after 1, 5, 30, 120 and 480 minutes, then given up (`failed_at`). A 5xx refusal of the address or message is final at once. Delivery is at-least-once: a crash between sending and recording repeats that mail after 15 minutes.
+- **What is sent:** a reset link after "Forgot password" (at most 3 an hour per account; earlier links keep working), a notice after a password change, and a copy of a notification when the sender ticks "Also send by email". Deactivated accounts get nothing. Links always stay inside the app.
+- With email off, "Forgot password" puts the request on the admins' list instead.
+- The scheduler deletes finished rows after 30 days.
+
 ## Configuration (`backend/.env`, `Settings`)
 - `DATABASE_URL` (asyncpg), `DATABASE_URL_SYNC` (psycopg2, used by Alembic)
 - `SECRET_KEY`, `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`
 - `ALLOWED_ORIGINS` (a JSON list)
 - Face engine: `INSIGHTFACE_DET_SIZE` (default 640; 320–480 is faster for webcam selfies), `FACE_MAX_CONCURRENCY` (face-engine calls running at once, default 2), `ANTISPOOF_MODEL_DIR` (empty = `backend/models/anti_spoof`), `FACE_RECOGNITION_TOLERANCE` (legacy `compare_embeddings` only). `DEVELOPMENT_MODE` is ignored (the mock face mode was removed) and is kept only so existing `.env` files still load. Verification thresholds live in the `face_verification` system setting.
 - `UPLOAD_DIR`, `MAX_FILE_SIZE`
-- `SMTP_*` (settings exist, but no password-reset email is sent yet)
+- `EMAIL_ENABLED` (default false), `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` ("Name <address>"; empty = `SMTP_USER`), `SMTP_SECURITY` (`starttls`, `ssl` or `none`)
+- `FRONTEND_BASE_URL`: address used in reset links and emails (default `http://localhost:8080`)
 - `SESSION_MAX_DAYS` (default 7): how long one sign-in can last
 - `SQL_ECHO` (default false): log SQL statements. Parameters are never logged
 - `DEBUG` (default false): gates the debug routes (`/api/__routes`, `/subjects/debug-*`), which also require admin

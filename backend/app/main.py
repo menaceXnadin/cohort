@@ -26,6 +26,7 @@ from app.api.routes.audit_log import router as audit_log_router
 from app.api.calendar import router as calendar_router
 from app.api.dependencies import require_debug_admin
 from app.middleware import ResponseTimeMiddleware
+from app.services.email_outbox import email_worker
 from app.services.scheduler_service import scheduler_service
 import logging
 from contextlib import asynccontextmanager
@@ -52,12 +53,14 @@ async def lifespan(app: FastAPI):
     # Start the background scheduler for auto-absent processing
     logger.info("Starting background scheduler...")
     await scheduler_service.start()
+    await email_worker.start()
 
     # Hand control to application runtime
     yield
 
     # Shutdown
     logger.info("Stopping background scheduler...")
+    await email_worker.stop()
     await scheduler_service.stop()
 
 # Create FastAPI app with lifespan handler

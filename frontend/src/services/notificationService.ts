@@ -9,6 +9,8 @@ export interface CreateNotificationRequest {
   scope: 'global_scope' | 'faculty_specific' | 'individual';  // 'global_scope' will be mapped to 'global' for backend
   target_faculty_id?: string;
   target_user_id?: string;
+  /** Also email everyone it is addressed to (400 when the server has no email set up). */
+  send_email?: boolean;
 }
 
 export interface Notification {

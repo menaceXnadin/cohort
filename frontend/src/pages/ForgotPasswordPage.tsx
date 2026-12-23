@@ -40,26 +40,27 @@ const ForgotPasswordPage: React.FC = () => {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [requestRecorded, setRequestRecorded] = useState(false);
+  /** The server emails a link itself; otherwise an admin has to make one. */
+  const [byEmail, setByEmail] = useState(false);
 
   const onSubmit = async (data: ForgotPasswordFormData) => {
     setIsSubmitting(true);
 
     try {
-      const response = await apiClient.post<{ success: boolean; message: string }>(
+      const response = await apiClient.post<{ success: boolean; message: string; delivery?: 'email' | 'admin' }>(
         '/auth/forgot-password',
         { email: data.email }
       );
       if (response.data?.success) {
+        setByEmail(response.data.delivery === 'email');
         setRequestRecorded(true);
-        toast({
-          title: 'Request recorded',
-          description: 'If the account exists, an admin can generate a reset link.',
-        });
+        toast({ title: 'Request recorded', description: response.data.message });
       }
     } catch (error: unknown) {
       console.error('Forgot password error:', error);
 
       // Even on error, show success message to prevent email enumeration
+      setByEmail(false);
       setRequestRecorded(true);
       toast({
         title: 'Request received',
@@ -105,7 +106,11 @@ const ForgotPasswordPage: React.FC = () => {
                   className="flex items-start gap-2 rounded-md border border-status-success-border bg-status-success-subtle px-3 py-2 text-body text-text-primary"
                 >
                   <CheckmarkCircle20Filled className="mt-px shrink-0 text-status-success" aria-hidden />
-                  <span>If the account exists, an admin can generate a reset link.</span>
+                  <span>
+                    {byEmail
+                      ? 'If the account exists, a reset link is on its way to that address.'
+                      : 'If the account exists, an admin can generate a reset link.'}
+                  </span>
                 </div>
 
                 <div className="rounded-md bg-surface-subtle p-4">
@@ -114,9 +119,19 @@ const ForgotPasswordPage: React.FC = () => {
                     <div className="space-y-2">
                       <h2 className="text-body-strong text-text-primary">Next Steps</h2>
                       <ul className="list-disc space-y-1.5 pl-4 text-body text-text-secondary">
-                        <li>An authorized administrator will review your account status.</li>
-                        <li>Upon approval, a one-time secure password link will be activated.</li>
-                        <li>Security links remain valid for 60 minutes after generation.</li>
+                        {byEmail ? (
+                          <>
+                            <li>Open the email and use the link to choose a new password.</li>
+                            <li>The link works once, for 60 minutes.</li>
+                            <li>Nothing after a few minutes? Check the spam folder, or ask an administrator.</li>
+                          </>
+                        ) : (
+                          <>
+                            <li>An authorized administrator will review your account status.</li>
+                            <li>Upon approval, a one-time secure password link will be activated.</li>
+                            <li>Security links remain valid for 60 minutes after generation.</li>
+                          </>
+                        )}
                       </ul>
                     </div>
                   </div>

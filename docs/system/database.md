@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `w20261224_admin_permissions` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `x20261224_email_outbox` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -219,6 +219,11 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 - **login_failures:** `email` (lower-cased, as typed; the account may not exist), `ip_address`, `created_at`. Kept only for the 15-minute throttle window.
 - **student_notes:** `student_id` -> students (RESTRICT), `author_user_id` -> users (SET NULL), `author_name` (copied, so it survives), `note`, `created_at`. Append-only. Index `(student_id, created_at)`.
 
+### email_outbox
+
+- `kind` (NN, CHECK `ck_email_outbox_kind`: password_reset, password_changed, notification), `user_id` -> users (CASCADE, NN), `notification_id` -> enhanced_notifications (CASCADE; set exactly for kind `notification`, CHECK `ck_email_outbox_notification`), `created_at`, `attempts`, `next_attempt_at`, `sent_at`, `failed_at` (given up or no longer wanted), `last_error`.
+- Holds no text and no reset link. Partial index `ix_email_outbox_due (next_attempt_at, id)` on waiting rows; also `(user_id, kind, created_at)`, `created_at` and partial `notification_id`. Finished rows are deleted after 30 days.
+
 ### audit_log (changes outside attendance)
 
 - `actor_user_id` -> users (SET NULL; NULL also means the system), `actor_name` NN (copied), `actor_role`, `action` (varchar(32) NN), `entity_type` (varchar(32) NN), `entity_id` (plain int, no FK, so the history survives), `summary` (text NN), `changes` (jsonb `{field: {old?, new?}}`), `created_at` (timestamptz NN default `now()`).
@@ -365,7 +370,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

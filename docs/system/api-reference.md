@@ -123,7 +123,7 @@ superseded; 410 = retired.
 | POST | /auth/logout | auth | End this session |
 | POST | /auth/refresh-token | auth | New token for the same session (same `Token` shape). 401 once the session has ended |
 | POST | /auth/change-password | auth | `{current_password, new_password}` (≥8 chars). 400 wrong or unchanged password, 429 throttled. Signs out the user's other sessions |
-| POST | /auth/forgot-password | public | Puts the user on the admins' request list. Always answers the same. Changes nothing while a request or link is still valid |
+| POST | /auth/forgot-password | public | Always answers the same for known and unknown emails. `delivery` is `"email"` when the server emails a link (at most 3 an hour), or `"admin"` when the request goes on the admins' list (changes nothing while a request or link is still valid) |
 | POST | /auth/admin/generate-reset-link | admin | Needs `manage_students`, `manage_teachers` or `manage_admins`, depending on whose account it is. Issue a reset link (1 hour, single use). Returned only here; earlier links stop working |
 | GET | /auth/admin/reset-requests | admin | Open requests for the kinds of account the caller may reset, with server-computed expiry flag. `token` is always `null` |
 | POST | /auth/reset-password | public | Set a new password with a valid reset token. Signs the user out everywhere |
@@ -420,6 +420,8 @@ One rule decides who a notification reaches: everyone, a faculty, a class (`targ
 | POST | /notifications/{notification_id}/mark-read | auth→student/admin | Mark read (idempotent) |
 | POST | /notifications/{notification_id}/dismiss | auth→student/admin | Dismiss one |
 | POST | /notifications/dismiss-all | auth→student/admin | Dismiss all |
+
+`POST /notifications/` also takes `send_email` (default false; 400 when email is off) and returns `emails_queued`. `GET /notifications/email-status` (admin) returns `{enabled, waiting, sent_last_24h, failed_last_24h}`.
 
 ### 2.20 Streaks and badges — `routes/streaks_badges.py` — `api.streaks`
 Streak = trailing run of class days on which every countable record was attended. Uses the reporting term.

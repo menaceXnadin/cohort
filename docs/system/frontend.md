@@ -193,6 +193,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | face (staff) | `sessions.getPresenceCode`, `sessions.getFaceAttempts`, `students.getFace`, `students.resetFace`, `systemSettings.getFacePolicy` / `updateFacePolicy` |
 | `semesterConfig` | Typed terms API (`/admin/semester-config/`): `list`, `getCurrent`, `create`, `update`, `deactivate`. `semesterConfiguration` is the older untyped twin |
 | `attendancePolicy` | `get({force?})` reads `/system-settings/attendance-policy`, keeps a 5-minute in-module cache and deduplicates in-flight requests. `invalidate()` clears the cache |
+| `email` | `status()` (`/notifications/email-status`: is email on, queue length) |
 | `admins` | `list`, `create`, `update(id, {name?, department?, permissions?, is_active?})` |
 | `auditLog` | `list(filters)` (`/audit-log`, pages with `before_id`) |
 | `autoAbsent` | `status`, `trigger`, `runs(limit)` (the finalizer) |
@@ -267,19 +268,19 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.
 - Administrators: `pages/AdminsPage.tsx` (key `['admins']`). Add, edit, permissions, deactivate and reactivate.
 - Change log: `pages/ChangeLogPage.tsx` (key `['audit-log', filters, q]`). Read-only list with search, area, action and date filters; "Details" shows old and new values.
-- Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`: all students or one faculty).
+- Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`: all students or one faculty; "Also send by email" appears only when the server can send email).
 
 **Teacher (each page wraps itself in `TeacherSidebar`)**
 - `pages/TeacherDashboard.tsx`: today's classes, session cancel and restore (`SessionCancelDialog`), member `TermStateBanner`.
 - `pages/TeacherAttendancePage.tsx` (and the admin `SessionRegister`): "Show check-in code" (`PresenceCodeDialog`, today's non-cancelled sessions) and a collapsible "Face check-in attempts" panel. Subject, date and session picker, then the roster (`teacher.getSubjectStudentsWithAttendance`) and a changed-rows submit through `teacher.bulkMarkAttendance`. Handles `invalid_entries`, `confirm_held` (inline dialog) and `session_cancelled`, and respects `can_edit`.
-- `pages/TeacherSchedulePage.tsx` (weekly timetable), `pages/TeacherNotificationsPage.tsx` (inbox and send), `TeacherSubjectStudents`, `TeacherSubjectAnalytics`, `TeacherProfilePage`.
+- `pages/TeacherSchedulePage.tsx` (weekly timetable), `pages/TeacherNotificationsPage.tsx` (inbox and send), `TeacherSubjectStudents`, `TeacherSubjectAnalytics`, `TeacherProfilePage` (details and `ChangePasswordForm`).
 
 **Student (each page wraps itself in `StudentSidebar`)**
 - `pages/StudentDashboard.tsx`: summary (`studentAttendance.getSummary`), `TermStateBanner`, a prompt to register a face, and **`components/TodayClassSchedule.tsx`**. The schedule card shows each class's window state, and check-in opens `FaceRecognition` inline.
 - `components/FaceRecognition.tsx`: guided check-in (presence code, liveness challenge, head-turn burst via `components/face/`), MediaPipe Tasks face detector for framing (falls back to timed prompts if it can't load), one `markAttendance` call.
 - `pages/StudentMarkAttendancePage.tsx`: standalone check-in page and QR target (`?session`, `?code`); resolves the class from the server's schedule and fails closed. `LoginPage` returns students to it (with the query string) after login.
 - `pages/StudentAttendancePage.tsx`: attendance calendar (`StudentAttendanceCalendar`, using `attendance.getMyCalendar`) and streaks.
-- `pages/StudentCalendar.tsx` (the academic calendar, read-only), `StudentNotificationsPage`, `ProfilePage`, `StudentFaceRegistrationPage` (reads `getEnrollment()`: enrolled → date + "Delete my face data"; deleted → locked until an admin resets; none/reset → `FaceRegistration`: consent, enrolment challenge, guided front/left/right capture, **all** images in one `enroll` call).
+- `pages/StudentCalendar.tsx` (the academic calendar, read-only), `StudentNotificationsPage`, `ProfilePage` (`components/StudentProfile.tsx`; its Password tab has `ChangePasswordForm`), `StudentFaceRegistrationPage` (reads `getEnrollment()`: enrolled → date + "Delete my face data"; deleted → locked until an admin resets; none/reset → `FaceRegistration`: consent, enrolment challenge, guided front/left/right capture, **all** images in one `enroll` call).
 
 ## 9. Gotchas
 

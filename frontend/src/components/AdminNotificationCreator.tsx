@@ -6,6 +6,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { notificationService, type CreateNotificationRequest, type Faculty } from '@/services/notificationService';
 import {
@@ -33,6 +36,12 @@ const AdminNotificationCreator: React.FC = () => {
     scope: 'global_scope',
     target_faculty_id: '',
     target_user_id: ''
+  });
+
+  const [sendEmail, setSendEmail] = useState(false);
+  const { data: email, refetch: refetchEmail } = useQuery({
+    queryKey: ['email-status'],
+    queryFn: () => api.email.status(),
   });
 
   const [faculties, setFaculties] = useState<Faculty[]>([]);
@@ -85,7 +94,7 @@ const AdminNotificationCreator: React.FC = () => {
     setIsLoading(true);
     
     try {
-      const result = await notificationService.createNotification(formData);
+      const result = await notificationService.createNotification({ ...formData, send_email: sendEmail });
       
       toast({
         title: "Notification Sent!",
@@ -94,6 +103,8 @@ const AdminNotificationCreator: React.FC = () => {
       });
       
       // Reset form
+      setSendEmail(false);
+      if (sendEmail) refetchEmail();
       setFormData({
         title: '',
         message: '',
@@ -330,6 +341,28 @@ const AdminNotificationCreator: React.FC = () => {
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+              )}
+
+              {/* Email copy (only when the server can send email) */}
+              {email?.enabled && (
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="send-email"
+                    className="mt-0.5"
+                    aria-describedby="send-email-hint"
+                    checked={sendEmail}
+                    onCheckedChange={(checked) => setSendEmail(checked === true)}
+                  />
+                  <div>
+                    <Label htmlFor="send-email">Also send by email</Label>
+                    <p id="send-email-hint" className="text-caption text-text-muted">
+                      {email.waiting > 0 ? `${email.waiting} emails are waiting to go out. ` : ''}
+                      {email.failed_last_24h > 0
+                        ? `${email.failed_last_24h} couldn't be delivered in the last 24 hours.`
+                        : 'Everyone it is addressed to gets a copy.'}
+                    </p>
+                  </div>
                 </div>
               )}
             </div>

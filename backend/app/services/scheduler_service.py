@@ -20,7 +20,7 @@ from typing import Optional
 from app.core.clock import app_now
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.services import auth_sessions
+from app.services import auth_sessions, email_outbox
 from app.services.auto_absent_service import auto_absent_service
 
 logger = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ class SchedulerService:
                 if not self.running:
                     break
                 await self._run_auto_absent_task()
-                await self._purge_auth_rows()
+                await self._purge_old_rows()
             except asyncio.CancelledError:
                 logger.info("Scheduler task cancelled")
                 break
@@ -113,13 +113,14 @@ class SchedulerService:
         except Exception:
             logger.exception("Error running auto-absent task")
 
-    async def _purge_auth_rows(self) -> None:
-        """Delete old login failures and ended sign-in sessions."""
+    async def _purge_old_rows(self) -> None:
+        """Delete old login failures, ended sign-in sessions and finished emails."""
         try:
             async with AsyncSessionLocal() as db:
                 await auth_sessions.purge_expired(db)
+                await email_outbox.purge(db)
         except Exception:
-            logger.exception("Error purging old sign-in rows")
+            logger.exception("Error purging old rows")
 
 
 # Singleton instance

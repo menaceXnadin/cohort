@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/integrations/api/client';
 import TeacherSidebar from '@/components/TeacherSidebar';
+import ChangePasswordForm from '@/components/ChangePasswordForm';
 import {
   Book20Regular,
   Building20Regular,
@@ -187,6 +188,14 @@ const TeacherProfilePage: React.FC = () => {
             </dl>
           </section>
         </div>
+
+        <section className="rounded-lg bg-surface-default shadow">
+          <div className="border-b border-border-subtle px-5 py-4">
+            <h2 className="text-subheading text-text-primary">Change password</h2>
+            <p className="mt-0.5 text-caption text-text-muted">You stay signed in here. Every other device is signed out.</p>
+          </div>
+          <ChangePasswordForm />
+        </section>
 
         {/* Additional Info Note (Fluent message bar) */}
         <div className="flex items-start gap-3 rounded-md border border-status-info-border bg-status-info-subtle px-4 py-3">

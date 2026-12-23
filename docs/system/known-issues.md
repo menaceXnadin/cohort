@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-24, after the change log and admin permissions were added (`w20261224_admin_permissions`).
+Last updated 2026-12-24, after the change log, admin permissions and email were added (`x20261224_email_outbox`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -18,8 +18,7 @@ Last updated 2026-12-24, after the change log and admin permissions were added (
 
 ## Backend
 - **The Docker files are out of date.** `backend/docker-compose.yml` lacks the required `SECRET_KEY` and `ALLOWED_ORIGINS`, starts an unused Redis and an older PostgreSQL, and never sets up the database. There is no `.dockerignore`, so an image built locally would contain `backend/.env`.
-- **No password-reset email.** Admins generate the link and pass it on themselves.
-- **Teachers and students can't change their password in the UI.** `POST /auth/change-password` works for every role, but only the admin Settings page has the form.
+- **Email is off and never tested against a real mail provider.** The queue and worker are tested with a fake server. Before turning it on, set the SMTP settings and `FRONTEND_BASE_URL`, then try "Forgot password" with your own account. Teachers' class messages are not emailed.
 - **The student list stops at 1,000.** `GET /students` caps `limit` at 1,000 and the UI doesn't page or search on the server, so larger universities would see a cut-off list.
 - **Inactive timetable rows still count** when deciding which cohorts a teacher can see.
 - **Public read endpoints.** `/schedules/today` now requires login; the remaining unauthenticated reads are listed below.

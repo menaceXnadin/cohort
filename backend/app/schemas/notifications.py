@@ -32,6 +32,7 @@ class NotificationCreate(BaseModel):
     target_user_id: Optional[int] = None
     action_url: Optional[str] = None
     expires_at: Optional[datetime] = None
+    send_email: bool = False  # also email everyone it is addressed to
 
     @validator('target_faculty_id', 'target_semester', 'target_user_id', pre=True)
     def empty_str_to_none(cls, v):
@@ -80,4 +81,5 @@ class BulkNotificationResponse(BaseModel):
     success: bool
     notification_id: int
     recipients_count: int
+    emails_queued: int = 0
     message: str

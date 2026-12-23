@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings
-from typing import List
+from typing import List, Literal
 import os
 
 class Settings(BaseSettings):
@@ -30,11 +30,14 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     max_file_size: int = 10485760  # 10MB
     
-    # Email
+    # Email. Nothing is queued or sent unless this is on and smtp_host is set.
+    email_enabled: bool = False
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
+    smtp_from: str = ""  # "Name <address>" or an address; empty = smtp_user
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"  # ssl usually goes with port 465
     # Frontend base URL for building links (used in reset links)
     # If empty, will be constructed from frontend_port.
     frontend_base_url: str = ""

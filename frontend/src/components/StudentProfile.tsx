@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '@/integrations/api/client';
+import ChangePasswordForm from '@/components/ChangePasswordForm';
 import {
   Person20Regular,
   Mail20Regular,
@@ -298,6 +299,7 @@ const StudentProfile: React.FC = () => {
           <TabsTrigger value="personal">Personal Information</TabsTrigger>
           <TabsTrigger value="academic">Academic Information</TabsTrigger>
           <TabsTrigger value="face">Face Recognition</TabsTrigger>
+          <TabsTrigger value="password">Password</TabsTrigger>
         </TabsList>
 
         <TabsContent value="personal" className="mt-0">
@@ -382,6 +384,18 @@ const StudentProfile: React.FC = () => {
                 )}
               </div>
             </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="password" className="mt-0">
+          <Card className="border-0 bg-surface-default shadow">
+            <CardHeader className="border-b border-border-subtle px-5 py-4">
+              <CardTitle className="text-subheading text-text-primary">Change password</CardTitle>
+              <p className="text-caption text-text-muted">
+                You stay signed in here. Every other device is signed out.
+              </p>
+            </CardHeader>
+            <ChangePasswordForm />
           </Card>
         </TabsContent>
       </Tabs>

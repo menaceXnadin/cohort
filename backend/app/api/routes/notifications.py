@@ -12,6 +12,7 @@ from app.core import permissions
 from app.models import User, Student, Admin, Faculty
 from app.models.notifications import EnhancedNotification, NotificationReadReceipt, NotificationScope
 from app.schemas.notifications import NotificationCreate, BulkNotificationResponse
+from app.services import email_outbox
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,15 @@ async def get_faculties_for_notifications(
             for i, name, description, count in rows]
 
 
+@router.get("/email-status")
+async def get_email_status(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin_role)
+):
+    """Whether notifications can also be emailed, and how the queue is doing."""
+    return await email_outbox.status(db)
+
+
 @router.post("/", response_model=BulkNotificationResponse)
 async def create_simple_notification(
     notification_data: NotificationCreate,
@@ -85,6 +95,9 @@ async def create_simple_notification(
 ):
     """Send a notification to everyone, one faculty (optionally one semester) or one user. Admin only."""
     data = notification_data.model_dump()
+    send_email = data.pop("send_email")
+    if send_email and not email_outbox.enabled():
+        raise HTTPException(status_code=400, detail="Email isn't set up on this server")
     scope = data["scope"].value
     # A target is required by its scope and dropped for any other, so none is silently ignored.
     if scope == "faculty_specific":
@@ -95,6 +108,7 @@ async def create_simple_notification(
         if data["target_semester"] is not None:
             where.append(Student.semester == data["target_semester"])
         recipients_count = (await db.execute(select(func.count(Student.id)).where(*where))).scalar_one()
+        recipients = select(Student.user_id).where(*where)
     elif scope == "individual":
         if data["target_user_id"] is None:
             raise HTTPException(status_code=400, detail="Choose who should receive this notification")
@@ -102,17 +116,23 @@ async def create_simple_notification(
             raise HTTPException(status_code=404, detail="Recipient not found")
         data["target_faculty_id"] = data["target_semester"] = None
         recipients_count = 1
+        recipients = select(User.id).where(User.id == data["target_user_id"])
     else:
         data["target_faculty_id"] = data["target_semester"] = data["target_user_id"] = None
         recipients_count = (await db.execute(select(func.count(Student.id)))).scalar_one() + (
             await db.execute(select(func.count(Admin.id)))).scalar_one()
+        recipients = select(Student.user_id).union_all(select(Admin.user_id))
     for key in ("type", "priority", "scope"):
         data[key] = data[key].value
 
     notification = EnhancedNotification(
         **data, sender_id=current_user.id, sender_name=current_user.full_name or current_user.email, is_active=True)
+    emails_queued = 0
     try:
         db.add(notification)
+        if send_email:
+            await db.flush()
+            emails_queued = await email_outbox.enqueue_notification(db, notification.id, recipients)
         await db.commit()
     except Exception:
         await db.rollback()
@@ -122,6 +142,7 @@ async def create_simple_notification(
         success=True,
         notification_id=notification.id,
         recipients_count=recipients_count,
+        emails_queued=emails_queued,
         message=f"Notification '{notification.title}' created successfully and sent to {recipients_count} recipients"
     )
 
