@@ -14,7 +14,8 @@ One run (scheduler every 10 minutes, or an admin's manual trigger):
    limits only materialization (Rule §13.3). Coordinator decision (§13.3 amended): held
    sessions dated before ``tracking_start_date`` are legacy data kept "as recorded" and never
    receive retroactive absences. Sessions covered by a suppressing calendar event or flagged ``review_required`` are
-   skipped and reported. Per session, in its own transaction: ``SELECT ... FOR UPDATE`` the
+   skipped and reported. A session held only by student check-ins with turnout below
+   ``low_turnout_review_percentage`` is flagged for review instead of finalized. Per session, in its own transaction: ``SELECT ... FOR UPDATE`` the
    session, insert ``absent`` (source ``system_auto``, method ``other``, location
    ``AUTO_ABSENT_SYSTEM``, ``marked_by`` NULL) for every roster student without a record
    (``ON CONFLICT DO NOTHING``; never updates), write one ``finalize`` audit row, set
@@ -40,6 +41,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.core.clock import app_now, app_timezone_name, local_naive, utc_now
 from app.core.config import settings
 from app.models import (
+    AttendanceAuditLog,
     AttendanceMethod,
     AttendanceRecord,
     AttendanceSource,
@@ -55,10 +57,12 @@ from app.models import (
 )
 from app.services.attendance_policy import AttendancePolicy, get_attendance_policy
 from app.services.class_sessions import (
+    LOW_TURNOUT_REVIEW_PREFIX,
     actor_user_id,
     add_audit,
     count_unrecorded_sessions,
     event_drives_sessions,
+    is_low_turnout,
     is_session_finalizable,
     lock_session,
     materialize_sessions,
@@ -376,9 +380,26 @@ class AutoAbsentService:
             select(Student.id).join(User, User.id == Student.user_id)
             .where(*roster_conditions(session.faculty_id, session.semester, session.session_date))
         )).all()}
-        recorded = {r[0] for r in (await db.execute(
-            select(AttendanceRecord.student_id).where(AttendanceRecord.session_id == session.id)
-        )).all()}
+        sources = dict((await db.execute(
+            select(AttendanceRecord.student_id, AttendanceRecord.source).where(AttendanceRecord.session_id == session.id)
+        )).all())
+        recorded = set(sources)
+        checked_in = len(roster & recorded)
+        if is_low_turnout(
+            submitted=session.submitted_at is not None, sources=sources.values(), checked_in=checked_in,
+            roster_size=len(roster), threshold_percentage=policy.low_turnout_review_percentage,
+        ) and not await self._low_turnout_confirmed(db, session.id):
+            session.review_required = True
+            session.review_reason = (
+                f"{LOW_TURNOUT_REVIEW_PREFIX} only {checked_in} of {len(roster)} students checked in "
+                "and the register was not submitted"
+            )
+            add_audit(db, action=AuditAction.review_flagged, session_id=session.id, old_status=session.status,
+                      new_status=session.status, reason=session.review_reason,
+                      context={"roster": len(roster), "checked_in": checked_in,
+                               "threshold_percentage": policy.low_turnout_review_percentage})
+            await db.commit()
+            return {**base, "finalized": False, "skip_reason": "low_turnout", "event_id": None}
         missing = sorted(roster - recorded)
         created_ids: list[int] = []
         if missing:
@@ -422,6 +443,17 @@ class AutoAbsentService:
             "total_students": len(roster),
             "message": f"Marked {len(created_ids)} students absent" if created_ids else "All students already have records",
         }
+
+    @staticmethod
+    async def _low_turnout_confirmed(db, session_id: int) -> bool:
+        """An admin already reviewed this session's low turnout and kept it as held."""
+        return (await db.execute(
+            select(AttendanceAuditLog.id).where(
+                AttendanceAuditLog.session_id == session_id,
+                AttendanceAuditLog.action == AuditAction.review_cleared.value,
+                AttendanceAuditLog.context["previous_review_reason"].astext.startswith(LOW_TURNOUT_REVIEW_PREFIX),
+            ).limit(1)
+        )).first() is not None
 
     # ------------------------------------------------------------------ status / history
     async def last_materialized_through(self, db, *, exclude_job_id: Optional[int] = None) -> Optional[date]:
@@ -501,7 +533,8 @@ class AutoAbsentService:
             "notes": (
                 "Only sessions where attendance was taken (held) are finalized, "
                 f"{policy.finalize_grace_minutes} min after they end: students without a record are marked absent. "
-                "Sessions nobody recorded are listed as unrecorded and never auto-absented."
+                "Sessions nobody recorded are listed as unrecorded and never auto-absented. "
+                "Sessions with only a few student check-ins and no submitted register are flagged for review."
             ),
         }
 

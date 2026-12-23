@@ -166,7 +166,7 @@ export interface UnrecordedSessionsPanelProps {
 
 /**
  * "Unrecorded & review" (DOMAIN_RULES §13.4): past sessions nobody recorded and
- * sessions flagged for review by a calendar change. Resolution is explicit —
+ * sessions flagged for review (calendar change or low turnout). Resolution is explicit —
  * Held (register submission) or Not held (cancel with reason). Unrecorded
  * sessions are never converted into absences automatically.
  */
@@ -221,8 +221,8 @@ const UnrecordedSessionsPanel: React.FC<UnrecordedSessionsPanelProps> = ({ class
             )}
           </h2>
           <p className="mt-0.5 text-caption text-text-muted">
-            Past sessions where nobody took attendance, plus sessions a calendar change flagged for review. They are
-            excluded from metrics until resolved — never auto-absented.
+            Past sessions where nobody took attendance, plus sessions flagged for review after a calendar change or
+            low check-in turnout. Nobody is marked absent automatically until you resolve them.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -270,7 +270,7 @@ const UnrecordedSessionsPanel: React.FC<UnrecordedSessionsPanelProps> = ({ class
           {reviewCount > 0 && (
             <MessageBar tone="info" icon={<Warning16Regular />}>
               <strong className="font-semibold tabular-nums">{reviewCount}</strong> session
-              {reviewCount === 1 ? '' : 's'} with existing attendance now fall on a holiday, exam or cancellation. Decide
+              {reviewCount === 1 ? '' : 's'} need review because of a calendar change or low check-in turnout. Decide
               whether each was held.
             </MessageBar>
           )}

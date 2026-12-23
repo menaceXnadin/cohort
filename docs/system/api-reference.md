@@ -721,7 +721,7 @@ Item:
   "term_state": "active|between_terms|no_terms",
   "current_term": { "id", "name", "start_date", "end_date", "exam_week_start", "exam_week_end" } | null,
   "reporting_term": { "id", "name", "start_date", "end_date" } | null,
-  "auto_absent_lookback_days": 3, "exam_days_suspend_classes": true, "calendar_type": "...",
+  "auto_absent_lookback_days": 3, "exam_days_suspend_classes": true, "low_turnout_review_percentage": 20, "calendar_type": "...",
   "tracking_start_date": "2026-10-01" | null, "timezone": "Asia/Kathmandu", "today": "2026-10-18" }
 ```
 The numbers above are only examples. Read the real values from this endpoint (or `services/attendance_policy.py`) and never hard-code 75/85/90.
@@ -731,7 +731,8 @@ The numbers above are only examples. Read the real values from this endpoint (or
   must not be in the future, must be at most 30 days back, and must fall inside an active term.
   Otherwise **400** `{detail: message}`. It runs the same code path as the scheduler. Only `held`
   sessions are finalized: roster students without a record get `absent` with source `system_auto`.
-  Unrecorded sessions are never auto-absented. Re-running is idempotent.
+  Unrecorded sessions are never auto-absented. Sessions held only by a few student check-ins are
+  flagged `review_required` instead (domain-rules §6). Re-running is idempotent.
 ```jsonc
 { "success": true /* false when skipped */, "message": "...", "records_created": 4,
   "expired_classes_processed": 2, "students_already_marked": 70, "timestamp": "<iso>",

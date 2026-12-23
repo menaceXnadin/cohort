@@ -14,7 +14,8 @@ Settings read (all optional):
 * ``attendance_policy``       -> ``{"checkin_opens_minutes_before": 10, "checkin_closes_after_minutes": 20,
   "late_after_minutes": 10, "finalize_grace_minutes": 15, "teacher_edit_window_days": 7,
   "late_counts_as_attended": true, "auto_absent_lookback_days": 7,
-  "exam_days_suspend_classes": true, "tracking_start_date": "YYYY-MM-DD"}``
+  "exam_days_suspend_classes": true, "low_turnout_review_percentage": 20,
+  "tracking_start_date": "YYYY-MM-DD"}``
 * ``attendance_thresholds`` table (active rows) -> bands.
 """
 from __future__ import annotations
@@ -90,6 +91,8 @@ class AttendancePolicy:
     late_counts_as_attended: bool = True
     auto_absent_lookback_days: int = 7
     exam_days_suspend_classes: bool = True
+    #: Held only by student check-ins and turnout below this % -> review, not auto-absent. 0 = off.
+    low_turnout_review_percentage: int = 20
     tracking_start_date: Optional[date] = None
     calendar_type: str = "nepal"
     bands: tuple = field(default=DEFAULT_BANDS)
@@ -326,6 +329,7 @@ def build_policy(settings_map: Mapping[str, Any], threshold_rows: Iterable[Mappi
         late_counts_as_attended=_as_bool(p.get("late_counts_as_attended"), defaults.late_counts_as_attended),
         auto_absent_lookback_days=_as_int(p.get("auto_absent_lookback_days"), defaults.auto_absent_lookback_days, hi=366),
         exam_days_suspend_classes=_as_bool(p.get("exam_days_suspend_classes"), defaults.exam_days_suspend_classes),
+        low_turnout_review_percentage=_as_int(p.get("low_turnout_review_percentage"), defaults.low_turnout_review_percentage, hi=100),
         tracking_start_date=_as_date(p.get("tracking_start_date")),
         calendar_type=cal_type,
         bands=normalize_bands(list(threshold_rows), minimum),

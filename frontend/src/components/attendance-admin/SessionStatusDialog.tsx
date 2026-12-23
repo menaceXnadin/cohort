@@ -16,10 +16,10 @@ import { useToast } from '@/hooks/use-toast';
 import { MessageBar, formatDateLabel, formatTimeRange } from './shared';
 
 export interface SessionStatusDialogProps {
-  /** `keep` clears a calendar-change review flag and keeps the session's status (admin). */
+  /** `keep` clears a review flag (calendar change or low turnout) and keeps the session's status (admin). */
   mode: 'cancel' | 'uncancel' | 'keep';
   session: Pick<ClassSessionInfo, 'id' | 'start_time' | 'end_time'> &
-    Partial<Pick<ClassSessionInfo, 'session_date' | 'subject_name' | 'subject_code' | 'recorded_count'>>;
+    Partial<Pick<ClassSessionInfo, 'session_date' | 'subject_name' | 'subject_code' | 'recorded_count' | 'review_reason'>>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
@@ -104,7 +104,7 @@ const SessionStatusDialog: React.FC<SessionStatusDialogProps> = ({ mode, session
 
         <MessageBar tone={isCancel ? 'warning' : 'info'} icon={<ErrorCircle16Regular />}>
           {isKeep
-            ? 'A calendar change (holiday, exam or cancellation) covers this session, but attendance was already recorded. Keeping it confirms the class took place; it stays in attendance metrics.'
+            ? `${session.review_reason ? `${session.review_reason}. ` : ''}Keeping it confirms the class took place: it stays in attendance metrics, and students without a record can be marked absent automatically.`
             : isCancel
               ? 'The session is cancelled and excluded from every percentage. Any records already taken are kept (not deleted) and count again if the session is restored.'
               : 'The session returns to its previous state: held if it has real attendance records, otherwise not recorded.'}

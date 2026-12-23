@@ -242,7 +242,8 @@ const AutoAbsentManagementPage: React.FC = () => {
           <MessageBar tone="info" icon={<Info16Regular />}>
             Only sessions where attendance was taken (held) are finalized: enrolled students without a record are marked
             absent{typeof status?.finalize_grace_minutes === 'number' ? ` ${status.finalize_grace_minutes} minutes` : ''}{' '}
-            after the class ends. Sessions nobody recorded stay unrecorded. Holidays, exam days and cancelled sessions are
+            after the class ends. Sessions nobody recorded stay unrecorded, and sessions with only a
+            few student check-ins and no submitted register go to review. Holidays, exam days and cancelled sessions are
             skipped. Running again is safe — nothing is written twice.
           </MessageBar>
 

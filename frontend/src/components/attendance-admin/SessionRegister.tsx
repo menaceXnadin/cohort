@@ -418,8 +418,8 @@ const SessionRegister: React.FC<SessionRegisterProps> = ({
         {session.review_required && !isCancelled && (
           <MessageBar tone="warning" icon={<Warning16Regular />}>
             <strong className="font-semibold">Review required</strong>
-            {session.review_reason ? ` — ${session.review_reason}` : ''}. A calendar event now covers this session but
-            it already has attendance records. Keep it (submit the register) or mark it as not held.
+            {session.review_reason ? ` — ${session.review_reason}` : ''}. Check whether this class took place, then
+            submit the register or mark it as not held.
           </MessageBar>
         )}
         {session.status === 'scheduled' && !isCancelled && (

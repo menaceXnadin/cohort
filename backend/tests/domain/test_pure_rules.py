@@ -265,6 +265,19 @@ class TestPolicyDefaults:
         assert p.finalize_grace_minutes == 15 and p.teacher_edit_window_days == 7
         assert p.late_counts_as_attended is True and p.exam_days_suspend_classes is True
         assert p.auto_absent_lookback_days == 7
+        assert p.low_turnout_review_percentage == 20
+
+    @pytest.mark.parametrize("raw, expected", [(35, 35), (0, 0), (100, 100), (101, 20), (-1, 20), ("x", 20)])
+    def test_low_turnout_setting(self, raw, expected):
+        p = build_policy({"attendance_policy": {"low_turnout_review_percentage": raw}})
+        assert p.low_turnout_review_percentage == expected
+
+    def test_low_turnout_boundary_is_exclusive(self):
+        from app.services.class_sessions import is_low_turnout
+
+        kw = dict(submitted=False, sources=["student_face"], roster_size=40, threshold_percentage=20)
+        assert is_low_turnout(checked_in=7, **kw) is True
+        assert is_low_turnout(checked_in=8, **kw) is False  # exactly 20 %
 
     def test_calendar_types(self):
         assert build_policy({"academic_calendar_type": {"type": "nepal"}}).weekly_off_days == frozenset({5})

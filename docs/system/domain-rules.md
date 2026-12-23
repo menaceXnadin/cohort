@@ -43,6 +43,7 @@ Settings are read from `system_settings`, with a fallback default when a value i
 | `late_counts_as_attended` | `attendance_policy` | true |
 | `auto_absent_lookback_days` | `attendance_policy` | 7 |
 | `exam_days_suspend_classes` | `attendance_policy` | true |
+| `low_turnout_review_percentage` | `attendance_policy` (0–100; 0 turns the check off) | 20 |
 | `tracking_start_date` | `attendance_policy` (written by the migration) | migration date (2026-10-18) |
 | bands | `attendance_thresholds` table, as contiguous half-open bands `[min, next_min)` | excellent ≥90, good ≥85, warning ≥75, critical <75 |
 
@@ -139,6 +140,12 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **What it does to each session**, in one transaction per session: every enrolled student without a record gets an `absent` row with `source = system_auto`, `method = other`, `location = AUTO_ABSENT_SYSTEM`. It then writes one `finalize` audit row and sets `finalized_at`.
 - **Who is enrolled:** active users in the cohort (same `faculty_id` and `semester`), with `session_date ≥ max(enrollment_start, cohort_since)`, where `enrollment_start = coalesce(enrolled_on, created_at at local time)`.
 - **Sessions nobody took attendance for (`scheduled`) are never auto-absented.**
+- **Low turnout goes to review.** One student's check-in makes a session `held`, so it must not mark the whole class absent on its own. The finalizer sets `review_required` (reason starts with `Low turnout:`, audited as `review_flagged`) and writes no absences when all of these hold:
+  - the register was not submitted;
+  - every record on the session comes from student face check-in;
+  - fewer than `low_turnout_review_percentage` % of the enrolled students have a record.
+
+  It is resolved by submitting the register, by an admin keeping the session (`clear-review`; it is not flagged again), or by cancelling it as not held. After the first two, the next run adds the absences. Submitting the register never clears a calendar review flag.
 - **Concurrency:** the whole run holds `pg_try_advisory_lock` on a dedicated connection that is released in `finally`. A concurrent run returns `skipped`. A `job_runs` row is written only when the lock was acquired or the run failed.
 - **Scheduler:** runs every 10 minutes, with the first run 30 seconds after startup. It starts only if both `RUN_SCHEDULER` and `ENABLE_AUTO_ABSENT_SCHEDULER` are true. Because each run catches up and is idempotent, it suits a server that isn't on all the time.
 - **Manual trigger:** `POST /auto-absent/trigger {date?}` is admin-only, and the date must lie inside an active term, at most 30 days back.

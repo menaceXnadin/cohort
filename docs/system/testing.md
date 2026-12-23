@@ -37,7 +37,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/domain/test_terms.py`, `test_instructional_calendar.py` | Term resolution and validation, weekly off-day, holidays, exams, the academic-year label |
 | `tests/domain/test_class_sessions.py` | Materialization idempotency, tracking start, make-ups, event reconcile/restore |
 | `tests/domain/test_recording.py` | Writer permissions, overrides, audit, all-or-nothing batches, cancelled sessions |
-| `tests/domain/test_finalizer.py` | Held-only absences, idempotency, enrollment, lock contention, job_runs |
+| `tests/domain/test_finalizer.py` | Held-only absences, idempotency, enrollment, low-turnout review, lock contention, job_runs |
 | `tests/domain/test_metrics.py`, `test_edge_cases.py`, `test_clock.py` | Metrics definitions and the regressions found in review |
 | `tests/test_routes_*.py` | HTTP integration per route group (attendance, teacher, student/face, terms/calendar) |
 | `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, lock-out, attempts log, challenges, presence-code and attempts endpoints |

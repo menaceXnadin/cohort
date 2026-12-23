@@ -13,6 +13,8 @@ from app.services.auto_absent_service import (
     materialization_window,
     validate_manual_target_date,
 )
+from app.services.attendance_recording import record_attendance
+from app.services.class_sessions import clear_review, reconcile_sessions_for_event
 from app.services.domain_errors import DomainError
 from app.services.term_service import Term
 
@@ -266,6 +268,78 @@ class TestFinalizeEligibility:
 
 
 # ============================================================================ lock + job_runs (§13.11)
+
+
+class TestLowTurnoutReview:
+    """Rule §6: a session held only by a few student check-ins is reviewed, not auto-absented."""
+
+    async def _one_checkin(self, db, env, factory, **kw):
+        await patch_policy(db, low_turnout_review_percentage=50)
+        held = await _held(factory, env, **kw)
+        await insert_record(factory, student=env.s1, session=held, source="student_face")
+        return held
+
+    async def test_flags_instead_of_marking_absent(self, db, env, factory, frozen_now):
+        held = await self._one_checkin(db, env, factory)
+        clock = frozen_now(at(MON, 11))
+        result = await auto_absent_service.run(db)
+        assert {"session_id": held.id, "reason": "low_turnout", "event_id": None} in result["sessions_skipped"]
+        clock.advance(minutes=10)
+        await auto_absent_service.run(db)  # stays flagged, audited once
+        assert _by_student(await records_for(db, held.id)) == {env.s1.id: ("present", "student_face")}
+        s = await get_session(db, held.id)
+        assert s.review_required is True and s.finalized_at is None and s.status == "held"
+        assert s.review_reason.startswith("Low turnout: only 1 of 3 students")
+        (row,) = await audit_rows(db, session_id=held.id, action="review_flagged")
+        assert row["changed_by"] is None and row["context"] == {"roster": 3, "checked_in": 1, "threshold_percentage": 50}
+
+    async def test_admin_keep_lets_finalizer_run(self, db, env, factory, frozen_now):
+        held = await self._one_checkin(db, env, factory)
+        frozen_now(at(MON, 11))
+        await auto_absent_service.run(db)
+        await clear_review(db, session=await get_session(db, held.id), actor=env.admin.user, reason="Class took place")
+        await db.commit()
+        result = await auto_absent_service.run(db)
+        assert result["sessions_finalized"] == 1 and result["new_records_created"] == 2
+
+    async def test_register_submission_answers_the_flag(self, db, env, factory, frozen_now):
+        held = await self._one_checkin(db, env, factory)
+        frozen_now(at(MON, 11))
+        await auto_absent_service.run(db)
+        await record_attendance(db, actor=env.teacher.user, session=await get_session(db, held.id), entries=[], submit=True)
+        await db.commit()
+        s = await get_session(db, held.id)
+        assert s.review_required is False and s.review_reason is None
+        assert (await auto_absent_service.run(db))["new_records_created"] == 2
+
+    async def test_submission_does_not_clear_a_calendar_flag(self, db, env, factory, frozen_now):
+        held = await self._one_checkin(db, env, factory, review_required=True, review_reason="Calendar event #1: x")
+        frozen_now(at(MON, 11))
+        await record_attendance(db, actor=env.teacher.user, session=await get_session(db, held.id), entries=[], submit=True)
+        assert (await get_session(db, held.id)).review_required is True
+
+    async def test_calendar_event_takes_over_a_low_turnout_flag(self, db, env, factory, frozen_now):
+        held = await self._one_checkin(db, env, factory)
+        frozen_now(at(MON, 11))
+        await auto_absent_service.run(db)
+        event = await factory.holiday(start_date=MON, faculty=env.faculty)
+        from app.models import AcademicEvent
+        await reconcile_sessions_for_event(db, await db.get(AcademicEvent, event.id), actor=env.admin.user)
+        assert (await get_session(db, held.id)).review_reason.startswith(f"Calendar event #{event.id}:")
+
+    @pytest.mark.parametrize("case", ["submitted", "teacher_record", "enough_turnout", "disabled"])
+    async def test_not_flagged(self, db, env, factory, frozen_now, case):
+        held = await self._one_checkin(db, env, factory,
+                                       **({"submitted_at": at(MON, 9, 30)} if case == "submitted" else {}))
+        if case == "teacher_record":
+            await insert_record(factory, student=env.s2, session=held, status="absent", source="teacher")
+        elif case == "enough_turnout":
+            await insert_record(factory, student=env.s2, session=held, source="student_face")
+        elif case == "disabled":
+            await patch_policy(db, low_turnout_review_percentage=0)
+        frozen_now(at(MON, 11))
+        assert (await auto_absent_service.run(db))["sessions_finalized"] == 1
+        assert len(await records_for(db, held.id)) == 3
 
 
 class TestLockAndJobRuns:

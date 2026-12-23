@@ -63,7 +63,7 @@ REAL_ATTENDANCE_SOURCES = frozenset(
 
 
 class AuditAction(enum.StrEnum):
-    """Values for attendance_audit_log.action (no DB CHECK; keep to <= 32 chars)."""
+    """Values for attendance_audit_log.action (CHECK ``ck_audit_action``: a new value needs a migration; <= 32 chars)."""
     create = "create"
     update = "update"
     session_cancelled = "session_cancelled"
@@ -74,6 +74,7 @@ class AuditAction(enum.StrEnum):
     legacy_backfill = "legacy_backfill"
     metrics_exclusion = "metrics_exclusion"
     review_cleared = "review_cleared"
+    review_flagged = "review_flagged"  # finalizer: low turnout
 
 
 class ExclusionReason(enum.StrEnum):

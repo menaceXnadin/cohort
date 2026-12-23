@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `s20261212_scale_indexes` (updated 2026-12-12 for the schema cleanup, timestamptz and scale-index migrations). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `t20261223_low_turnout_review` (updated 2026-12-23). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -147,7 +147,7 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 | finalized_at | timestamptz | NULL | Set by the auto-absent finalizer, only on held sessions |
 | cancelled_at / cancelled_by / cancellation_reason | timestamptz / int / text | NULL | `cancelled_by` -> users (RESTRICT) |
 | cancelled_by_event_id | int | NULL | -> academic_events (SET NULL). The calendar event that cancelled the session. |
-| review_required / review_reason | bool NN default false / text | | Set when an event covers a session that already has real records |
+| review_required / review_reason | bool NN default false / text | | Set when an event covers a session that already has real records, or by the finalizer for low turnout (reason prefix `Low turnout:`) |
 | created_at, updated_at | timestamptz | NN | `now()`; trigger `update_class_sessions_updated_at` |
 
 - **Unique:** `uq_class_session_slot (subject_id, faculty_id, semester, session_date, start_time)`, `uq_class_session_id_subject_date (id, subject_id, session_date)` (target of the attendance snapshot FK), plus the partial unique index `uq_class_session_schedule_date (schedule_id, session_date) WHERE schedule_id IS NOT NULL AND kind = 'regular'`. Materialization uses `INSERT ... ON CONFLICT DO NOTHING` against both.
@@ -242,7 +242,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 |---|---|---|
 | `attendance_minimum` | `{"percentage": 75.0}` | Eligibility threshold; also the at-risk/critical band boundary |
 | `academic_calendar_type` | `{"type": "nepal", ...}` | Weekly off days. `nepal` means Saturday; `international` means Saturday and Sunday. An optional `weekly_off_days` list overrides both. |
-| `attendance_policy` | `checkin_opens_minutes_before` 10, `checkin_closes_after_minutes` 20, `late_after_minutes` 10, `finalize_grace_minutes` 15, `teacher_edit_window_days` 7, `late_counts_as_attended` true, `auto_absent_lookback_days` 7, `exam_days_suspend_classes` true, **`tracking_start_date` "2026-10-18"** | Session policy. `tracking_start_date` is locked: `PUT` on settings rejects any change to it (`routes/system_settings.py`). |
+| `attendance_policy` | `checkin_opens_minutes_before` 10, `checkin_closes_after_minutes` 20, `late_after_minutes` 10, `finalize_grace_minutes` 15, `teacher_edit_window_days` 7, `late_counts_as_attended` true, `auto_absent_lookback_days` 7, `exam_days_suspend_classes` true, `low_turnout_review_percentage` (not stored; default 20), **`tracking_start_date` "2026-10-18"** | Session policy. `tracking_start_date` is locked: `PUT` on settings rejects any change to it (`routes/system_settings.py`). |
 | `face_verification` | Defaults in [face-verification.md §4](face-verification.md) | Face verification, liveness and presence-code policy (`services/face_policy.py`). `PUT` merges partial values and validates every key. |
 | `attendance_calculation_method` | `{"method": "accurate"}` | Legacy; nothing in the redesign reads it |
 | `enable_custom_thresholds` | `{"enabled": true}` | UI flag |
@@ -287,7 +287,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
   - `class_sessions.kind` (`SessionKind`)
   - `attendance_records.source` (`AttendanceSource`; `REAL_ATTENDANCE_SOURCES` = teacher, admin, student_face)
   - `job_runs.status` (`JobRunStatus`)
-  - `attendance_audit_log.action` (`AuditAction`: create, update, session_created, session_cancelled, session_uncancelled, session_submitted, finalize, legacy_backfill, metrics_exclusion, review_cleared). Adding a value needs a migration that widens `ck_audit_action`.
+  - `attendance_audit_log.action` (`AuditAction`: create, update, session_created, session_cancelled, session_uncancelled, session_submitted, finalize, legacy_backfill, metrics_exclusion, review_cleared, review_flagged). Adding a value needs a migration that widens `ck_audit_action`.
 - **No CHECK:** `exclusion_reason` (an `ExclusionReason` value or an admin's free text).
 
 ## 4. Data invariants and integrity rules
@@ -354,7 +354,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; the base schema exists only in real databases.
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

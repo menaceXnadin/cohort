@@ -38,6 +38,7 @@ from app.models import (
     REAL_ATTENDANCE_SOURCES,
     AttendanceAuditLog,
     AttendanceRecord,
+    AttendanceSource,
     AttendanceStatus,
     AuditAction,
     ClassSchedule,
@@ -72,6 +73,7 @@ logger = logging.getLogger(__name__)
 HELD_STATUSES = frozenset({"present", "late", "absent"})
 _REAL_SOURCES = tuple(str(s) for s in REAL_ATTENDANCE_SOURCES)
 EVENT_REVIEW_PREFIX = "Calendar event #"
+LOW_TURNOUT_REVIEW_PREFIX = "Low turnout:"
 _MIN_DATE = date(1900, 1, 1)
 
 # ============================================================================ pure helpers
@@ -266,6 +268,23 @@ def assert_not_before_tracking_start(session_date: date, policy: AttendancePolic
             http_status=404,
             details={"session_date": session_date.isoformat(), "tracking_start_date": start.isoformat()},
         )
+
+
+def is_low_turnout(
+    *, submitted: bool, sources: Iterable[str], checked_in: int, roster_size: int, threshold_percentage: int
+) -> bool:
+    """Rule §6 low-turnout guard: the session is held only because of student face check-ins (no
+    register submitted, no teacher/admin record) and fewer than ``threshold_percentage`` % of the
+    roster checked in. One successful check-in must not mark a whole class absent. 0 disables."""
+    if submitted or roster_size <= 0:
+        return False
+    if {str(s) for s in sources} != {str(AttendanceSource.student_face)}:
+        return False
+    return checked_in * 100 < threshold_percentage * roster_size
+
+
+def is_low_turnout_review(session: Any) -> bool:
+    return bool(session.review_required) and (session.review_reason or "").startswith(LOW_TURNOUT_REVIEW_PREFIX)
 
 
 def time_slot_label(start_time: time, end_time: time) -> str:
@@ -940,8 +959,8 @@ async def uncancel_session(
 
 async def clear_review(db, *, session: ClassSession, actor: Any, reason: Optional[str]) -> ClassSession:
     """Rule §13.6: an admin confirms that a session flagged ``review_required`` (a calendar event
-    covers a session that already has real records) should keep its current status. Clears the
-    flag; reason required; audited (``review_cleared``). Flushes; does not commit."""
+    covers a session that already has real records, or turnout was low) should keep its current
+    status. Clears the flag, so the finalizer may process the session; reason required; audited (``review_cleared``). Flushes; does not commit."""
     reason = (reason or "").strip()
     if not reason:
         raise DomainError("reason_required", "A reason is required to clear a review flag", http_status=422)
@@ -965,13 +984,17 @@ async def clear_review(db, *, session: ClassSession, actor: Any, reason: Optiona
 def mark_submitted(db, *, session: ClassSession, actor: Any, now: Optional[datetime] = None,
                    context: Optional[dict] = None) -> None:
     """Rule §13.3 register submission: ``submitted_at/submitted_by``, ``scheduled -> held``,
-    audit ``session_submitted``. Caller must hold the session row lock (the recording service
+    audit ``session_submitted``. Answers (clears) a low-turnout review flag, never a calendar one. Caller must hold the session row lock (the recording service
     does) and flush/commit."""
     now = now or app_now()
     old = session.status
     session.submitted_at = now
     session.submitted_by = actor_user_id(actor)
     mark_held(session, now)
+    if is_low_turnout_review(session):
+        context = {**(context or {}), "previous_review_reason": session.review_reason}
+        session.review_required = False
+        session.review_reason = None
     add_audit(db, action=AuditAction.session_submitted, session_id=session.id, old_status=old,
               new_status=session.status, changed_by=actor_user_id(actor), context=context)
 
@@ -1246,7 +1269,7 @@ async def reconcile_sessions_for_event(
     review_ids: list[int] = []
     for s in covered:
         if counts.get(s.id):
-            if not s.review_required:
+            if not s.review_required or is_low_turnout_review(s):
                 s.review_required = True
                 s.review_reason = _event_review_reason(ev)
                 review_ids.append(s.id)

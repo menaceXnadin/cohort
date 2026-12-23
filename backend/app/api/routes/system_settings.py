@@ -254,6 +254,7 @@ async def get_attendance_policy_endpoint(
         "reporting_term": ctx.term.summary() if ctx.term else None,
         "auto_absent_lookback_days": policy.auto_absent_lookback_days,
         "exam_days_suspend_classes": policy.exam_days_suspend_classes,
+        "low_turnout_review_percentage": policy.low_turnout_review_percentage,
         "calendar_type": policy.calendar_type,
         "tracking_start_date": policy.tracking_start_date.isoformat() if policy.tracking_start_date else None,
         "timezone": app_timezone_name(),
