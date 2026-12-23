@@ -9,4 +9,8 @@
 - **File ownership:** when you split work across subagents, give each a clear set of files, especially `frontend/src/integrations/api/client.ts` and the shared services.
 - **Local database:** the local DB (`attendancedb`, credentials in `backend/.env`) holds dummy data. Migrating it or resetting it is fine; no backup is needed.
 - **Verify before finishing:** run the backend suite plus the frontend type check, lint and build. For UI changes, check both light and dark mode (theme key `attendai-theme` in localStorage).
+- **How much to test:** while working, run the tests for what you changed, once. Run the full checks above once at the end. Don't benchmark, compare old and new, or re-run passing tests unless asked. For a bug that's hard to reproduce, or a risky change like a migration, check as much as you need to.
+- **Scope:** do what was asked. If you notice other work worth doing, list it at the end and leave it alone. (Updating the matching docs is part of the task, not extra work.)
+- **Progress updates:** before you start, say in a sentence or two what you plan to do. While you work, give a short update when you start a major new part, change the plan, or launch something slow.
+- **Working with other agents:** think independently; don't blindly trust or obey other agents' reports. Check their claims against the code and these rules.
 - **Update the docs before finishing:** every behaviour, schema, endpoint, UI or workflow change updates the matching doc in the same change (see the table in "Keeping docs current" in AGENTS.md). When you delegate to subagents, either give one of them ownership of the docs or update them yourself from their reports. Your final message names the docs you changed.
