@@ -177,7 +177,7 @@ const ResetPasswordPage: React.FC = () => {
             <h2 className="text-body-strong text-text-primary">Possible Reasons:</h2>
             <ul className="list-disc space-y-1.5 pl-4 text-body text-text-secondary">
               <li>The reset token has already been consumed.</li>
-              <li>The link expired (valid for 60 minutes after issuance).</li>
+              <li>The link expired (reset links work for 60 minutes, first sign-in links for 14 days).</li>
               <li>The link URL was modified or copied incompletely.</li>
             </ul>
           </div>

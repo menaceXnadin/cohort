@@ -32,11 +32,20 @@ def hash_reset_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def new_reset_token(user_id: int) -> tuple[PasswordResetToken, str]:
+RESET_LINK_LIFETIME = timedelta(hours=1)
+SETUP_LINK_LIFETIME = timedelta(days=14)  # handed out on paper or by email, so it needs time
+
+
+def reset_url(raw: str) -> str:
+    return f"{settings.frontend_base_url}/reset-password?token={raw}"
+
+
+def new_reset_token(user_id: int, purpose: str = "reset") -> tuple[PasswordResetToken, str]:
     """The row to store (hash only) and the raw token, which exists nowhere else."""
     raw, now = secrets.token_urlsafe(32), utc_now()
     row = PasswordResetToken(user_id=user_id, token=hash_reset_token(raw),
-                             expires_at=now + timedelta(hours=1), created_at=now)
+                             expires_at=now + (SETUP_LINK_LIFETIME if purpose == "setup" else RESET_LINK_LIFETIME),
+                             created_at=now, purpose=purpose)
     return row, raw
 
 

@@ -98,6 +98,13 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Graduates** (`students.graduated_on`) are off every class list, check-in, class notification and automatic absence from that date. They keep their login, records and last class.
 - **Undo:** `graduated_on: null` on `PUT /students/{id}` puts one student back. There is no undo for a whole faculty.
 
+## 3c. Importing students (`student_import`)
+- An admin with `manage_students` adds up to 5,000 students from one CSV file (UTF-8; comma, semicolon or tab). Needed columns: `full_name`, `email`, `faculty` (name or code), `semester`. Optional: `student_id`, `batch` (default: this year), `phone_number`, `emergency_contact`, `enrolled_on`. Other columns are listed as unused.
+- **Check, then import.** Checking changes nothing and lists every problem with its line number. Importing checks again and creates every new student or nobody; it is refused when the number of new students isn't the one the admin saw.
+- **Repeating a file is safe.** Students already in Cohort (same email, and same student ID if the file has one) are left unchanged. The same email with another ID, an ID that belongs to someone else, or an email of a teacher or admin is a problem.
+- Without a student ID, the next free number of the faculty and year is used (`CSCI2026001`).
+- **No password is made up or shared.** Each new account has a random password nobody knows and a single-use link, valid for 14 days, to set its own. The links are returned once. A lost or expired one is replaced through "Forgot password" or an admin's reset link. Setting a password ends every other open link of that account.
+
 ## 4. Class sessions (`class_sessions` table and service)
 - **Columns:** `schedule_id` (SET NULL on schedule delete), snapshot columns (`subject_id`, `faculty_id`, `semester`, `term_id`, `session_date`, `start_time`, `end_time`, `teacher_id`), `status`, `kind` (`regular` or `makeup`), `attendance_taken_at`, `submitted_at`/`submitted_by`, `finalized_at`, `cancelled_at`/`cancelled_by`/`cancellation_reason`, `cancelled_by_event_id`, `review_required`/`review_reason`.
 - **Uniqueness:**

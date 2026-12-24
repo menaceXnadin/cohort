@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     # job is additionally guarded by a PostgreSQL advisory lock, so several workers are safe.
     run_scheduler: bool = True
 
+    # Backups (python -m app.cli backup). A relative folder is inside backend/.
+    backup_dir: str = "backups"
+    backup_keep: int = 14
+    pg_bin_dir: str = ""  # Folder with pg_dump and pg_restore; empty = PATH, or the newest one installed on Windows
+
     # Clock: all "today/now" business decisions use this timezone (env APP_TIMEZONE)
     app_timezone: str = "Asia/Kathmandu"
 

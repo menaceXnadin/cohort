@@ -274,6 +274,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 
 **Admin (`/app`, inside `DashboardLayout`)**
 - Dashboard: `pages/Dashboard.tsx`. KPI cards and a pie chart. Today's counts, percentage and band come from `/analytics/dashboard-summary` (read with `readMetrics`/`metricTone`), and the scheduler card from `/auto-absent/status`; the page computes no percentages. Recent activity lists the first page of today's records.
+- Student import: `components/students/ImportStudentsDialog.tsx`, opened from the Students page (needs `manage_students`). `api.students.checkImport`, then `runImport`; the set-up links download at once and can't be fetched again. Write CSV files with `lib/csv.ts` (`downloadCsv`), which quotes cells and stops spreadsheet formulas. A file is chosen with a normal button that opens a hidden file input; Fluent has no file control.
 - Students: `pages/StudentsPage.tsx`. CRUD with `StudentForm*`, a Face column (status badge, face-status filter, "N without a registered face") and the "Face registration…" action (`StudentFaceDialog`: history and reset with a reason). Per-student calendar at `pages/StudentAttendanceCalendar.tsx`.
 - Teachers: `pages/TeachersPage.tsx`. CRUD plus schedule assignments (`teachers.addAssignment`, `getUnassignedSchedules`).
 - Faculties: `pages/FacultiesPage.tsx`. Faculties and subjects, with a cascade-delete preview.

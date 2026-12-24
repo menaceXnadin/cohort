@@ -125,8 +125,8 @@ superseded; 410 = retired.
 | POST | /auth/change-password | auth | `{current_password, new_password}` (≥8 chars). 400 wrong or unchanged password, 429 throttled. Signs out the user's other sessions |
 | POST | /auth/forgot-password | public | Always answers the same for known and unknown emails. `delivery` is `"email"` when the server emails a link (at most 3 an hour), or `"admin"` when the request goes on the admins' list (changes nothing while a request or link is still valid) |
 | POST | /auth/admin/generate-reset-link | admin | Needs `manage_students`, `manage_teachers` or `manage_admins`, depending on whose account it is. Issue a reset link (1 hour, single use). Returned only here; earlier links stop working |
-| GET | /auth/admin/reset-requests | admin | Open requests for the kinds of account the caller may reset, with server-computed expiry flag. `token` is always `null` |
-| POST | /auth/reset-password | public | Set a new password with a valid reset token. Signs the user out everywhere |
+| GET | /auth/admin/reset-requests | admin | Open requests for the kinds of account the caller may reset (not the set-up links of imported students), with server-computed expiry flag. `token` is always `null` |
+| POST | /auth/reset-password | public | Set a new password with a valid reset or set-up token. Ends the account's other links and signs the user out everywhere |
 
 ### 2.2 Students — `routes/students.py` — `api.students`
 | Method | Path | Guard | Purpose |
@@ -134,6 +134,8 @@ superseded; 410 = retired.
 | GET | /students/ | auth | `skip`,`limit` (1–1000). Admin: all. Teacher: only cohorts they teach. Student: only self |
 | GET | /students/{student_id} | auth | One student. Teachers: only cohorts they teach. Students: only their own |
 | POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique |
+| POST | /students/import/check | perm:manage_students | `{csv}` (the file's text) → `{ready, existing, problem_count, problems: [{line, message}] (first 200), ignored_columns, classes: [{faculty, semester, students}], sample}`. Changes nothing. 422 `unreadable_file` |
+| POST | /students/import | perm:manage_students | `{csv, expected}` (`expected` = `ready` from the check) → `{created, existing, links_expire_at, accounts: [{student_id, full_name, email, faculty, semester, setup_url}]}`. All or nothing; the links are returned only here. 422 `unreadable_file`, `file_has_problems`; 409 `students_changed`, `nothing_to_import`. Rules: domain-rules.md §3c |
 | PUT | /students/{student_id} | auth→admin/self | Admin: any field, validated. Student: own contact fields only (phone_number, emergency_contact, profile_image_url). A changed protected field → 403. Changing faculty or semester moves the student from today and keeps the old class in their history; `correct_mistake: true` changes it without recording a move. `graduated_on: null` undoes a graduation |
 | GET | /students/{student_id}/class-history | auth+scope | `{periods: [{faculty_id, faculty_name, semester, start_date, end_date, reason, changed_by}]}`, current class first (`end_date` null) |
 | DELETE | /students/{student_id} | admin | Default deactivates the login. `?hard=true` deletes only when there are no attendance records (409 otherwise) |

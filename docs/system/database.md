@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `e20261229_leave` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `f20261230_setup_links` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -326,7 +326,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 | `academic_calendar_config` | **Deprecated** month/day term override, 0 rows. Its write endpoints return 410; terms are managed in `semester_configurations`. Partial unique index `idx_single_active_override`. |
 | `academic_years` (1 row), `class_schedule_templates`, `calendar_settings`, `ai_insights` | Modelled; unused by the attendance domain |
 | `marks` | Legacy, 0 rows, not tied to a term. Replaced by `result_sheets` and `student_results`; don't write to it. |
-| `password_reset_tokens` | Live feature. `token` holds a SHA-256, never the link's token. FK `password_reset_tokens_user_id_fkey` -> users (CASCADE). |
+| `password_reset_tokens` | Live feature. `token` holds a SHA-256, never the link's token. `purpose` (NN, CHECK `ck_password_reset_purpose`): `reset` (1 hour) or `setup` (first password of an imported student, 14 days). FK `password_reset_tokens_user_id_fkey` -> users (CASCADE). |
 | Removed by `q20261212_schema_cleanup` | Tables `classes`, `face_recognition_logs` and the three `students_backup_*`; the view `student_attendance_summary` (it counted excluded and unheld rows, so its numbers were wrong); the enum `attendancestatuscalendar`; 23 redundant indexes (copies of another index, or prefixes of a unique key/PK) and the duplicate FK/unique constraints. |
 | Functions | `update_updated_at_column()` (BEFORE UPDATE triggers on admins, ai_insights, attendance_records, class_sessions, classes, students, users) and `sync_student_name()` |
 
@@ -336,7 +336,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 |---|---|---|---|---|
 | `attendance_status` | present, absent, late, cancelled, excused | attendance_records.status | `AttendanceStatus` (`models/__init__.py`) | values (`PGEnum`, `values_callable`, `create_type=False`) |
 | `attendance_method` | manual, face, other | attendance_records.method | `AttendanceMethod` | values |
-| `user_role` | student, admin, faculty | users.role | `UserRole` | The model declares `native_enum=False`; the DB has a native enum |
+| `user_role` | student, admin, faculty | users.role | `UserRole` | Native enum in the model too |
 | `day_of_week` | SUNDAY ... SATURDAY | class_schedules.day_of_week | `DayOfWeek` (`models/schedule.py`; values are lowercase) | **NAMES** |
 | `eventtype` | CLASS, HOLIDAY, EXAM, SPECIAL_EVENT, CANCELLED_CLASS | academic_events.event_type | `EventType` (values are lowercase) | NAMES |
 | `holidaytype` | FULL_DAY, HALF_DAY | academic_events.holiday_type | `HolidayType` | NAMES |
@@ -415,11 +415,11 @@ cd backend && venv/Scripts/python.exe -m alembic upgrade head      # also: curre
 
 `alembic/env.py` overrides `sqlalchemy.url` with `settings.database_url_sync`, read from `DATABASE_URL_SYNC` in `backend/.env`. The URL hard-coded in `alembic.ini` is therefore ignored when you run from `backend/`.
 
-The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` before migrating any real database, because downgrade loses history (see below).
+The local DB holds dummy data, so it needs no backup. Run `python -m app.cli backup` before migrating any real database, because downgrade loses history (see below).
 
 ### The chain
 
-- There is a single head, `e20261229_leave` (`leave_requests` and `attendance_records.leave_request_id`; admins with `manage_attendance` got `manage_leave`), which revises `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `f20261230_setup_links` (`password_reset_tokens.purpose`), which revises `e20261229_leave` (`leave_requests` and `attendance_records.leave_request_id`; admins with `manage_attendance` got `manage_leave`), which revises `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.
@@ -512,7 +512,7 @@ Autogenerate compares neither enum labels nor server defaults. Two mismatches ar
 
 | Table | Model vs DB |
 |---|---|
-| users | `role` is VARCHAR in the model and native `user_role` in the DB. Timestamps are naive in the model and timestamptz in the DB. Index names differ. |
+| users | Timestamps are naive in the model and timestamptz in the DB. Index names differ. |
 | teachers, admins | The DB has FKs to users with ON DELETE CASCADE (teachers also have faculty SET NULL); the models don't declare them. Index names differ. `admins.permissions` is text[] in the DB and String[] in the model. |
 | subjects | `fk_subjects_faculty` CASCADE isn't modelled. Naive vs timestamptz timestamps. The unique on `code` is a constraint in the DB and an index in the model. |
 | system_settings | `value` is JSON in the model and **jsonb** in the DB. Index names differ. |

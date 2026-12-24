@@ -35,6 +35,7 @@ import {
   ArrowSort16Regular,
   MoreHorizontal20Regular,
   ScanPerson20Regular,
+  DocumentArrowUp20Regular,
 } from '@fluentui/react-icons';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/integrations/api/client';
@@ -44,6 +45,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from '@/lib/authToken';
 import { SelectField } from '@/components/fluent/fields';
 import { confirmDialog } from '@/lib/confirmDialog';
+import { hasPermission } from '@/lib/permissions';
+import ImportStudentsDialog from '@/components/students/ImportStudentsDialog';
 
 // Fluent-style native dropdown (neutral stroke with accessible bottom border)
 
@@ -375,6 +378,7 @@ const StudentsPage = () => {
   const [sortBy, setSortBy] = useState<'name' | 'batch' | 'semester' | 'year'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [importing, setImporting] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -785,6 +789,15 @@ const StudentsPage = () => {
 
   return (
     <div className="space-y-4">
+      {importing && (
+        <ImportStudentsDialog
+          onClose={() => setImporting(false)}
+          onImported={() => {
+            void queryClient.invalidateQueries({ queryKey: ['students'] });
+            void queryClient.invalidateQueries({ queryKey: ['sidebar-students'] });
+          }}
+        />
+      )}
       {/* Header */}
       <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
         <div>
@@ -797,6 +810,12 @@ const StudentsPage = () => {
               : selectedStudent ? 'Update student information' : 'Register a new student'}
           </p>
         </div>
+        {activeTab === 'list' && hasPermission(user, 'manage_students') && (
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            <DocumentArrowUp20Regular aria-hidden />
+            Import students
+          </Button>
+        )}
         {activeTab !== 'list' && (
           <Button
             variant="outline"

@@ -57,6 +57,8 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py` | Pure face helpers, rotating codes, policy parsing and validation |
 | `tests/test_metrics_consumers.py` | Every percentage endpoint reports the same numbers |
 | `tests/test_route_guards.py` | Fails if any write endpoint lacks auth (allowlist: login, forgot/reset password) |
+| `tests/test_student_import.py` | Importing students: problems by line, all or nothing, repeating a file, set-up links, a full file of 5,000 |
+| `tests/test_backup.py` | Backup, restore into a new database, restore test, and which old files are deleted. Skipped without a `pg_dump` as new as the server |
 | `tests/test_setup_cli.py` | `app.cli`: a fresh install gets the current schema and a working admin (uses its own `attendancedb_migtest*` database) |
 | `tests/test_harness_smoke.py` | Harness safety: DB guard, no `.env` leaks, scheduler off, rollback |
 

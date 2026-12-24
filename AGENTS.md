@@ -15,7 +15,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `e20261229_leave`) |
+| `backend/alembic/` | Migrations (head `f20261230_setup_links`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build on pushes to `master` and on pull requests |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |
@@ -27,6 +27,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 - **Backend dev server:** `cd backend && venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000`. On Linux or macOS use `venv/bin/python`.
 - **Migrations:** `cd backend && venv/Scripts/python.exe -m alembic upgrade head`
 - **New database from scratch:** `cd backend && venv/Scripts/python.exe -m app.cli setup-db`, then `... -m app.cli create-admin --email <email> --name <name>` (asks for the password)
+- **Backups:** `cd backend && venv/Scripts/python.exe -m app.cli backup`, `test-backup`, `restore --file <file> --into <new database>` (see `docs/system/architecture.md`)
 - **Backend tests:** `cd backend && venv/Scripts/python.exe -m pytest -q`. They build a throwaway `attendancedb_test`. When running tests in parallel, give each run its own database with `ATTENDAI_TEST_DB_NAME=attendancedb_test_gw<N>` (the harness only accepts names matching `^attendancedb_(test|migtest|load)(_gw\d+)?$`).
 - **Frontend:** `cd frontend && npm run dev` (:8080, proxies `/api` to :8000), `npm run build`, `npm run lint`, `npx tsc -p tsconfig.app.json --noEmit` (must report 0 errors). Use **npm**, not bun.
 
@@ -39,6 +40,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
    - `class_sessions.py` manages class sessions;
    - `auto_absent_service.py` is the finalizer that adds automatic absences;
    - `grading.py` turns marks into grades and GPA, `results.py` is the only writer of result sheets, and `retakes.py` of retakes;
+   - `student_import.py` adds students in bulk;
    - `leave.py` is the only writer of leave requests; approved student leave makes absences excused;
    - `exams.py` schedules exams, gives seats and decides who may sit.
 2. **The unit of attendance is a class session** (`class_sessions`: one timetable slot on one date). There are no per-student "cancelled" rows; cancellation lives on the session.

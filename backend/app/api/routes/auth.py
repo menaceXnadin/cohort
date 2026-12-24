@@ -219,7 +219,7 @@ async def forgot_password(
             await email_outbox.enqueue_password_reset(db, user.id)
             await db.commit()
     elif user:
-        existing = await _unused_reset_tokens(db, user.id)
+        existing = [t for t in await _unused_reset_tokens(db, user.id) if t.purpose == "reset"]
         if not any(t.expires_at > start_time for t in existing):
             for t in existing:
                 t.is_used = True
@@ -256,8 +256,8 @@ async def admin_generate_reset_link(
     db.add(row)
     await audit_log.record(db, "reset_link_issued", user)
     await db.commit()
-    reset_url = f"{settings.frontend_base_url}/reset-password?token={raw}"
-    return PasswordResetResponse(success=True, message="Reset link generated", reset_token=raw, reset_url=reset_url)
+    return PasswordResetResponse(success=True, message="Reset link generated", reset_token=raw,
+                                 reset_url=auth_sessions.reset_url(raw))
 
 @router.get("/admin/reset-requests")
 async def admin_list_reset_requests(
@@ -272,7 +272,7 @@ async def admin_list_reset_requests(
     result = await db.execute(
         select(PasswordResetToken, User)
         .join(User, PasswordResetToken.user_id == User.id)
-        .where(PasswordResetToken.is_used == False, User.role.in_(roles))
+        .where(PasswordResetToken.is_used == False, PasswordResetToken.purpose == "reset", User.role.in_(roles))
         .order_by(PasswordResetToken.created_at.desc())
     )
     rows = result.all()
@@ -339,7 +339,9 @@ async def reset_password(
     user.hashed_password = await aget_password_hash(request.new_password)
     await auth_sessions.revoke_user_sessions(db, user.id)
     
-    # Mark token as used
+    # Every other link of this account ends too: a set-up link would stay valid for days
+    for other in await _unused_reset_tokens(db, user.id):
+        other.is_used = True
     token_record.is_used = True
     await email_outbox.enqueue(db, email_outbox.PASSWORD_CHANGED, user.id)
     

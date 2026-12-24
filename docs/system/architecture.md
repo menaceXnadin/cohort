@@ -48,6 +48,8 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `attendance_recording.py` | **The single writer**: `record_attendance` (teacher/admin, register submissions), `student_self_checkin`, `find_checkin_session`, `set_metrics_exclusion`, `apply_leave` (excuses absences, or takes that back); permission, window, reason and `confirm_held` rules; audit rows |
 | `attendance_metrics.py` | **The single percentage implementation**: `compute_student_metrics`, batch helpers, cohort/subject metrics, day statuses, streaks |
 | `auto_absent_service.py` | `run()`: materializes sessions and finalizes held sessions. Uses an advisory lock and writes `job_runs` |
+| `student_import.py` | Checks a CSV of students and creates them with set-up links |
+| `backup.py` | `pg_dump` backups, restores and restore tests, used by `app/cli.py` |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
 
@@ -120,9 +122,18 @@ Conventions:
 - `SQL_ECHO` (default false): log SQL statements. Parameters are never logged
 - `DEBUG` (default false): gates the debug routes (`/api/__routes`, `/subjects/debug-*`), which also require admin
 - `ENABLE_AUTO_ABSENT_SCHEDULER` and `RUN_SCHEDULER`: both must be true for the scheduler to start
+- `BACKUP_DIR` (default `backups`, inside `backend/`), `BACKUP_KEEP` (14), `PG_BIN_DIR` (folder with `pg_dump` and `pg_restore`; empty = PATH, or the newest installed one on Windows)
 - `APP_TIMEZONE` (default `Asia/Kathmandu`)
 
 Business policy (minimum %, check-in window, grace, edit window, weekly off-day) lives in the database (`system_settings`), not in env vars.
+
+## Backups
+A backup is a compressed `pg_dump` of the whole database. Run from `backend/`:
+- `python -m app.cli backup` writes `<database>-<UTC time>.dump` to `BACKUP_DIR`, checks that the file is readable, then deletes all but the newest `BACKUP_KEEP` of that database. A failed backup deletes nothing and exits with an error.
+- `python -m app.cli test-backup` restores the newest one into a temporary database, counts the rows and drops it. Run it regularly: only a restored backup is a proven one.
+- `python -m app.cli restore --file <file> --into <new database>` never touches an existing database. Afterwards point `DATABASE_URL` and `DATABASE_URL_SYNC` to the new one, run `setup-db` and restart.
+
+For a real installation, schedule `backup` every night and `test-backup` every week (cron or Windows Task Scheduler), get told when one fails, and copy the files to another machine. They contain personal data, face data and password hashes, so protect them like the database. **Not in a backup:** `backend/.env` (keep `SECRET_KEY` safe elsewhere) and files in `UPLOAD_DIR`.
 
 ## Running locally
 First time: copy `backend/env.example` to `backend/.env`, then run `python -m app.cli setup-db` and `create-admin` (see the README).

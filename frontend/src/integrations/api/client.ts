@@ -1146,6 +1146,24 @@ const compact = <T extends object>(obj: T): Partial<T> =>
   Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 // Core fetch wrapper that injects Authorization header and parses JSON
+export interface StudentImportCheck {
+  ready: number;
+  existing: number;
+  problem_count: number;
+  problems: { line: number; message: string }[];
+  ignored_columns: string[];
+  classes: { faculty: string; semester: number; students: number }[];
+  sample: { line: number; full_name: string; email: string; student_id: string | null; faculty: string; semester: number; batch: number }[];
+}
+
+export interface StudentImportResult {
+  created: number;
+  existing: number;
+  links_expire_at: string;
+  /** The links are returned only here */
+  accounts: { student_id: string; full_name: string; email: string; faculty: string; semester: number; setup_url: string }[];
+}
+
 const apiRequest = async <T = any>(
   path: string,
   options: (RequestInit & { skipAuth?: boolean; _retry?: boolean }) = {}
@@ -1365,6 +1383,13 @@ export const api = {
 
   // Students methods
   students: {
+    /** What importing this CSV text would do; changes nothing. */
+    checkImport: async (csv: string): Promise<StudentImportCheck> =>
+      apiRequest('/students/import/check', { method: 'POST', body: JSON.stringify({ csv }) }),
+    /** Adds every new student or nobody. `expected` is `ready` from the check. */
+    runImport: async (csv: string, expected: number): Promise<StudentImportResult> =>
+      apiRequest('/students/import', { method: 'POST', body: JSON.stringify({ csv, expected }) }),
+
     getAll: async (): Promise<Student[]> => {
       const response = await apiRequest('/students/?limit=1000');
       if (!response || !Array.isArray(response)) return [];

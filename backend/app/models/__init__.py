@@ -75,7 +75,7 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     full_name = Column(String, nullable=False)
     hashed_password = Column(String, nullable=False)
-    role = Column(Enum(UserRole, name="user_role", native_enum=False), nullable=False, default=UserRole.student)
+    role = Column(PGEnum(UserRole, name="user_role", create_type=False), nullable=False, default=UserRole.student)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -360,6 +360,10 @@ class PasswordResetToken(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     is_used = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-    
+    # 'reset', or 'setup' for the first password of an imported account (never a request to an admin)
+    purpose = Column(String(16), nullable=False, default="reset", server_default="reset")
+
+    __table_args__ = (CheckConstraint("purpose IN ('reset', 'setup')", name="ck_password_reset_purpose"),)
+
     # Relationship
     user = relationship("User")

@@ -148,6 +148,9 @@ def configure_environment() -> HarnessDBConfig:
         "ALGORITHM": "HS256",
         "ACCESS_TOKEN_EXPIRE_MINUTES": "30",
         "SESSION_MAX_DAYS": "7",
+        "BACKUP_DIR": "backups",
+        "BACKUP_KEEP": "14",
+        "PG_BIN_DIR": "",
         # CORS
         "ALLOWED_ORIGINS": '["http://test"]',
         # Face recognition (the service itself is stubbed, see support/fake_face.py)

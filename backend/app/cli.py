@@ -2,8 +2,12 @@
 
     python -m app.cli setup-db       # create the database if needed, build or upgrade the schema
     python -m app.cli create-admin   # add an administrator who can sign in
+    python -m app.cli backup         # back up the database and delete old backups
+    python -m app.cli test-backup    # restore the newest backup into a temporary database
+    python -m app.cli restore        # restore a backup into a new database
 
-Both use ``DATABASE_URL_SYNC`` and are safe to repeat: ``setup-db`` never drops or empties anything.
+All use ``DATABASE_URL_SYNC``. None of them changes an existing database, except that ``setup-db``
+applies new migrations.
 
 The migration chain can't build an empty database (its oldest revisions assume existing tables), so
 a new one starts from ``alembic/baseline/`` and is then upgraded like any other.
@@ -24,6 +28,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import settings
 from app.core.permissions import ALL_PERMISSIONS
 from app.core.security import get_password_hash
+from app.services import backup
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 BASELINE_DIR = BACKEND_DIR / "alembic" / "baseline"
@@ -136,6 +141,28 @@ def _ask_password() -> str:
     return password
 
 
+def _report(counts: dict[str, int]) -> str:
+    return f"{len(counts)} tables, {counts['users']} users, {counts.get('attendance_records', 0)} attendance records"
+
+
+def _backup_command(args) -> None:
+    try:
+        if args.command == "backup":
+            made, deleted = backup.create(backup.folder(args.dir), keep=args.keep)
+            print(f"Backed up to {made} ({made.stat().st_size / 1_048_576:.1f} MB); deleted {len(deleted)} old")
+        elif args.command == "test-backup":
+            directory = backup.folder(args.dir)
+            path = Path(args.file) if args.file else next(reversed(backup.list_backups(directory)), None)
+            if path is None:
+                raise backup.BackupError(f"There are no backups in {directory}.")
+            print(f"{path} can be restored: {_report(backup.test(path))}")
+        else:
+            print(f"Restored into {args.into}: {_report(backup.restore(Path(args.file), args.into))}")
+            print("To use it, point DATABASE_URL and DATABASE_URL_SYNC to it, run setup-db and restart the backend.")
+    except (backup.BackupError, psycopg2.Error, OSError) as exc:
+        raise SystemExit(f"Failed: {exc}") from None
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Cohort set-up commands")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -144,9 +171,20 @@ def main(argv: list[str] | None = None) -> None:
                                                      "(or reads COHORT_ADMIN_PASSWORD)")
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
+    make = commands.add_parser("backup", help="back up the database and delete old backups")
+    make.add_argument("--dir", help="folder for the backups (default: BACKUP_DIR)")
+    make.add_argument("--keep", type=int, default=settings.backup_keep, help="how many to keep (default: BACKUP_KEEP)")
+    check = commands.add_parser("test-backup", help="restore a backup into a temporary database, then drop that")
+    check.add_argument("--dir", help="folder to take the newest backup from (default: BACKUP_DIR)")
+    check.add_argument("--file", help="test this file instead")
+    back = commands.add_parser("restore", help="restore a backup into a new database")
+    back.add_argument("--file", required=True)
+    back.add_argument("--into", required=True, help="name of the database to create; it must not exist")
     args = parser.parse_args(argv)
     if args.command == "setup-db":
         setup_db()
+    elif args.command in ("backup", "test-backup", "restore"):
+        _backup_command(args)
     else:
         create_admin(args.email, args.name, _ask_password())
 

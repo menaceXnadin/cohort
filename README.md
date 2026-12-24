@@ -241,7 +241,7 @@ venv/Scripts/python.exe -m app.cli setup-db
 venv/Scripts/python.exe -m app.cli create-admin --email you@example.com --name "Your Name"
 ```
 
-`setup-db` is safe to repeat; on an existing database it only applies new migrations.
+`setup-db` is safe to repeat; on an existing database it only applies new migrations. `app.cli backup` makes a backup and `app.cli test-backup` proves it can be restored (see [Backups](docs/system/architecture.md#backups)).
 
 Start the API (the first start downloads the InsightFace `buffalo_l` models to `~/.insightface`):
 

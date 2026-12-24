@@ -18,7 +18,7 @@ from app.api.dependencies import (
 )
 from app.core import permissions
 from app.core.security import aget_password_hash
-from app.services import audit_log, cohort_history, face_enrollment, face_store
+from app.services import audit_log, cohort_history, face_enrollment, face_store, student_import
 from app.services.domain_errors import DomainError
 from app.utils import generate_student_id
 
@@ -111,6 +111,43 @@ async def get_all_students(
             logger.exception("Could not serialize student %s", student.id)
 
     return student_list
+
+class ImportFile(BaseModel):
+    csv: str = Field(min_length=1, max_length=3_000_000)
+
+
+class ImportRequest(ImportFile):
+    expected: int = Field(ge=0)
+
+
+@router.post("/import/check")
+async def check_import(
+    body: ImportFile,
+    _: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """What importing this CSV text would do; changes nothing."""
+    try:
+        return (await student_import.plan(db, body.csv)).to_dict()
+    except DomainError as err:
+        raise err.to_http_exception()
+
+
+@router.post("/import")
+async def import_students(
+    body: ImportRequest,
+    _: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Create every new student of the file, or nobody. The set-up links are returned only here."""
+    try:
+        result = await student_import.run(db, body.csv, expected=body.expected)
+        await db.commit()
+        return result
+    except DomainError as err:
+        await db.rollback()
+        raise err.to_http_exception()
+
 
 @router.get("/{student_id}")
 async def get_student(

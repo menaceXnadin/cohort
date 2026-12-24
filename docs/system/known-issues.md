@@ -1,12 +1,15 @@
 # Known issues and technical debt
 
-Last updated 2026-12-24, after leave was added (`e20261229_leave`).
+Last updated 2026-12-24, after student import and backups were added (`f20261230_setup_links`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
 - **Most timetable rows have no teacher.** Only 30 of 2,160 `class_schedules` rows have a `teacher_id`, so most sessions can only be recorded or resolved by an admin. The unrecorded endpoint reports `schedules_without_teacher`.
 - **Dummy data.** All data in the local `attendancedb` is dummy data, and the owner doesn't mind losing it.
 - **No faces enrolled locally (wiped 2026-10-18).** All face data was cleared **directly in the DB**: `face_templates`, `face_challenges`, `face_verification_attempts` and `face_enrollment_events` are empty, and every student has `face_encoding`, `face_registered_at`, `face_model` and `face_consent_at` set to NULL with `face_enrollment_status='none'`. Every student has to enrol again before they can check in with their face. Attendance records (including the `student_face` ones) were not touched.
+
+- **Backups don't start by themselves.** Someone has to schedule `python -m app.cli backup` on the server and copy the files to another machine ([architecture.md](architecture.md#backups)). Files are not encrypted.
+- **Set-up links aren't emailed.** After a student import the admin hands out the links from the downloaded file. Only students can be imported, not teachers.
 
 ## Data model and schema
 - **Model drift.** Models outside the redesigned tables don't match the live DB exactly; `compare_metadata` reported 94 differences on 2026-10-18, none in the redesigned tables. The reconciled tables are `attendance_records`, `students`, `class_schedules`, `semester_configurations` and the new tables. Never run `alembic revision --autogenerate` without reviewing every operation, because it would propose destructive changes.
