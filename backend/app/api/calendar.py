@@ -751,10 +751,14 @@ async def get_calendar_overview(
     
     # Get events for current month
     events = await get_user_calendar_events(db, current_user, start_of_month, end_of_month)
+    upcoming = await get_user_calendar_events(db, current_user, today, today + timedelta(days=30))
+    classes_today, recorded_today = await class_sessions.count_sessions_on(db, today)
     
     stats = {
         "total_events_this_month": len(events),
-        "upcoming_events": len([e for e in events if e.start_date >= today]),
+        "upcoming_events": len(upcoming),  # on now or starting in the next 30 days
+        "classes_today": classes_today,
+        "total_attendance_marked": recorded_today,
         "classes_this_month": len([e for e in events if e.event_type == EventType.CLASS]),
         "holidays_this_month": len([e for e in events if e.event_type == EventType.HOLIDAY]),
         "exams_this_month": len([e for e in events if e.event_type == EventType.EXAM])

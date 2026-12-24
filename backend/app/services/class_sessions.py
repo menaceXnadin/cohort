@@ -693,6 +693,16 @@ async def ensure_sessions_for(
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def count_sessions_on(db, day: date) -> tuple[int, int]:
+    """(classes on ``day`` that aren't cancelled, how many of them have attendance taken), school-wide."""
+    total, held = (await db.execute(
+        select(func.count(), func.count().filter(ClassSession.status == SessionStatus.held.value))
+        .select_from(ClassSession)
+        .where(ClassSession.session_date == day, ClassSession.status != SessionStatus.cancelled.value)
+    )).one()
+    return total, held
+
+
 async def _find_session_for_schedule(db, schedule: Any, session_date: date) -> Optional[ClassSession]:
     rows = (await db.execute(
         select(ClassSession).where(

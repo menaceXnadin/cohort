@@ -370,7 +370,7 @@ reassigned, review_cleared, cancelled_session_ids, review_session_ids}`.
 | GET | /calendar/events/{event_id}/attendance | admin | Event attendance (legacy event attendance, not class attendance) |
 | POST | /calendar/events/{event_id}/attendance | auth→student self/admin | Mark event attendance |
 | GET/PUT/POST | /calendar/settings | auth | The user's own calendar settings; the calendar page uses `default_view` (`month`/`week`/`day`) and `start_week_on` (`sunday` by default, or `monday`). POST = upsert alias |
-| GET | /calendar/stats/overview | auth | Calendar overview counts |
+| GET | /calendar/stats/overview | auth | Calendar overview counts for today and this month. `upcoming_events`: on now or starting in the next 30 days. `classes_today`: today's class sessions in the whole school that aren't cancelled; `total_attendance_marked`: how many of them have attendance taken |
 | POST | /event-sessions/events/{event_id}/sessions | staff | Add a sub-session to an event |
 | GET | /event-sessions/events/{event_id}/sessions | auth | List an event's sub-sessions |
 | GET | /event-sessions/events/{event_id}/with-sessions | auth | Event + sub-sessions. Dates are ISO strings (`2027-02-01`), times `HH:MM:SS`, `event_type` is the lowercase value (`special_event`). |

@@ -7,7 +7,7 @@ Fixtures are committed (savepoint) before calling routes that may roll back on v
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import pytest
 from sqlalchemy import func, select, update
@@ -459,3 +459,32 @@ async def test_calendar_settings_are_kept_per_user(client, factory, db, auth_hea
     assert (saved["default_view"], saved["start_week_on"]) == ("week", "monday")
     assert (await client.get(url, headers=other)).json()["default_view"] == "month"
     assert (await client.put(url, headers=mine, json={"start_week_on": "friday"})).status_code == 422
+
+
+async def test_calendar_overview_counts_today_and_the_next_30_days(client, factory, db, auth_headers, frozen_now):
+    frozen_now(datetime(2027, 1, 25, 12, 0))  # a Monday near the end of the month
+    cohort = await _cohort(factory, db, days=("MONDAY",))
+    admin = await _admin(factory, db)
+
+    async def stats():
+        resp = await client.get("/api/calendar/stats/overview", headers=auth_headers(admin))
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    before = await stats()
+    for title, start, end in [
+        ("over", date(2027, 1, 20), date(2027, 1, 24)), ("on now", date(2027, 1, 24), date(2027, 1, 26)),
+        ("next month", date(2027, 2, 10), None), ("too far", date(2027, 3, 1), None),
+    ]:
+        db.add(AcademicEvent(title=title, event_type="SPECIAL_EVENT", start_date=start, end_date=end,
+                             color_code="#8B5CF6", created_by=admin.user.id, is_active=True))
+    common = dict(faculty_id=cohort.faculty.id, semester=1, subject_id=cohort.subject.id, session_date=date(2027, 1, 25))
+    for hour, status in ((8, "held"), (10, "scheduled"), (13, "cancelled")):
+        db.add(ClassSession(**common, start_time=time(hour), end_time=time(hour + 1), status=status, kind="makeup"))
+    await db.commit()
+
+    after = await stats()
+    assert after["upcoming_events"] - before["upcoming_events"] == 2
+    assert after["total_events_this_month"] - before["total_events_this_month"] == 2
+    assert after["classes_today"] - before["classes_today"] == 2
+    assert after["total_attendance_marked"] - before["total_attendance_marked"] == 1
