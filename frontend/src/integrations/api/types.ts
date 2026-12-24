@@ -34,6 +34,8 @@ export interface Student {
   faculty_id?: number;       // Add faculty_id field for filtering
   /** Set once the student has graduated. */
   graduated_on?: string | null;
+  /** Can't sign in and is on no register; records are kept. */
+  removed?: boolean;
   semester?: number;
   year?: number;
   batch?: number;

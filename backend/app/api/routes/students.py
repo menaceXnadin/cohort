@@ -19,7 +19,7 @@ from app.api.dependencies import (
 )
 from app.core import permissions
 from app.core.security import aget_password_hash
-from app.services import audit_log, cohort_history, face_enrollment, face_store, student_import
+from app.services import audit_log, auth_sessions, cohort_history, face_enrollment, face_store, student_import
 from app.services.domain_errors import DomainError
 from app.utils import generate_student_id
 
@@ -92,6 +92,8 @@ _FACE_FILTERS = {
     "reset": Student.face_enrollment_status == "reset",
     "deleted": Student.face_enrollment_status == "deleted",
 }
+# A removed student keeps the profile and all records, but can't sign in and is on no register.
+_REMOVED = User.is_active.is_(False)
 _SORTS = {"name": User.full_name, "semester": Student.semester, "year": Student.year, "batch": Student.batch}
 
 
@@ -103,6 +105,7 @@ async def list_students(
     year: List[int] = Query([], max_length=8),
     batch: Optional[int] = None,
     face: Optional[Literal["registered", "not_registered", "reset", "deleted"]] = None,
+    removed: bool = False,
     sort: Literal["name", "semester", "year", "batch"] = "name",
     descending: bool = False,
     skip: int = Query(0, ge=0),
@@ -111,8 +114,10 @@ async def list_students(
     db: AsyncSession = Depends(get_db),
 ):
     """One page of the students the caller may see: ``{total, items}``. ``search`` looks in the
-    name, student ID, email, phone number, faculty and batch."""
+    name, student ID, email, phone number, faculty and batch. Removed students are listed only
+    with ``removed=true``, which lists nobody else."""
     where = await _visible_students(db, current_user)
+    where.append(_REMOVED if removed else User.is_active.isnot(False))
     if term := search.strip():
         # The few faculties are matched on their own, so that the scan of all students stays cheap.
         faculties = (await db.execute(select(Faculty.id).where(Faculty.name.icontains(term, autoescape=True)))).scalars().all()
@@ -150,21 +155,25 @@ async def summarize_students(
     current_user: User = Depends(require_teacher_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Counts of the students the caller may see: ``{total, without_face, by_faculty, batches}``."""
+    """Counts of the students the caller may see: ``{total, without_face, by_faculty, batches,
+    removed}``. Removed students count only in ``removed``."""
     visible = await _visible_students(db, current_user)
+    removed = func.coalesce(_REMOVED, False)
     rows = (await db.execute(
-        select(Student.faculty_id, Student.batch, func.count(),
-               func.count().filter(_FACE_FILTERS["not_registered"]))
+        select(Student.faculty_id, Student.batch, func.count().filter(~removed),
+               func.count().filter(~removed, _FACE_FILTERS["not_registered"]), func.count().filter(removed))
+        .join(User, User.id == Student.user_id)
         .where(*visible).group_by(Student.faculty_id, Student.batch)
     )).all()
     by_faculty: dict = {}
-    for faculty, _, count, _ in rows:
+    for faculty, _, count, _, _ in rows:
         by_faculty[faculty] = by_faculty.get(faculty, 0) + count
     return {
         "total": sum(by_faculty.values()),
         "without_face": sum(r[3] for r in rows),
-        "by_faculty": [{"faculty_id": f, "count": n} for f, n in by_faculty.items()],
+        "by_faculty": [{"faculty_id": f, "count": n} for f, n in by_faculty.items() if n],
         "batches": sorted({r[1] for r in rows}, reverse=True),
+        "removed": sum(r[4] for r in rows),
     }
 
 
@@ -619,8 +628,8 @@ async def delete_student(
 ):
     """Remove a student (admin only).
 
-    Default: deactivate the student's login (users.is_active = false). Attendance
-    history and the profile are kept.
+    Default: deactivate the student's login (users.is_active = false) and sign them out
+    everywhere. Attendance history and the profile are kept; ``POST .../restore`` undoes it.
     hard=true: permanently delete the student and their user account, allowed only
     when the student has no attendance records (409 otherwise).
     """
@@ -636,6 +645,7 @@ async def delete_student(
         user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
         if user is not None:
             user.is_active = False
+            await auth_sessions.revoke_user_sessions(db, user_id)
         await db.commit()
         return {
             "message": f"Student with ID {student_id} deactivated successfully",
@@ -673,6 +683,20 @@ async def delete_student(
         "deactivated": False,
         "deleted": True,
     }
+
+
+@router.post("/{student_id}/restore")
+async def restore_student(
+    student_id: int,
+    current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Bring back a removed student, in the class they were in. They sign in with their old password."""
+    student = await _student_or_404(db, student_id)
+    user = (await db.execute(select(User).where(User.id == student.user_id))).scalar_one()
+    user.is_active = True
+    await db.commit()
+    return {"id": student.id, "is_active": True}
 
 
 # ----------------------------------------------------------------- staff notes

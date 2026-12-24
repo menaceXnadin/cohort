@@ -96,6 +96,40 @@ async def test_teachers_see_their_classes_and_students_nothing(client, world):
     assert [s["student_id"] for s in own] == ["LAW-1"]
 
 
+async def test_removed_students_are_apart_until_restored(client, world, factory, auth_headers):
+    url = f"/api/students/{world.chet.id}"
+    chet = auth_headers(world.chet)
+    assert (await client.delete(url, headers=world.admin)).status_code == 200
+    assert (await client.get("/api/students/", headers=chet)).status_code == 401
+    assert await _names(client, world.admin) == ["Asha", "Bina"]
+    assert await _names(client, world.admin, search="chet") == []
+    assert await _names(client, world.admin, removed=True) == ["Chet"]
+    assert await _names(client, world.admin, removed=True, search="asha") == []
+    body = (await client.get(SUMMARY, headers=world.admin)).json()
+    assert (body["total"], body["without_face"], body["removed"]) == (2, 1, 1)
+    assert body["by_faculty"] == [{"faculty_id": world.law.id, "count": 2}]
+    counts = (await client.get("/api/analytics/dashboard-summary", headers=world.admin)).json()
+    assert counts["system"]["total_students"] == 2
+
+    limited = auth_headers(await factory.admin(permissions=[]))
+    for headers in (world.teacher, limited, world.student):
+        assert (await client.post(f"{url}/restore", headers=headers)).status_code == 403
+    assert (await client.post("/api/students/999999/restore", headers=world.admin)).status_code == 404
+    assert (await client.post(f"{url}/restore", headers=world.admin)).json() == {"id": world.chet.id, "is_active": True}
+    assert await _names(client, world.admin) == ["Asha", "Bina", "Chet"]
+    assert await _names(client, world.admin, removed=True) == []
+
+
+async def test_removal_signs_out_for_good(client, world, db):
+    """Restoring doesn't bring old sign-ins back to life."""
+    await db.execute(text("INSERT INTO user_sessions (id, user_id, expires_at) "
+                          "VALUES ('s1', :u, now() + interval '1 day')"), {"u": world.chet.user_id})
+    await db.commit()
+    await client.delete(f"/api/students/{world.chet.id}", headers=world.admin)
+    await client.post(f"/api/students/{world.chet.id}/restore", headers=world.admin)
+    assert (await db.execute(text("SELECT revoked_at IS NOT NULL FROM user_sessions WHERE id = 's1'"))).scalar_one()
+
+
 async def test_one_student_has_their_class(client, world):
     body = (await client.get(f"/api/students/{world.bina.id}", headers=world.admin)).json()
     assert (body["faculty_id"], body["semester"], body["batch"], body["graduated_on"]) == (world.law.id, 3, 2024, None)

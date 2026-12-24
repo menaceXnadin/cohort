@@ -1162,6 +1162,8 @@ export interface StudentListQuery {
   year?: number[];
   batch?: number | string;
   face?: 'registered' | 'not_registered' | 'reset' | 'deleted';
+  /** Only removed students. Without it they are left out. */
+  removed?: boolean;
   sort?: 'name' | 'semester' | 'year' | 'batch';
   descending?: boolean;
   skip?: number;
@@ -1175,6 +1177,8 @@ export interface StudentSummary {
   without_face: number;
   by_faculty: Array<{ faculty_id: number | null; count: number }>;
   batches: number[];
+  /** Removed students, who are in none of the other counts. */
+  removed: number;
 }
 
 const toStudent = (student: Record<string, unknown>): Student => {
@@ -1198,6 +1202,7 @@ const toStudent = (student: Record<string, unknown>): Student => {
     face_registered: !!student.face_registered,
     face_registered_at: (student.face_registered_at as string | null | undefined) ?? null,
     graduated_on: (student.graduated_on as string | null | undefined) ?? null,
+    removed: user.is_active === false,
     face_enrollment_status: (student.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
   };
 };
@@ -1560,6 +1565,11 @@ export const api = {
     delete: async (id: string): Promise<void> => {
       if (!id || id.trim() === '') throw new Error(`Invalid student ID: ${id}`);
       await apiRequest(`/students/${id}`, { method: 'DELETE' });
+    },
+
+    /** Bring back a removed student. */
+    restore: async (id: string): Promise<void> => {
+      await apiRequest(`/students/${id}/restore`, { method: 'POST' });
     },
   },
 

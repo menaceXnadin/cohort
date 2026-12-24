@@ -89,6 +89,7 @@ type StudentRow = StudentFormData & {
   face_enrollment_status: FaceStatusKey;
   face_registered_at: string | null;
   graduated_on: string | null;
+  removed: boolean;
 };
 
 const PAGE = 50;
@@ -110,6 +111,7 @@ const toRow = (student: Student): StudentRow => ({
   face_enrollment_status: resolveFaceStatus(student.face_enrollment_status, student.face_registered),
   face_registered_at: student.face_registered_at ?? null,
   graduated_on: student.graduated_on ?? null,
+  removed: !!student.removed,
 });
 
 type SortField = 'name' | 'batch' | 'semester' | 'year';
@@ -191,6 +193,7 @@ const StudentTable = ({
   students,
   onEdit,
   onDelete,
+  onRestore,
   onFace,
   isLoading = false,
   sortBy,
@@ -206,6 +209,7 @@ const StudentTable = ({
   onPage: (page: number) => void;
   onEdit: (student: StudentRow) => void;
   onDelete: (studentId: string) => void;
+  onRestore: (student: StudentRow) => void;
   onFace: (student: StudentRow) => void;
   isLoading?: boolean;
   sortBy?: SortField;
@@ -288,7 +292,10 @@ const StudentTable = ({
                           {getInitials(student.full_name)}
                         </div>
                         <div className="min-w-0">
-                          <p className="max-w-[240px] truncate text-body-strong text-text-primary">{student.full_name}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="max-w-[240px] truncate text-body-strong text-text-primary">{student.full_name}</p>
+                            {student.removed && <Badge variant="warning" shape="pill">Removed</Badge>}
+                          </div>
                           <p className="max-w-[240px] truncate text-caption text-text-muted">{student.email}</p>
                         </div>
                       </div>
@@ -318,16 +325,20 @@ const StudentTable = ({
                     </TableCell>
                     <TableCell className="px-4 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-0.5">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => onEdit(student)}
-                          title="Edit student"
-                          aria-label="Edit student"
-                          className="text-text-muted opacity-0 transition-opacity hover:text-text-primary focus-visible:opacity-100 group-hover:opacity-100"
-                        >
-                          <Edit20Regular aria-hidden />
-                        </Button>
+                        {student.removed ? (
+                          <Button variant="outline" size="sm" onClick={() => onRestore(student)}>Restore</Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => onEdit(student)}
+                            title="Edit student"
+                            aria-label="Edit student"
+                            className="text-text-muted opacity-0 transition-opacity hover:text-text-primary focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            <Edit20Regular aria-hidden />
+                          </Button>
+                        )}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -356,18 +367,22 @@ const StudentTable = ({
                               <ScanPerson20Regular className="text-text-muted" aria-hidden />
                               Face registration…
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              disabled={!student.id}
-                              onSelect={() => {
-                                // The page asks for confirmation before deleting.
-                                if (student.id) onDelete(student.id);
-                              }}
-                              className="gap-2 text-status-error focus:text-status-error"
-                            >
-                              <Delete20Regular aria-hidden />
-                              Delete student
-                            </DropdownMenuItem>
+                            {!student.removed && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  disabled={!student.id}
+                                  onSelect={() => {
+                                    // The page asks for confirmation before removing.
+                                    if (student.id) onDelete(student.id);
+                                  }}
+                                  className="gap-2 text-status-error focus:text-status-error"
+                                >
+                                  <Delete20Regular aria-hidden />
+                                  Remove student
+                                </DropdownMenuItem>
+                              </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -399,6 +414,7 @@ const StudentsPage = () => {
   const [selectedStudent, setSelectedStudent] = useState<StudentFormData | undefined>(undefined);
   const [faceStudent, setFaceStudent] = useState<StudentRow | null>(null);
   const [faceFilter, setFaceFilter] = useState<FaceFilter>('any');
+  const [showRemoved, setShowRemoved] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('list');
   const [selectedFaculty, setSelectedFaculty] = useState<string>('');
   const [searchStudentId, setSearchStudentId] = useState<string>('');
@@ -427,6 +443,7 @@ const StudentsPage = () => {
     year: selectedYears,
     batch: selectedBatch,
     face: faceFilter === 'any' ? undefined : faceFilter,
+    removed: showRemoved,
     sort: sortBy,
     descending: sortDir === 'desc',
   };
@@ -466,6 +483,8 @@ const StudentsPage = () => {
   });
   const batchOptions = summary?.batches ?? [];
   const notRegisteredCount = summary?.without_face ?? 0;
+  const removedCount = summary?.removed ?? 0;
+  const everyone = showRemoved ? summary?.removed : summary?.total;
 
   // Add student mutation - now includes account creation with password
   const addStudentMutation = useMutation({
@@ -603,19 +622,40 @@ const StudentsPage = () => {
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       toast({
         title: "Student Removed",
-        description: "The student can no longer sign in. Attendance records are kept.",
+        description: "They can't sign in and are on no register. You can restore them from the removed students.",
       });
     },
     onError: (error) => {
       console.error('[Frontend] Delete mutation onError triggered:', error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
       toast({
-        title: "Delete Failed",
+        title: "Couldn't remove the student",
         description: errorMessage,
         variant: "destructive",
       });
     }
   });
+
+  const restoreStudentMutation = useMutation({
+    mutationFn: (student: StudentRow) => api.students.restore(student.id ?? ''),
+    onSuccess: (_, student) => {
+      void queryClient.invalidateQueries({ queryKey: ['students'] });
+      toast({ title: 'Student restored', description: `${student.full_name} can sign in again with their old password.` });
+    },
+    onError: (error) => {
+      toast({ title: "Couldn't restore the student", description: error.message, variant: 'destructive' });
+    },
+  });
+
+  const handleRestoreStudent = async (student: StudentRow) => {
+    const place = student.graduated_on ? 'as a graduate' : `to ${student.faculty}, semester ${student.semester}`;
+    const confirmed = await confirmDialog({
+      title: `Restore ${student.full_name}?`,
+      description: `They can sign in again and go back ${place}. If their class has moved on since, change their semester afterwards.`,
+      action: 'Restore',
+    });
+    if (confirmed) restoreStudentMutation.mutate(student);
+  };
 
   const handleAddNewClick = () => {
     setSelectedStudent(undefined);
@@ -654,7 +694,7 @@ const StudentsPage = () => {
 
     const confirmed = await confirmDialog({
       title: 'Remove this student?',
-      description: 'They will no longer be able to sign in. Their attendance records are kept.',
+      description: 'They will no longer be able to sign in and will be on no register. Their records are kept, and you can restore them later.',
       action: 'Remove',
       destructive: true,
     });
@@ -714,7 +754,8 @@ const StudentsPage = () => {
     selectedSemesters.length ||
     selectedYears.length ||
     selectedBatch ||
-    faceFilter !== 'any'
+    faceFilter !== 'any' ||
+    showRemoved
   );
 
   return (
@@ -959,10 +1000,14 @@ const StudentsPage = () => {
                     ariaLabel="Remove face registration filter"
                   />
                 )}
+                {showRemoved && (
+                  <FilterTag label="Removed students" onRemove={() => setShowRemoved(false)} ariaLabel="Back to current students" />
+                )}
                 <Button
                   variant="link"
                   size="sm"
                   onClick={() => {
+                    setShowRemoved(false);
                     setSearchStudentId('');
                     setSelectedFaculty('');
                     setSelectedSemesters([]);
@@ -984,9 +1029,9 @@ const StudentsPage = () => {
               <People20Regular className="text-text-muted" aria-hidden />
               <span role="status">
                 <strong className="font-semibold text-text-primary tabular-nums">{matching.toLocaleString()}</strong>
-                {hasActiveFilters && summary && ` of ${summary.total.toLocaleString()}`} students
+                {hasActiveFilters && everyone !== undefined && ` of ${everyone.toLocaleString()}`} {showRemoved ? 'removed ' : ''}students
               </span>
-              {!isLoading && notRegisteredCount > 0 && faceFilter !== 'not_registered' && (
+              {!isLoading && !showRemoved && notRegisteredCount > 0 && faceFilter !== 'not_registered' && (
                 <>
                   <span aria-hidden>·</span>
                   <button
@@ -996,6 +1041,18 @@ const StudentsPage = () => {
                   >
                     <ScanPerson20Regular className="size-4" aria-hidden />
                     <span className="tabular-nums">{notRegisteredCount.toLocaleString()}</span> without a registered face
+                  </button>
+                </>
+              )}
+              {!isLoading && (showRemoved || removedCount > 0) && (
+                <>
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowRemoved(!showRemoved)}
+                    className="rounded tabular-nums text-brand-foreground hover:text-brand-foreground-hover hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-primary"
+                  >
+                    {showRemoved ? 'Back to current students' : `${removedCount.toLocaleString()} removed`}
                   </button>
                 </>
               )}
@@ -1011,6 +1068,7 @@ const StudentsPage = () => {
               onPage={setPage}
               onEdit={handleEditStudent}
               onDelete={handleDeleteStudent}
+              onRestore={(student) => void handleRestoreStudent(student)}
               onFace={setFaceStudent}
               isLoading={isLoading}
               sortBy={sortBy}

@@ -472,7 +472,9 @@ async def get_dashboard_summary(
             "eligibility_provisional": s["eligibility_provisional"],
         }
 
-    total_students = (await db.execute(select(func.count(Student.id)))).scalar() or 0
+    total_students = (await db.execute(  # removed students don't count
+        select(func.count(Student.id)).join(User, User.id == Student.user_id).where(User.is_active.isnot(False))
+    )).scalar() or 0
     total_subjects = (await db.execute(select(func.count(Subject.id)))).scalar() or 0
     month_block = block(month_ago, {"start_date": month_ago.isoformat(), "end_date": today.isoformat()})
     return {

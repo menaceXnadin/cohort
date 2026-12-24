@@ -3,7 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/integrations/api/client';
+import { api, apiClient } from '@/integrations/api/client';
+import { formatPercent, readMetrics } from '@/utils/metricsDisplay';
 import {
   Pulse20Regular,
   People20Regular,
@@ -42,24 +43,20 @@ const LiveMonitoring: React.FC = () => {
     staleTime: 5 * 60 * 1000,
   });
 
-  // Fetch today's attendance
-  const { data: todayAttendance = [] } = useQuery({
-    queryKey: ['today-attendance-monitoring'],
-    queryFn: async () => {
-      const today = new Date().toISOString().split('T')[0];
-      const response = await api.attendance.getAll({ date: today, limit: 200, skip: 0 });
-      return response.records || [];
-    },
-    refetchInterval: 30000,
+  // Today's counts and percentage come from the server (attendance_metrics), as on the dashboard.
+  const { data: summary } = useQuery({
+    queryKey: ['analytics-dashboard-summary'],
+    queryFn: async () => (await apiClient.get('/analytics/dashboard-summary')).data,
+    refetchInterval: 60_000,
     retry: false,
   });
 
   const isLoading = healthLoading || metricsLoading;
 
   // Calculate real metrics
-  const totalStudents = students?.total ?? 0;
-  const presentToday = todayAttendance.filter(r => r.status === 'present').length;
-  const attendanceRate = totalStudents > 0 ? Math.round((presentToday / totalStudents) * 100) : 0;
+  const totalStudents = students ? students.total.toLocaleString() : '—';
+  const today = readMetrics(summary?.today);
+  const attendedToday = today.hasData ? (today.attended ?? today.present).toLocaleString() : '—';
   
   const getStatusColor = (value: number, threshold: number) => {
     if (value >= threshold) return 'text-status-success';
@@ -120,9 +117,13 @@ const LiveMonitoring: React.FC = () => {
               <CheckmarkCircle20Regular aria-hidden />
             </div>
             <div className="min-w-0">
-              <p className="text-caption text-text-muted">Present Today</p>
-              <div className={kpiValue}>{presentToday}</div>
-              <p className="text-caption text-status-success">{attendanceRate}% attendance rate</p>
+              <p className="text-caption text-text-muted">Attended today</p>
+              <div className={kpiValue}>{attendedToday}</div>
+              <p className="text-caption text-text-muted">
+                {today.hasData
+                  ? `of ${(today.considered ?? 0).toLocaleString()} counted records, ${formatPercent(today.percentage)}`
+                  : 'Nothing recorded yet today'}
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -314,13 +315,13 @@ const LiveMonitoring: React.FC = () => {
             </div>
 
             <div className="px-5 py-4">
-              <div className="text-caption text-text-muted">Present Today</div>
-              <div className="text-section-title tabular-nums text-status-success">{presentToday}</div>
+              <div className="text-caption text-text-muted">Attended today</div>
+              <div className="text-section-title tabular-nums text-status-success">{attendedToday}</div>
             </div>
 
             <div className="px-5 py-4">
               <div className="text-caption text-text-muted">Attendance Rate</div>
-              <div className="text-section-title tabular-nums text-brand-foreground">{attendanceRate}%</div>
+              <div className="text-section-title tabular-nums text-brand-foreground">{formatPercent(today.percentage)}</div>
             </div>
 
             <div className="px-5 py-4">
