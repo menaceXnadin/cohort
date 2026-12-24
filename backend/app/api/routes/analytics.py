@@ -28,6 +28,7 @@ from app.services.accurate_attendance_calculator import (
 )
 from app.services.attendance_metrics import Counts, compute_student_metrics, compute_students_overall, summarize_counts
 from app.services.attendance_policy import get_attendance_policy
+from app.services.class_sessions import studying_on
 from app.services.domain_errors import DomainError
 from app.services.report_cache import keep_warm, report
 from app.services.term_service import get_term_context
@@ -263,22 +264,25 @@ async def get_top_performers(
     current_user=Depends(require_admin_role),
     db: AsyncSession = Depends(get_db),
 ):
-    """Students with the highest attendance (Rule §8, batch computed). Admin only: it names students."""
+    """Students with the highest attendance, and those furthest below the minimum (Rule §8, batch
+    computed). Admin only: it names students."""
     try:
         body = await report(db, ("top-performers", min_classes, term_id),
                             lambda s: _top_performers(s, min_classes, term_id))
     except DomainError as exc:
         raise exc.to_http_exception()
-    return {**body, "top_performers": body["top_performers"][:limit]}
+    return {**body, **{k: body[k][:limit] for k in ("top_performers", "lowest_performers")}}
 
 
 async def _top_performers(db: AsyncSession, min_classes: int, term_id: Optional[int]) -> dict:
-    """The best 100, the most the endpoint returns."""
+    """The best and the lowest 100, the most the endpoint returns."""
     policy = await get_attendance_policy(db)
     overall = await compute_students_overall(db, term_id=term_id, policy=policy)
     students = {
         r.id: r for r in (await db.execute(
-            select(Student.id, Student.student_id, Student.faculty, Student.semester, User.full_name, User.email)
+            select(Student.id, Student.student_id, Student.faculty, Student.semester, User.full_name, User.email,
+                   (User.is_active.isnot(False)).label("current"),
+                   studying_on(app_today()).label("studying"))
             .join(User, User.id == Student.user_id)
         )).all()
     }
@@ -300,8 +304,14 @@ async def _top_performers(db: AsyncSession, min_classes: int, term_id: Optional[
         # same key as before; the position keeps ties in their original order (stable sort)
         ranked.append((-(s["percentage"] or 0), -s["considered"], info.full_name or "", len(ranked), sid))
     ranked.sort()
-    performers = []
-    for *_, sid in ranked[:100]:
+    # Removed students are in neither list, and graduates don't need support any more.
+    top = [r[-1] for r in ranked if students[r[-1]].current]
+    minimum = policy.minimum_percentage
+    below = [sid for sid in top if students[sid].studying and (overall["students"][sid]["percentage"] or 0) < minimum]
+    below.sort(key=lambda sid: (overall["students"][sid]["percentage"] or 0, -overall["students"][sid]["considered"],
+                                students[sid].full_name or ""))
+
+    def row(sid: int) -> dict:
         s, info = overall["students"][sid], students[sid]
         recent_c, previous_c = trend_counts.get((sid, True)), trend_counts.get((sid, False))
         has_trend = recent_c is not None or previous_c is not None
@@ -310,7 +320,7 @@ async def _top_performers(db: AsyncSession, min_classes: int, term_id: Optional[
         trend = "stable"
         if recent is not None and previous is not None:
             trend = "up" if recent > previous else "down" if recent < previous else "stable"
-        performers.append({
+        return {
             "student_id": info.student_id,
             "id": sid,
             "name": info.full_name,
@@ -326,10 +336,14 @@ async def _top_performers(db: AsyncSession, min_classes: int, term_id: Optional[
             "semester": info.semester,
             "risk_level": risk_level_for_band(s["band"], policy),
             **metric_fields(s, include_term=False),
-        })
+        }
+
     agg = summarize_counts(total, policy)
     return {
-        "top_performers": performers,
+        "top_performers": [row(sid) for sid in top[:100]],
+        "lowest_performers": [row(sid) for sid in below[:100]],
+        "below_minimum": len(below),
+        "minimum_percentage": minimum,
         "total_students": len(ranked),
         "average_attendance": agg["attendance_rate"],
         "term": overall["term"],

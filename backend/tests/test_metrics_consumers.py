@@ -217,6 +217,35 @@ async def test_calendar_month_days_and_statistics(scenario, client, auth_headers
     assert fdays["2025-02-05"] == "present" and fdays["2025-02-17"] == "future" and fdays["2025-02-15"] == "weekly_off"
 
 
+async def test_lowest_performers_are_the_students_below_the_minimum(scenario, db, factory, client, auth_headers):
+    """Lowest first; without removed students, graduates and students with too few classes."""
+    days = [scenario.sessions[k] for k in ("S1", "S2", "S3", "S4", "S8")]
+
+    async def student(name, attended, classes=5, **fields):
+        st = await factory.student(faculty=scenario.cohort.faculty, semester=scenario.cohort.semester, full_name=name,
+                                   enrolled_on=date(2025, 1, 6), **fields)
+        for i, session in enumerate(days[:classes]):
+            await _record(factory, scenario.cohort, st, session, "present" if i < attended else "absent")
+        return st
+
+    await student("Low", 2)
+    await student("Lowest", 1)
+    await student("Best", 5)
+    await student("Removed", 0, is_active=False)
+    await student("Removed best", 5, is_active=False)
+    await student("Graduate", 0, graduated_on=date(2025, 2, 10))
+    await student("New", 0, classes=2)
+    await db.commit()
+    h = auth_headers(scenario.admin)
+    body = await _get(client, "/api/analytics/top-performers", h)
+    assert [(p["name"], p["percentage"]) for p in body["lowest_performers"]] == [("Lowest", 20.0), ("Low", 40.0)]
+    assert body["below_minimum"] == 2
+    assert body["top_performers"][0]["name"] == "Best"
+    assert not any(p["name"].startswith("Removed") for p in body["top_performers"])
+    one = await _get(client, "/api/analytics/top-performers?limit=1", h)
+    assert [p["name"] for p in one["lowest_performers"]] == ["Lowest"] and one["below_minimum"] == 2
+
+
 async def test_admin_aggregates_match(scenario, client, auth_headers):
     h = auth_headers(scenario.admin)
     top = await _get(client, "/api/analytics/top-performers?min_classes=1", h)
@@ -224,6 +253,7 @@ async def test_admin_aggregates_match(scenario, client, auth_headers):
     assert (row["attendance_rate"], row["present_count"], row["late_count"], row["absent_count"]) == (75.0, 2, 1, 1)
     assert row["eligible"] is True and row["risk_level"] == "high"
     assert all(p["id"] != scenario.b.id for p in top["top_performers"])  # no data -> below min_classes
+    assert (top["lowest_performers"], top["below_minimum"], top["minimum_percentage"]) == ([], 0, 75)  # 75 % is enough
 
     avg = await _get(client, "/api/analytics/class-averages", h)
     assert (avg["averageAttendance"], avg["considered"], avg["attended"]) == (75.0, 4, 3)

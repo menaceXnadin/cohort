@@ -64,10 +64,10 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     staleTime: 5 * 60 * 1000,
   });
 
-  // Fetch classes for count badge
-  const { data: classes = [] } = useQuery({
-    queryKey: ['sidebar-classes'],
-    queryFn: () => api.classes.getAll(),
+  // Fetch faculties for count badge
+  const { data: faculties = [] } = useQuery({
+    queryKey: ['faculties'],
+    queryFn: () => api.faculties.getAll(),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -107,7 +107,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Academic Calendar', to: '/app/calendar', icon: CalendarLtr20Regular, activeIcon: CalendarLtr20Filled, isNew: true },
         { label: 'Attendance', to: '/app/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled },
         { label: 'Leave', to: '/app/leave', icon: CalendarCancel20Regular, activeIcon: CalendarCancel20Filled },
-        { label: 'Faculties', to: '/app/faculties', icon: BuildingMultiple20Regular, activeIcon: BuildingMultiple20Filled, badge: classes.length > 0 ? classes.length.toString() : undefined },
+        { label: 'Faculties', to: '/app/faculties', icon: BuildingMultiple20Regular, activeIcon: BuildingMultiple20Filled, badge: faculties.length > 0 ? faculties.length.toString() : undefined },
         { label: 'Promotion', to: '/app/promotion', icon: HatGraduation20Regular, activeIcon: HatGraduation20Filled },
         { label: 'Exams', to: '/app/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },
         { label: 'Results', to: '/app/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },

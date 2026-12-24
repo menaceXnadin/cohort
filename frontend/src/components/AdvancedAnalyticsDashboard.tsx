@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -94,6 +94,9 @@ interface TopPerformer {
   attendance_rate: number;
   total_classes: number;
   present_count: number;
+  /** Present or late, out of the counted classes: what the percentage is made of. */
+  attended: number;
+  considered: number;
   absent_count: number;
   trend: string;
   recent_rate: number;
@@ -310,7 +313,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
   const { data: topPerformers, isLoading: performersLoading } = useQuery({
     queryKey: ['analytics-top-performers'],
     queryFn: async () => {
-      const { data } = await apiClient.get('/analytics/top-performers?limit=5');
+      const { data } = await apiClient.get('/analytics/top-performers?limit=20');
       return data;
     },
     refetchInterval: untilFresh(false),
@@ -337,15 +340,10 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
     retry: 2,
   });
 
-  // Filter top performers based on toggle (must be before conditional returns)
-  const filteredPerformers = useMemo(() => {
-    if (!topPerformers?.top_performers) return [];
-    if (filters.showLowPerformers) {
-      // Show bottom performers instead
-      return [...topPerformers.top_performers].reverse();
-    }
-    return topPerformers.top_performers;
-  }, [topPerformers, filters.showLowPerformers]);
+  const filteredPerformers: TopPerformer[] = filters.showLowPerformers
+    ? topPerformers?.lowest_performers ?? []
+    : topPerformers?.top_performers?.slice(0, 5) ?? [];
+  const belowMinimum: number = topPerformers?.below_minimum ?? 0;
 
   if (summaryLoading) {
     return (
@@ -944,12 +942,18 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
           <Card className="overflow-hidden shadow">
             <ReportCardHeader
               title={filters.showLowPerformers ? 'Students Needing Support' : 'Top Performing Students'}
-              caption="Overall and recent attendance rate"
-              actions={
-                <Badge variant={filters.showLowPerformers ? 'destructive' : 'success'} shape="pill">
-                  {filteredPerformers.length} students
-                </Badge>
+              caption={
+                !filters.showLowPerformers || !topPerformers
+                  ? 'Overall and recent attendance rate'
+                  : belowMinimum > filteredPerformers.length
+                    ? `The ${filteredPerformers.length} with the lowest attendance, of ${belowMinimum.toLocaleString()} below the ${topPerformers.minimum_percentage}% minimum`
+                    : `Everyone below the ${topPerformers.minimum_percentage}% minimum, lowest first`
               }
+              actions={topPerformers && (
+                <Badge variant={filters.showLowPerformers && belowMinimum > 0 ? 'destructive' : 'success'} shape="pill">
+                  {(filters.showLowPerformers ? belowMinimum : filteredPerformers.length).toLocaleString()} students
+                </Badge>
+              )}
             />
             {filteredPerformers && filteredPerformers.length > 0 ? (
               <div className="overflow-x-auto">
@@ -1005,7 +1009,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                             {formatPercent(pctOf(student, 'attendance_rate'))}
                           </p>
                           <p className="text-caption tabular-nums text-text-muted">
-                            {student.present_count}/{student.total_classes} classes
+                            {student.attended}/{student.considered} classes
                           </p>
                         </td>
                         <td className={tdClass}>
@@ -1033,7 +1037,14 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                 </table>
               </div>
             ) : (
-              <EmptyBlock icon={<Trophy20Regular aria-hidden />} title={performersLoading ? 'Counting attendance per student…' : 'No performance data available'} />
+              <EmptyBlock icon={<Trophy20Regular aria-hidden />} title={
+                  performersLoading
+                    ? 'Counting attendance per student…'
+                    : filters.showLowPerformers && topPerformers?.total_students
+                      ? `Nobody is below the ${topPerformers.minimum_percentage}% minimum`
+                      : 'No performance data available'
+                }
+              />
             )}
           </Card>
         </TabsContent>

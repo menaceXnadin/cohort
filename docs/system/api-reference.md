@@ -452,7 +452,7 @@ Every percentage comes from `services/attendance_metrics.py` (§3.7). Endpoints 
 | GET | /analytics/student-insights/{student_id} | auth+scope | Term metrics, policy-band risk, short-term trend |
 | GET | /analytics/attendance-trends | auth+scope | Daily rate over the last `days` (`student_id?`) |
 | GET | /analytics/weekly-breakdown | admin/teacher | Day-by-day for last `days` |
-| GET | /analytics/top-performers | admin | Highest attendance (`limit` 1–100, `min_classes, term_id?`) |
+| GET | /analytics/top-performers | admin | `top_performers` (highest attendance) and `lowest_performers` (below the minimum, lowest first; no graduates), each up to `limit` (1–100), without removed students. Also `below_minimum` (how many there are) and `minimum_percentage`. `min_classes` (default 5), `term_id?` |
 | GET | /analytics/subject-wise | admin/teacher | Per-subject over the reporting term |
 | GET | /analytics/insights | admin/teacher | Rule-based insights (policy thresholds) |
 | GET | /analytics/dashboard-summary | admin/teacher | Today / 7 / 30-day summary. Each block has counts, `considered` (= `total_records`), `percentage` (null when no data), `has_data`, `band`, `band_label`, `eligible` and `eligibility_provisional` from `attendance_metrics`; the admin dashboard reads it |
