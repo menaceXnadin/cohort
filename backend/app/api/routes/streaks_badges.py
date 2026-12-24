@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.models import Student, User
 from app.services.attendance_metrics import compute_streaks_batch
 from app.services.domain_errors import DomainError
+from app.services.report_cache import report
 from app.services.streak_badge_system import BadgeSystem, StreakCalculator
 
 router = APIRouter(prefix="/streaks-badges", tags=["streaks-badges"])
@@ -116,22 +117,29 @@ async def get_streak_leaderboard(
 
     Batch computed in SQL (one query returns each student's current/longest streak).
     """
+    faculty_id = None
+    if not has_role(current_user, "admin"):
+        faculty_id = (await _own_student(db, current_user)).faculty_id
+    try:
+        body = await report(db, ("streak-leaderboard", faculty_id, term_id),
+                            lambda s: _leaderboard(s, faculty_id, term_id))
+    except DomainError as exc:
+        raise exc.to_http_exception()
+    return {**body, "leaderboard": body["leaderboard"][:limit]}
+
+
+async def _leaderboard(db: AsyncSession, faculty_id: Optional[int], term_id: Optional[int]) -> dict:
+    """The best 100, the most the endpoint returns."""
     stmt = (
         select(Student.id, Student.student_id, Student.faculty_id, User.full_name)
         .join(User, User.id == Student.user_id)
         .where(User.is_active.isnot(False))
     )
-    faculty_id = None
-    if not has_role(current_user, "admin"):
-        student = await _own_student(db, current_user)
-        faculty_id = student.faculty_id
+    if faculty_id is not None:
         stmt = stmt.where(Student.faculty_id == faculty_id)
     students = (await db.execute(stmt)).all()
-    try:
-        # Streaks are computed in SQL (one row per student); students without class days get 0/0.
-        streaks = await compute_streaks_batch(db, faculty_id=faculty_id, term_id=term_id) if students else {}
-    except DomainError as exc:
-        raise exc.to_http_exception()
+    # Streaks are computed in SQL (one row per student); students without class days get 0/0.
+    streaks = await compute_streaks_batch(db, faculty_id=faculty_id, term_id=term_id) if students else {}
     zero = {"current": 0, "longest": 0}
     leaderboard = [
         {
@@ -145,4 +153,4 @@ async def get_streak_leaderboard(
         for s in students
     ]
     leaderboard.sort(key=lambda x: (-x["current_streak"], -x["longest_streak"], x["student_name"]))
-    return {"leaderboard": leaderboard[:limit], "total_students": len(students)}
+    return {"leaderboard": leaderboard[:100], "total_students": len(students)}

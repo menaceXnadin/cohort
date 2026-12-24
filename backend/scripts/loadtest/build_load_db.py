@@ -182,6 +182,17 @@ def main() -> None:
     """, p, "class sessions")
 
     # ---------------------------------------------------------------- attendance records, one day at a time
+    # The rows are valid by construction: skip the foreign key checks, and build the indexes afterwards.
+    cur.execute("SET session_replication_role = replica")
+    cur.execute("""
+        SELECT i.indexrelid::regclass::text, pg_get_indexdef(i.indexrelid) FROM pg_index i
+        WHERE i.indrelid = 'attendance_records'::regclass
+          AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)
+    """)
+    indexes = cur.fetchall()
+    for name, _ in indexes:
+        cur.execute(f"DROP INDEX {name}")
+    conn.commit()
     cur.execute("SELECT DISTINCT session_date FROM class_sessions WHERE status = 'held' ORDER BY 1")
     days = [r[0] for r in cur.fetchall()]
     total = 0
@@ -202,7 +213,7 @@ def main() -> None:
                    (s.session_date + s.start_time) AT TIME ZONE %(tz)s
             FROM class_sessions s
             JOIN students st ON st.faculty_id = s.faculty_id AND st.semester = s.semester
-            CROSS JOIN LATERAL (SELECT (st.id * 2654435761 + s.id * 40503) %% 100 AS h) hv
+            CROSS JOIN LATERAL (SELECT (st.id * 2654435761 + s.id::bigint * 40503) %% 100 AS h) hv
             CROSS JOIN LATERAL (SELECT
                 CASE WHEN hv.h < 84 THEN 'present' WHEN hv.h < 92 THEN 'late' ELSE 'absent' END AS status,
                 CASE WHEN hv.h < 92 THEN (CASE WHEN hv.h %% 10 < 7 THEN 'student_face' ELSE 'teacher' END)
@@ -216,7 +227,11 @@ def main() -> None:
         if i % 10 == 0 or i == len(days):
             log(f"records: {i}/{len(days)} days, {total:,} rows", t0)
 
-    conn.rollback()
+    cur.execute("SET maintenance_work_mem = '1GB'")
+    for name, definition in indexes:
+        run(definition, None, f"index {name}")
+    cur.execute("SET session_replication_role = DEFAULT")
+    conn.commit()
     conn.autocommit = True
     cur.execute("VACUUM ANALYZE")
     cur.execute("""

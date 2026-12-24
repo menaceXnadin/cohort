@@ -29,6 +29,7 @@ from app.services.accurate_attendance_calculator import (
 from app.services.attendance_metrics import Counts, compute_student_metrics, compute_students_overall, summarize_counts
 from app.services.attendance_policy import get_attendance_policy
 from app.services.domain_errors import DomainError
+from app.services.report_cache import keep_warm, report
 from app.services.term_service import get_term_context
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -55,9 +56,14 @@ async def get_class_averages(
 ):
     """School-wide attendance average (session-weighted over the reporting term) and marks."""
     try:
-        overall = await compute_students_overall(db, term_id=term_id)
+        body = await report(db, ("class-averages", term_id), lambda s: _class_averages(s, term_id))
     except DomainError as exc:
         raise exc.to_http_exception()
+    return {**body, "classId": class_id}
+
+
+async def _class_averages(db: AsyncSession, term_id: Optional[int]) -> dict:
+    overall = await compute_students_overall(db, term_id=term_id)
     agg = overall["aggregate"]
     marks = (await db.execute(
         select(func.avg(Mark.marks_obtained * 100.0 / Mark.total_marks)).where(Mark.total_marks > 0)
@@ -65,7 +71,6 @@ async def get_class_averages(
     return {
         "averageAttendance": agg["attendance_rate"],
         "averageMarks": round(float(marks), 2) if marks is not None else 0.0,
-        "classId": class_id,
         "calculatedAt": app_now().isoformat(),
         **metric_fields(agg, term=overall["term"], term_state=overall["term_state"]),
     }
@@ -260,10 +265,17 @@ async def get_top_performers(
 ):
     """Students with the highest attendance (Rule §8, batch computed). Admin only: it names students."""
     try:
-        policy = await get_attendance_policy(db)
-        overall = await compute_students_overall(db, term_id=term_id, policy=policy)
+        body = await report(db, ("top-performers", min_classes, term_id),
+                            lambda s: _top_performers(s, min_classes, term_id))
     except DomainError as exc:
         raise exc.to_http_exception()
+    return {**body, "top_performers": body["top_performers"][:limit]}
+
+
+async def _top_performers(db: AsyncSession, min_classes: int, term_id: Optional[int]) -> dict:
+    """The best 100, the most the endpoint returns."""
+    policy = await get_attendance_policy(db)
+    overall = await compute_students_overall(db, term_id=term_id, policy=policy)
     students = {
         r.id: r for r in (await db.execute(
             select(Student.id, Student.student_id, Student.faculty, Student.semester, User.full_name, User.email)
@@ -289,7 +301,7 @@ async def get_top_performers(
         ranked.append((-(s["percentage"] or 0), -s["considered"], info.full_name or "", len(ranked), sid))
     ranked.sort()
     performers = []
-    for *_, sid in ranked[:limit]:
+    for *_, sid in ranked[:100]:
         s, info = overall["students"][sid], students[sid]
         recent_c, previous_c = trend_counts.get((sid, True)), trend_counts.get((sid, False))
         has_trend = recent_c is not None or previous_c is not None
@@ -333,10 +345,14 @@ async def get_subject_wise_analytics(
 ):
     """Attendance per subject over the reporting term (3 batch queries, no per-subject loop)."""
     try:
-        policy = await get_attendance_policy(db)
-        ctx = await get_term_context(db, term_id=term_id)
+        return await report(db, ("subject-wise", term_id), lambda s: _subject_wise(s, term_id))
     except DomainError as exc:
         raise exc.to_http_exception()
+
+
+async def _subject_wise(db: AsyncSession, term_id: Optional[int]) -> dict:
+    policy = await get_attendance_policy(db)
+    ctx = await get_term_context(db, term_id=term_id)
     analytics = []
     if ctx.term is not None:
         end = min(ctx.term.end_date, app_today())
@@ -384,6 +400,10 @@ async def get_intelligent_insights(
     db: AsyncSession = Depends(get_db),
 ):
     """Rule-based insights over countable attendance (thresholds from the policy)."""
+    return await report(db, ("insights",), _insights)
+
+
+async def _insights(db: AsyncSession) -> dict:
     policy = await get_attendance_policy(db)
     minimum = policy.minimum_percentage
     top = policy.bands[0].min_percentage if policy.bands else 90.0
@@ -437,6 +457,12 @@ async def get_intelligent_insights(
             "action": "View Trends", "icon": "trending-up" if month["eligible"] else "trending-down",
         })
     return {"insights": insights, "generated_at": app_now().isoformat(), "total_insights": len(insights)}
+
+
+# What the Analytics page opens with.
+keep_warm(("subject-wise", None), lambda s: _subject_wise(s, None))
+keep_warm(("top-performers", 5, None), lambda s: _top_performers(s, 5, None))
+keep_warm(("insights",), _insights)
 
 
 @router.get("/dashboard-summary")

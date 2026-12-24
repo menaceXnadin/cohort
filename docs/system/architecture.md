@@ -52,6 +52,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `face_queue.py` | Who is waiting for the face engine, so a student can see their place in the line (in memory) |
 | `student_import.py` | Checks a CSV of students and creates them with set-up links |
 | `backup.py` | `pg_dump` backups, restores and restore tests, used by `app/cli.py` |
+| `report_cache.py` | School-wide reports at a large school (500,000+ attendance records): built in a worker thread, kept in memory and refreshed in the background. Smaller schools get live figures |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
 
@@ -91,6 +92,7 @@ Conventions:
 - **Login throttle (table `login_failures`).** Within 15 minutes: 10 failures per email and address, 50 per email, 300 per address (a campus can share one). Over a limit → 429 with `Retry-After`. Wrong guesses in change-password count too.
 - **Behind a reverse proxy**, run uvicorn with `--proxy-headers` and `--forwarded-allow-ips`, otherwise every client shares the proxy's address and its limit.
 - **Reset links.** Only the SHA-256 of a reset token is stored, so a link is shown once, when an admin generates it. `forgot-password` emails a link when email is on, and otherwise adds the user to the admins' list.
+- The scheduler also prepares the slow school-wide reports at a large school (`report_cache.warm`: shortly after a start, then when they are 6 hours old).
 - The scheduler deletes old `login_failures` and ended sessions on each run, so they pile up while it is off.
 - `get_current_user` rejects a token whose role differs from the user's role in the database.
 - Roles are `admin`, `faculty` (the teacher role; the profile lives in `teachers`) and `student`. Use `has_role(user, "teacher")`, which also matches faculty.

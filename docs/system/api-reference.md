@@ -447,6 +447,7 @@ Every percentage comes from `services/attendance_metrics.py` (§3.7). Endpoints 
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
+| | | | *School-wide reports:* `class-averages`, `top-performers`, `subject-wise`, `insights`, `/streaks-badges/leaderboard` and `/attendance/summary` over the whole school also return `as_of` (when it was counted) and `refreshing`. At a large school they may be up to 15 minutes old. An older one is returned with `refreshing: true` while a new one is built: ask again a few seconds later |
 | GET | /analytics/class-averages | admin/teacher | School-wide session-weighted average over the reporting term (`class_id?, term_id?`) |
 | GET | /analytics/student-insights/{student_id} | auth+scope | Term metrics, policy-band risk, short-term trend |
 | GET | /analytics/attendance-trends | auth+scope | Daily rate over the last `days` (`student_id?`) |

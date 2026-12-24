@@ -289,7 +289,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Unrecorded sessions: `components/attendance-admin/UnrecordedSessionsPanel.tsx`, shown on the Auto-Absent page.
 - Semester Setup: `pages/SemesterConfigurationPage.tsx`. Tab "terms" (`api.semesterConfig`, lifecycle state comes from the server) and tab "legacy" (embeds `AcademicCalendarSettings`). Invalidates the policy after changes.
 - Auto-Absent: `pages/AutoAbsentManagementPage.tsx`. Finalizer status, manual trigger, run history and `UnrecordedSessionsPanel`.
-- Analytics: `pages/AnalyticsPage.tsx` wraps `components/AdvancedAnalyticsDashboard.tsx` (`apiClient` calls to `/analytics/*`).
+- Analytics: `pages/AnalyticsPage.tsx` wraps `components/AdvancedAnalyticsDashboard.tsx` (`apiClient` calls to `/analytics/*`). The page says when the subject, performance and insight figures were counted, and asks again every 5 seconds while the server reports `refreshing`.
 - Settings: `pages/SettingsPage.tsx` (tabs System, **Face verification** with `FacePolicySettingsCard`, and Account with `ChangePasswordForm`) and `pages/AttendanceThresholdSettings.tsx` (policy bands and thresholds).
 - Notification bell: `components/NotificationCenter.tsx`, the admin's own inbox. Dismiss hides a notification for this user only. Links are opened only if `safeActionUrl` accepts them.
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.

@@ -84,6 +84,7 @@ from app.services.class_sessions import (
     uncancel_session,
 )
 from app.services.domain_errors import DomainError
+from app.services.report_cache import report
 from app.services.term_service import get_term_for_date, teaching_term_ids
 
 router = APIRouter(prefix="/attendance", tags=["attendance"])
@@ -694,6 +695,7 @@ async def get_attendance_summary(
     day_counts: Counter = Counter()
     subjects: Optional[list] = None
     window = None
+    counted: dict[str, Any] = {}
     try:
         if student_id is not None:
             metrics = await compute_student_metrics(db, student_id, term_id=term_id, as_of=as_of)
@@ -721,7 +723,15 @@ async def get_attendance_summary(
                             and_(Student.faculty_id == f, Student.semester == s) for f, s in cohorts
                         ]))
                     )).all()]
-            agg = await compute_students_overall(db, student_ids=ids, term_id=term_id, as_of=as_of, **cohort_scope)
+            if ids is None and not cohort_scope:  # the whole school
+                async def whole_school(s: AsyncSession) -> dict[str, Any]:
+                    result = await compute_students_overall(s, term_id=term_id, as_of=as_of)
+                    return {k: result[k] for k in ("aggregate", "term", "term_state")}
+
+                agg = await report(db, ("attendance-summary", term_id, as_of), whole_school)
+                counted = {"as_of": agg["as_of"], "refreshing": agg["refreshing"]}
+            else:
+                agg = await compute_students_overall(db, student_ids=ids, term_id=term_id, as_of=as_of, **cohort_scope)
             overall = agg["aggregate"]
             term = agg["term"]
             term_state = agg["term_state"]
@@ -754,6 +764,7 @@ async def get_attendance_summary(
         "term_state": term_state,
         "window": {"start": window[0].isoformat(), "end": window[1].isoformat()} if window else None,
         "scope": "student" if student_id is not None else "aggregate",
+        **counted,
     }
     for key, value in overall.items():
         response.setdefault(key, value)

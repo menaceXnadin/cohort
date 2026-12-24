@@ -42,7 +42,7 @@ import {
   Trophy20Regular,
   Warning20Regular,
 } from '@fluentui/react-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/integrations/api/client';
 import {
   formatPercent,
@@ -253,12 +253,31 @@ const rowClass =
   'border-b border-border-subtle last:border-b-0 transition-colors duration-150 ease-fluent-standard hover:bg-surface-hover';
 const tdClass = 'px-4 py-2.5 text-body';
 
+/** At a large school the server keeps these reports for a while and prepares new ones in the background. */
+interface PreparedReport {
+  as_of?: string;
+  refreshing?: boolean;
+}
+
+const formatAsOf = (iso: string) => {
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return at.toDateString() === new Date().toDateString()
+    ? `today at ${time}`
+    : `${at.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time}`;
+};
+
+/** Ask again soon while the server is still counting newer figures. */
+const untilFresh = (otherwise: number | false) => (query: { state: { data?: PreparedReport } }) =>
+  query.state.data?.refreshing ? 5000 : otherwise;
+
 const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({ className = '' }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'trends' | 'insights' | 'performance'>('overview');
   const [daysFilter, setDaysFilter] = useState(7);
   const [showFilters, setShowFilters] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const queryClient = useQueryClient();
   const [filters, setFilters] = useState<FilterState>({
     dateRange: 'week',
     showLowPerformers: false
@@ -288,31 +307,33 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
     retry: 2,
   });
 
-  const { data: topPerformers } = useQuery({
+  const { data: topPerformers, isLoading: performersLoading } = useQuery({
     queryKey: ['analytics-top-performers'],
     queryFn: async () => {
       const { data } = await apiClient.get('/analytics/top-performers?limit=5');
       return data;
     },
+    refetchInterval: untilFresh(false),
     retry: 2,
   });
 
-  const { data: subjectWise } = useQuery({
+  const { data: subjectWise, isLoading: subjectsLoading } = useQuery({
     queryKey: ['analytics-subject-wise'],
     queryFn: async () => {
       const { data } = await apiClient.get('/analytics/subject-wise');
       return data;
     },
+    refetchInterval: untilFresh(false),
     retry: 2,
   });
 
-  const { data: insights } = useQuery({
+  const { data: insights, isLoading: insightsLoading } = useQuery({
     queryKey: ['analytics-insights'],
     queryFn: async () => {
       const { data } = await apiClient.get('/analytics/insights');
       return data;
     },
-    refetchInterval: 300000, // Refresh every 5 minutes
+    refetchInterval: untilFresh(300000), // Refresh every 5 minutes
     retry: 2,
   });
 
@@ -502,16 +523,16 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    // Trigger refetch of all queries
-    await Promise.all([
-      dashboardSummary,
-      weeklyBreakdown,
-      topPerformers,
-      subjectWise,
-      insights
-    ]);
-    setTimeout(() => setIsRefreshing(false), 1000);
+    await queryClient.refetchQueries({
+      type: 'active',
+      predicate: ({ queryKey }) => String(queryKey[0]).startsWith('analytics-'),
+    });
+    setIsRefreshing(false);
   };
+
+  const reports: PreparedReport[] = [subjectWise, topPerformers, insights].filter(Boolean);
+  const oldest = reports.map((r) => r.as_of ?? '').filter(Boolean).sort()[0];
+  const updating = reports.some((r) => r.refreshing);
 
   const todayRate = pctOf(dashboardSummary?.today, 'rate');
   const weekRate = pctOf(dashboardSummary?.this_week, 'rate');
@@ -548,7 +569,11 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-subheading text-text-primary">Advanced Analytics Dashboard</h2>
-              <p className="truncate text-caption text-text-muted">Real-time insights • Live data • Comprehensive metrics</p>
+              <p className="text-caption text-text-muted" role="status">
+                {oldest
+                  ? `Subjects, performance and insights counted ${formatAsOf(oldest)}${updating ? '. Newer figures are being counted…' : ''}`
+                  : 'Counting this term’s attendance…'}
+              </p>
             </div>
           </div>
 
@@ -735,9 +760,11 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
               caption="Attendance rate per subject"
               actions={
                 <>
-                  <Badge variant="secondary" shape="pill">
-                    {subjectWise?.subjects?.length || 0} subjects
-                  </Badge>
+                  {subjectWise?.subjects && (
+                    <Badge variant="secondary" shape="pill">
+                      {subjectWise.subjects.length} subjects
+                    </Badge>
+                  )}
                   <ExpandToggle
                     expanded={subjectsExpanded}
                     onToggle={() => setSubjectsExpanded((v) => !v)}
@@ -796,7 +823,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                 </table>
               </div>
             ) : (
-              <EmptyBlock icon={<BookOpen20Regular aria-hidden />} title="No subject data available" />
+              <EmptyBlock icon={<BookOpen20Regular aria-hidden />} title={subjectsLoading ? 'Counting attendance per subject…' : 'No subject data available'} />
             )}
           </Card>
         </TabsContent>
@@ -1006,7 +1033,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                 </table>
               </div>
             ) : (
-              <EmptyBlock icon={<Trophy20Regular aria-hidden />} title="No performance data available" />
+              <EmptyBlock icon={<Trophy20Regular aria-hidden />} title={performersLoading ? 'Counting attendance per student…' : 'No performance data available'} />
             )}
           </Card>
         </TabsContent>
@@ -1051,8 +1078,8 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
               <Card className="shadow md:col-span-2">
                 <EmptyBlock
                   icon={<Lightbulb20Regular aria-hidden />}
-                  title="No insights available"
-                  description="System is monitoring attendance patterns"
+                  title={insightsLoading ? 'Preparing insights…' : 'No insights available'}
+                  description={insightsLoading ? undefined : 'System is monitoring attendance patterns'}
                   className="py-16"
                 />
               </Card>
