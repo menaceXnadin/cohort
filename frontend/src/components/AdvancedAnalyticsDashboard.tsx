@@ -61,6 +61,9 @@ interface SubjectAnalytics {
   present: number;
   absent: number;
   late: number;
+  /** Present or late, out of the counted classes: what the percentage is made of. */
+  attended: number;
+  considered: number;
   attendance_rate: number;
   unique_students: number;
   first_class: string | null;
@@ -476,7 +479,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
 
     if (subjectWise?.subjects) {
       csvData.push([], ['Subject Performance']);
-      csvData.push(['Subject Name', 'Subject Code', 'Attendance Rate', 'Total Classes', 'Present', 'Absent']);
+      csvData.push(['Subject Name', 'Subject Code', 'Attendance Rate', 'Total Classes', 'Present', 'Absent', 'Late']);
       subjectWise.subjects.forEach((subject: SubjectAnalytics) => {
         csvData.push([
           subject.subject_name,
@@ -484,7 +487,8 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
           formatPercent(pctOf(subject, 'attendance_rate')),
           subject.total_classes.toString(),
           subject.present.toString(),
-          subject.absent.toString()
+          subject.absent.toString(),
+          subject.late.toString()
         ]);
       });
     }
@@ -618,7 +622,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
           tone={todayStatus}
           icon={<Clock20Regular aria-hidden />}
           stats={[
-            { label: 'Present', value: dashboardSummary?.today?.present || 0, dot: 'bg-status-success' },
+            { label: 'Attended', value: dashboardSummary?.today?.attended || 0, dot: 'bg-status-success' },
             { label: 'Absent', value: dashboardSummary?.today?.absent || 0, dot: 'bg-status-error' },
           ]}
         />
@@ -629,7 +633,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
           icon={<CalendarLtr20Regular aria-hidden />}
           stats={[
             { label: 'Total Classes', value: dashboardSummary?.this_week?.total_records || 0 },
-            { label: 'Attended', value: dashboardSummary?.this_week?.present || 0, dot: 'bg-status-success' },
+            { label: 'Attended', value: dashboardSummary?.this_week?.attended || 0, dot: 'bg-status-success' },
           ]}
         />
         <PeriodTile
@@ -639,7 +643,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
           icon={<DataBarVertical20Regular aria-hidden />}
           stats={[
             { label: 'Total Classes', value: dashboardSummary?.this_month?.total_records || 0 },
-            { label: 'Attended', value: dashboardSummary?.this_month?.present || 0, dot: 'bg-status-success' },
+            { label: 'Attended', value: dashboardSummary?.this_month?.attended || 0, dot: 'bg-status-success' },
           ]}
         />
       </div>
@@ -719,7 +723,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                       <th scope="col" className={thClass}>Subject</th>
                       <th scope="col" className={`${thClass} text-right`}>Classes</th>
                       <th scope="col" className={`${thClass} text-right`}>Students</th>
-                      <th scope="col" className={`${thClass} text-right`}>Present</th>
+                      <th scope="col" className={`${thClass} text-right`}>Attended</th>
                       <th scope="col" className={`${thClass} w-[220px]`}>Attendance</th>
                       <th scope="col" className={thClass}>Status</th>
                     </tr>
@@ -739,7 +743,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                           <td className={`${tdClass} text-right tabular-nums text-text-secondary`}>{subject.total_classes}</td>
                           <td className={`${tdClass} text-right tabular-nums text-text-secondary`}>{subject.unique_students}</td>
                           <td className={`${tdClass} text-right tabular-nums text-text-secondary`}>
-                            {subject.present}/{subject.total_classes}
+                            {subject.attended}/{subject.considered}
                           </td>
                           <td className={tdClass}>
                             <div className="flex items-center gap-3">

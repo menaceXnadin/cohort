@@ -350,8 +350,19 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     });
   }, [filteredEvents, currentDate, currentView, weekStartOf, weekEndOf]);
 
+  // What to load: the month, plus the days of the shown week that fall in the next or previous one.
+  const month = moment(currentDate);
+  const monthStart = month.clone().startOf('month').format('YYYY-MM-DD');
+  const monthEnd = month.clone().endOf('month').format('YYYY-MM-DD');
+  const weekStart = weekStartOf(currentDate).format('YYYY-MM-DD');
+  const weekEnd = weekEndOf(currentDate).format('YYYY-MM-DD');
+  const loadStart = currentView === 'week' && weekStart < monthStart ? weekStart : monthStart;
+  const loadEnd = currentView === 'week' && weekEnd > monthEnd ? weekEnd : monthEnd;
+  const latestLoad = useRef(0);
+
   // Fetch events from API
   const fetchEvents = useCallback(async () => {
+    const load = ++latestLoad.current; // an older, slower answer must not replace a newer one
     setLoading(true);
     
     try {
@@ -363,14 +374,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
         return;
       }
 
-      // Determine date range based on current view
-      const startOfMonth = moment(currentDate).startOf('month').format('YYYY-MM-DD');
-      const endOfMonth = moment(currentDate).endOf('month').format('YYYY-MM-DD');
-      
-      const params = new URLSearchParams({
-        start_date: startOfMonth,
-        end_date: endOfMonth,
-      });
+      const params = new URLSearchParams({ start_date: loadStart, end_date: loadEnd });
 
       const apiUrl = `/api/calendar/events?${params.toString()}`;
 
@@ -413,6 +417,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
         })
       );
 
+      if (load !== latestLoad.current) return;
       setEvents(eventsWithSessions);
 
       // Format events for calendar display 
@@ -491,12 +496,13 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       }>);
 
     } catch (error) {
+      if (load !== latestLoad.current) return;
       console.error('❌ Error fetching events:', error);
       setSnackbar({ open: true, message: 'Could not load calendar events.', severity: 'error' });
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) setLoading(false);
     }
-  }, [currentDate, user?.role]);
+  }, [loadStart, loadEnd, user?.role]);
 
   // Fetch sessions for a specific event
   const fetchEventSessions = async (eventId: number) => {
@@ -1251,25 +1257,31 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
   }, [fetchEvents]);
 
   // ---------- Presentation-only derived data (side panel) ----------
+  // The panel is about the month, also when the shown week reaches into another one.
+  const monthEvents = useMemo(
+    () => events.filter(ev => ev.start_date <= monthEnd && (ev.end_date || ev.start_date) >= monthStart),
+    [events, monthStart, monthEnd],
+  );
+
   const upcomingEvents = useMemo(() => {
     const today = moment().format('YYYY-MM-DD');
-    return [...events]
+    return [...monthEvents]
       .filter(ev => (ev.end_date || ev.start_date) >= today)
       .filter(ev => filterType === 'all' || ev.event_type?.toLowerCase() === filterType.toLowerCase())
       .sort((a, b) =>
         a.start_date.localeCompare(b.start_date) || (a.start_time || '').localeCompare(b.start_time || '')
       )
       .slice(0, 6);
-  }, [events, filterType]);
+  }, [monthEvents, filterType]);
 
   const eventTypeCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    events.forEach(ev => {
+    monthEvents.forEach(ev => {
       const type = ev.event_type?.toLowerCase();
       if (type) counts[type] = (counts[type] || 0) + 1;
     });
     return counts;
-  }, [events]);
+  }, [monthEvents]);
 
   const snackbarTone = SNACKBAR_TONES[snackbar.severity] || SNACKBAR_TONES.info;
   const SnackbarIcon = snackbarTone.icon;
@@ -1502,7 +1514,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               </Button>
               <h2 className="ml-2 text-section-title text-text-primary">{formatDisplayDate()}</h2>
               <span className="ml-2 hidden items-center rounded-full bg-surface-subtle px-2 py-0.5 text-caption tabular-nums text-text-muted sm:inline-flex">
-                {filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'}
+                {viewFilteredEvents.length} {viewFilteredEvents.length === 1 ? 'event' : 'events'}
               </span>
             </div>
 
@@ -2075,7 +2087,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                 ...EVENT_TYPE_FILTERS,
               ].map(opt => {
                 const selected = filterType === opt.value;
-                const count = opt.value === 'all' ? events.length : eventTypeCounts[opt.value] || 0;
+                const count = opt.value === 'all' ? monthEvents.length : eventTypeCounts[opt.value] || 0;
                 return (
                   <button
                     key={opt.value}
