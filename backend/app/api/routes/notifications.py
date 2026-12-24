@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, literal, update, desc
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from app.core.clock import utc_now
+from app.core.clock import app_today, utc_now
 
 from app.core.database import get_db
 from app.api.dependencies import get_current_user, get_student_for_user, has_role, require_admin_role, require_permission
@@ -13,6 +13,7 @@ from app.models import User, Student, Admin, Faculty
 from app.models.notifications import EnhancedNotification, NotificationReadReceipt, NotificationScope
 from app.schemas.notifications import NotificationCreate, BulkNotificationResponse
 from app.services import email_outbox
+from app.services.class_sessions import studying_on
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +105,7 @@ async def create_simple_notification(
         if data["target_faculty_id"] is None:
             raise HTTPException(status_code=400, detail="Choose a faculty for this notification")
         data["target_user_id"] = None
-        where = [Student.faculty_id == data["target_faculty_id"]]
+        where = [Student.faculty_id == data["target_faculty_id"], studying_on(app_today())]
         if data["target_semester"] is not None:
             where.append(Student.semester == data["target_semester"])
         recipients_count = (await db.execute(select(func.count(Student.id)).where(*where))).scalar_one()

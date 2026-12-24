@@ -134,7 +134,7 @@ superseded; 410 = retired.
 | GET | /students/ | auth | `skip`,`limit` (1–1000). Admin: all. Teacher: only cohorts they teach. Student: only self |
 | GET | /students/{student_id} | auth | One student. Teachers: only cohorts they teach. Students: only their own |
 | POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique |
-| PUT | /students/{student_id} | auth→admin/self | Admin: any field, validated. Student: own contact fields only (phone_number, emergency_contact, profile_image_url). A changed protected field → 403. Changing faculty or semester moves the student from today and keeps the old class in their history; `correct_mistake: true` changes it without recording a move |
+| PUT | /students/{student_id} | auth→admin/self | Admin: any field, validated. Student: own contact fields only (phone_number, emergency_contact, profile_image_url). A changed protected field → 403. Changing faculty or semester moves the student from today and keeps the old class in their history; `correct_mistake: true` changes it without recording a move. `graduated_on: null` undoes a graduation |
 | GET | /students/{student_id}/class-history | auth+scope | `{periods: [{faculty_id, faculty_name, semester, start_date, end_date, reason, changed_by}]}`, current class first (`end_date` null) |
 | DELETE | /students/{student_id} | admin | Default deactivates the login. `?hard=true` deletes only when there are no attendance records (409 otherwise) |
 | GET | /students/{student_id}/notes | admin/teacher+scope | Staff notes, newest first (`skip`, `limit` 1–200): `[{id, note, author_name, created_at}]`. Students get 403 |
@@ -142,7 +142,7 @@ superseded; 410 = retired.
 | GET | /students/{student_id}/face | admin | Face enrolment status, template poses and the last 50 enrolment events (face-verification.md §8) |
 | POST | /students/{student_id}/face/reset | admin | `{reason}` (≥3 chars, else 400 `reason_required`). Deletes the templates; status `reset`, so the student can enrol again |
 
-Student payloads never contain embeddings: `face_encoding` is always `null`. They carry `face_registered`, `face_registered_at` and `face_enrollment_status` (`none` / `enrolled` / `reset` / `deleted`).
+Student payloads never contain embeddings: `face_encoding` is always `null`. They carry `face_registered`, `face_registered_at` and `face_enrollment_status` (`none` / `enrolled` / `reset` / `deleted`), and `graduated_on` (null until the student graduates).
 
 ### 2.3 Admins — `routes/admins.py`
 | Method | Path | Guard | Purpose |
@@ -170,12 +170,20 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | DELETE | /teachers/{teacher_id}/assignments/{schedule_id} | admin | Unassign: sets `teacher_id = NULL` (204) |
 | GET | /teachers/schedules/unassigned | admin | Schedule rows without a teacher (`faculty_id`,`semester`) |
 
+### 2.4a Promotions — `routes/promotions.py` — `api.promotions`
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /promotions/{faculty_id} | admin | What promoting today would do: `{faculty_id, faculty_name, duration_semesters, classes: [{semester, to_semester, students}], total_students, warnings: [{code, message}]}`. `to_semester` null = graduates |
+| GET | /promotions/{faculty_id}/students | admin | `semester`, `search`, `skip`, `limit` (1–200). `{total, students: [{id, student_id, name}]}`, to choose who repeats |
+| POST | /promotions/{faculty_id} | admin (`manage_students`) | `{repeating_student_ids, expected_students, accepted_warnings}` → `{promoted, graduated, repeating}`. 409 `confirm_promotion` (`details.warnings`) or `students_changed`; 400 `unknown_students` (domain-rules.md §3b) |
+
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /faculties/ | **public** | List faculties |
+| GET | /faculties/ | **public** | List faculties, with `duration_semesters` |
 | POST | /faculties/ | admin | Create faculty |
 | GET | /faculties/{faculty_id}/cascade-preview | admin | What a delete would remove or block |
+| PATCH | /faculties/{faculty_id} | admin (`manage_academics`) | `{duration_semesters}` (1–8) |
 | DELETE | /faculties/{faculty_id} | admin | 409 if students, attendance, events or targeted notifications reference it. `?force=true` also removes unused subjects and schedules |
 
 ### 2.6 Subjects and legacy classes — `routes/subjects.py`, `routes/classes.py` — `api.subjects`, `api.classes`

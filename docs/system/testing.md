@@ -42,6 +42,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_routes_*.py` | HTTP integration per route group (attendance, teacher, student/face, terms/calendar) |
 | `tests/test_routes_auth.py` | Sign-in sessions, logout, refresh, login throttle, change and reset password |
 | `tests/domain/test_cohort_history.py` | A student who changes class keeps counting in the old one up to that day: class lists, finalizer, unrecorded list, metrics |
+| `tests/test_promotion.py` | Promoting a faculty: moves, graduates, repeaters, undo, warnings, refusals, permissions, faculty length |
 | `tests/test_email.py` | Email off by default, reset by email, retries, who gets a notification, ordering, purge (fake mail server) |
 | `tests/test_permissions.py` | Every admin write names a permission (allowlist with reasons), view-only admins, reset links, managing admins |
 | `tests/test_audit_log.py` | Change log: actor, old and new values, deletes, rollbacks, no secrets, filters and paging |

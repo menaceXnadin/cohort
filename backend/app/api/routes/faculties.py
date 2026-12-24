@@ -6,7 +6,7 @@ from app.services import audit_log
 from app.core.database import get_db
 from app.models import Faculty, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession, StudentCohortPeriod
 from app.models.notifications import EnhancedNotification
-from app.schemas import FacultyCreate, FacultyOut
+from app.schemas import FacultyCreate, FacultyOut, FacultyUpdate
 from app.api.dependencies import require_admin_role, require_permission
 from app.core import permissions
 
@@ -50,6 +50,23 @@ async def create_faculty(
     await db.commit()
     await db.refresh(new_faculty)
     return new_faculty
+
+
+@router.patch("/{faculty_id}", response_model=FacultyOut)
+async def update_faculty(
+    faculty_id: int,
+    body: FacultyUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(require_permission(permissions.MANAGE_ACADEMICS)),
+):
+    """Set how many semesters the faculty has; students in the last one graduate at promotion."""
+    faculty = await db.get(Faculty, faculty_id)
+    if not faculty:
+        raise HTTPException(status_code=404, detail="Faculty not found")
+    faculty.duration_semesters = body.duration_semesters
+    await db.commit()
+    await db.refresh(faculty)
+    return faculty
 
 
 async def _attendance_reference_count(db: AsyncSession, faculty_id: int) -> int:

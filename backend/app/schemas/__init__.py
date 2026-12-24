@@ -372,8 +372,12 @@ class FacultyCreate(BaseModel):
     code: str  # Required for creation
     description: Optional[str] = None
 
+class FacultyUpdate(BaseModel):
+    duration_semesters: int = Field(ge=1, le=8)
+
 class FacultyOut(FacultyBase):
     id: int
+    duration_semesters: int
     created_at: datetime
     class Config:
         from_attributes = True

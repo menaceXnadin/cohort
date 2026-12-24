@@ -311,7 +311,7 @@ class StudentMetrics:
 async def _load_student(db, student_id: int) -> Any:
     row = (await db.execute(
         select(Student.id, Student.faculty_id, Student.semester, Student.enrolled_on, Student.cohort_since,
-               Student.created_at, Student.student_id, User.full_name, User.is_active)
+               Student.graduated_on, Student.created_at, Student.student_id, User.full_name, User.is_active)
         .join(User, User.id == Student.user_id, isouter=True)
         .where(Student.id == student_id)
     )).first()
@@ -554,7 +554,7 @@ async def _batch_subject_counts(
     if term is not None:
         ctx = TermContext(term=term, state=ctx.state, current_term=ctx.current_term)
     stmt = (select(Student.id, Student.faculty_id, Student.semester, Student.enrolled_on, Student.cohort_since,
-                   Student.created_at, User.is_active)
+                   Student.graduated_on, Student.created_at, User.is_active)
             .join(User, User.id == Student.user_id, isouter=True))
     # Student scope as WHERE clauses on ``students``: reused by the records query below so no id
     # list is ever expanded into bind parameters (asyncpg caps a statement at 32,767).
@@ -834,7 +834,7 @@ async def compute_cohort_subject_metrics(
     in_class = roster_conditions(faculty_id, semester, last_day)
     roster = (await db.execute(
         select(Student.id, Student.student_id, User.full_name, Student.faculty_id, Student.semester,
-               Student.enrolled_on, Student.cohort_since, Student.created_at)
+               Student.enrolled_on, Student.cohort_since, Student.graduated_on, Student.created_at)
         .join(User, User.id == Student.user_id)
         .where(*in_class)
         .order_by(User.full_name, Student.id)

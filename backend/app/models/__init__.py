@@ -100,6 +100,7 @@ class Faculty(Base):
     name = Column(String, unique=True, nullable=False)
     code = Column(String(50), unique=True, nullable=True)  # Faculty code for student IDs (e.g., CSCI, ITEC)
     description = Column(Text)
+    duration_semesters = Column(Integer, nullable=False, default=8, server_default=text("8"))  # the last one graduates
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     # Relationships
     # The DB decides (students_faculty_id_fkey is NO ACTION -> faculty with students cannot be deleted).
@@ -134,6 +135,8 @@ class Student(Base):
     enrolled_on = Column(Date, nullable=True)
     # Date the student joined the current cohort (faculty_id + semester); set when an admin changes either.
     cohort_since = Column(Date, nullable=True)
+    # First day on no class list any more; faculty_id and semester keep the last class.
+    graduated_on = Column(Date, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     

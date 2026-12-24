@@ -572,8 +572,9 @@ async def get_student_today_schedule(
     server-computed check-in window. Empty between terms and on holidays. ``term_state`` and
     ``day_status`` are on every item, in the ``X-Term-State``/``X-Day-Status`` headers and at the
     top level with ``?envelope=true``. The legacy ``?day=`` parameter is ignored (server clock)."""
-    if current_student.faculty_id is None:
-        # No cohort assigned: nothing is scheduled for this student.
+    graduated = current_student.graduated_on is not None and current_student.graduated_on <= app_now().date()
+    if current_student.faculty_id is None or graduated:
+        # No class (never assigned, or graduated): nothing is scheduled for this student.
         if envelope:
             term_state = (await get_term_context(db)).state
             return TodayScheduleEnvelope(date=app_now().date().isoformat(), term_state=term_state,

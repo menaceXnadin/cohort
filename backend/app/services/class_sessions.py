@@ -246,12 +246,13 @@ def is_enrolled_for(
     session_faculty_id: int,
     session_semester: int,
     session_date: date,
+    graduated_on: Optional[date] = None,
 ) -> bool:
-    """Rule §13.7 roster membership: same cohort, active user, and
+    """Rule §13.7 roster membership: same cohort, active user, not graduated, and
     ``session_date >= max(enrollment_start, coalesce(cohort_since, enrollment_start))``."""
     if student_faculty_id != session_faculty_id or student_semester != session_semester:
         return False
-    if user_active is False:
+    if user_active is False or (graduated_on is not None and session_date >= graduated_on):
         return False
     start = enrollment_start or _MIN_DATE
     if cohort_since is not None and cohort_since > start:
@@ -318,6 +319,11 @@ def roster_start_sql(student: Any = Student):
     return func.greatest(es, func.coalesce(student.cohort_since, es))
 
 
+def studying_on(day: Any, student: Any = Student):
+    """Not graduated yet on ``day``."""
+    return or_(student.graduated_on.is_(None), student.graduated_on > day)
+
+
 def session_end_sql():
     """``session_date + end_time`` (timestamp without tz = APP_TIMEZONE wall clock)."""
     return ClassSession.session_date + ClassSession.end_time
@@ -329,7 +335,7 @@ def roster_conditions(faculty_id: Any, semester: Any, session_date: Any) -> list
     now_in = aliased(Student)
     members = union_all(
         select(now_in.id).where(now_in.faculty_id == faculty_id, now_in.semester == semester,
-                                roster_start_sql(now_in) <= session_date),
+                                roster_start_sql(now_in) <= session_date, studying_on(session_date, now_in)),
         select(StudentCohortPeriod.student_id).where(*_was_in_class(faculty_id, semester, session_date)),
     )
     return [
@@ -350,7 +356,7 @@ def cohort_roster_exists_sql():
     active = func.coalesce(User.is_active, True).is_(True)
     now_in = select(Student.id).join(User, User.id == Student.user_id).where(
         Student.faculty_id == ClassSession.faculty_id, Student.semester == ClassSession.semester,
-        active, roster_start_sql() <= ClassSession.session_date)
+        active, roster_start_sql() <= ClassSession.session_date, studying_on(ClassSession.session_date))
     was_in = (
         select(StudentCohortPeriod.id)
         .join(Student, Student.id == StudentCohortPeriod.student_id)
@@ -380,13 +386,14 @@ async def cohort_roster_ranges(db, start: date, end: date) -> dict[tuple[int, in
     cohort has an enrolled, active student (two grouped queries)."""
     active = func.coalesce(User.is_active, True).is_(True)
     out: dict[tuple[int, int], list[tuple[date, date]]] = {}
-    for f, sem, first in (await db.execute(
-        select(Student.faculty_id, Student.semester, func.min(roster_start_sql()))
+    last_day = func.coalesce(Student.graduated_on - 1, literal(end, Date))
+    for f, sem, last, first in (await db.execute(
+        select(Student.faculty_id, Student.semester, last_day, func.min(roster_start_sql()))
         .join(User, User.id == Student.user_id)
         .where(Student.faculty_id.isnot(None), active)
-        .group_by(Student.faculty_id, Student.semester)
+        .group_by(Student.faculty_id, Student.semester, Student.graduated_on)
     )).all():
-        out.setdefault((f, sem), []).append((first, end))
+        out.setdefault((f, sem), []).append((first, last))
     period = StudentCohortPeriod
     for f, sem, last, first in (await db.execute(
         select(period.faculty_id, period.semester, period.end_date,
@@ -1366,6 +1373,7 @@ __all__ = [
     "time_slot_label",
     "enrollment_start_sql",
     "roster_start_sql",
+    "studying_on",
     "session_end_sql",
     "roster_conditions",
     "session_roster_ids",

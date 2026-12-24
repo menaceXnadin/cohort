@@ -49,6 +49,7 @@ from app.services.class_sessions import (
     lock_session,
     resolve_session_for,
     roster_conditions,
+    studying_on,
     session_end_at,
     session_is_not_future,
     session_start_at,
@@ -1267,7 +1268,8 @@ async def send_teacher_notification(
         select(Student).where(
             and_(
                 Student.faculty_id == schedule.faculty_id,
-                Student.semester == notification_data.semester
+                Student.semester == notification_data.semester,
+                studying_on(app_today()),
             )
         )
     )

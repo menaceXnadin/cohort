@@ -99,6 +99,7 @@ async def get_all_students(
                 "semester": getattr(student, "semester", 1),
                 "year": getattr(student, "year", 1),
                 "batch": getattr(student, "batch", 2025),
+                "graduated_on": student.graduated_on.isoformat() if student.graduated_on else None,
                 "phone_number": student.phone_number or "",
                 "emergency_contact": student.emergency_contact or "",
                 "profile_image_url": getattr(student, "profile_image_url", ""),
@@ -445,6 +446,8 @@ async def update_student(
         # unless the admin says the old value was simply wrong.
         new_faculty_id = faculty.id if faculty is not None else student.faculty_id
         new_semester = semester if semester is not None else student.semester
+        if 'graduated_on' in student_data and student_data['graduated_on'] is None:
+            student.graduated_on = None  # undo a graduation
         if student_data.get('enrolled_on') and student.enrolled_on is not None:
             await cohort_history.move_first_start(db, student.id, student.enrolled_on)
         if (new_faculty_id, new_semester) != (student.faculty_id, student.semester):

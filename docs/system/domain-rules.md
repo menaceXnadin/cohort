@@ -86,6 +86,13 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - Metrics attribute unrecorded and cancelled sessions per stay. Teacher analytics for a finished term list the class as it was on the term's last day.
 - Moves made before `y20261224_cohort_history` were not recorded.
 
+## 3b. Promotion and graduation (`promotion`)
+- A faculty lasts `faculties.duration_semesters` semesters (1–8, default 8).
+- **Promoting a faculty** (`POST /promotions/{faculty_id}`, `manage_students`) moves every active student to the next semester from today, as a normal move (§3a, reason `promoted`). Students in the last semester graduate. Students named as repeating stay where they are.
+- **It asks before doing something unusual.** Without the matching `accepted_warnings` it returns 409 `confirm_promotion` when a term is still running (`term_in_progress`) or the faculty was promoted in the last 60 days (`recently_promoted`). It returns 409 `students_changed` when the number of students isn't the one the admin saw. The faculty row is locked, so two promotions can't both run.
+- **Graduates** (`students.graduated_on`) are off every class list, check-in, class notification and automatic absence from that date. They keep their login, records and last class.
+- **Undo:** `graduated_on: null` on `PUT /students/{id}` puts one student back. There is no undo for a whole faculty.
+
 ## 4. Class sessions (`class_sessions` table and service)
 - **Columns:** `schedule_id` (SET NULL on schedule delete), snapshot columns (`subject_id`, `faculty_id`, `semester`, `term_id`, `session_date`, `start_time`, `end_time`, `teacher_id`), `status`, `kind` (`regular` or `makeup`), `attendance_taken_at`, `submitted_at`/`submitted_by`, `finalized_at`, `cancelled_at`/`cancelled_by`/`cancellation_reason`, `cancelled_by_event_id`, `review_required`/`review_reason`.
 - **Uniqueness:**

@@ -41,12 +41,20 @@ def move_student(db, student: Student, *, faculty_id: Optional[int], semester: i
     """Put the student in another class from ``on``; the day before is the last one in the old class.
     Nothing is remembered for a class the student hadn't spent a full day in."""
     start, last_day = current_start(student), on - timedelta(days=1)
+    if student.graduated_on is not None:  # coming back: the old class ended at graduation
+        last_day = min(last_day, student.graduated_on - timedelta(days=1))
     if student.faculty_id is not None and start is not None and start <= last_day:
         db.add(StudentCohortPeriod(student_id=student.id, faculty_id=student.faculty_id, semester=student.semester,
                                    start_date=start, end_date=last_day, reason=reason, changed_by=actor_id))
     student.faculty_id = faculty_id
     student.semester = semester
     student.cohort_since = on
+    student.graduated_on = None
+
+
+def graduate_student(student: Student, *, on: date) -> None:
+    """Off every class list from ``on``. The login, the records and the last class stay."""
+    student.graduated_on = on
 
 
 async def move_first_start(db, student_id: int, enrolled_on: date) -> None:
@@ -65,7 +73,7 @@ async def move_first_start(db, student_id: int, enrolled_on: date) -> None:
 async def load_stays(db, students: Sequence[Any], *scope: Any, start: date, end: date) -> dict[int, list[Stay]]:
     """Every class each student was in between ``start`` and ``end``, oldest first.
 
-    ``students`` need ``id, faculty_id, semester, enrolled_on, cohort_since, created_at``; ``scope`` are
+    ``students`` need ``id, faculty_id, semester, enrolled_on, cohort_since, created_at, graduated_on``; ``scope`` are
     the WHERE conditions on ``students`` that selected them (no id list travels to the database)."""
     enrolled = {s.id: enrollment_start_for(s.enrolled_on, s.created_at) for s in students}
     stays: dict[int, list[Stay]] = defaultdict(list)
@@ -81,7 +89,8 @@ async def load_stays(db, students: Sequence[Any], *scope: Any, start: date, end:
             stays[sid].append(Stay(faculty_id, semester, _latest(first, enrolled[sid]), last))
     for s in students:
         if s.faculty_id is not None:
-            stays[s.id].append(Stay(s.faculty_id, s.semester, current_start(s), None))
+            last = s.graduated_on - timedelta(days=1) if s.graduated_on else None
+            stays[s.id].append(Stay(s.faculty_id, s.semester, current_start(s), last))
     return stays
 
 
@@ -98,7 +107,9 @@ async def history(db, student: Student) -> list[dict[str, Any]]:
     start = current_start(student)
     return [{
         "faculty_id": student.faculty_id, "faculty_name": name, "semester": student.semester,
-        "start_date": start.isoformat() if start else None, "end_date": None, "reason": None, "changed_by": None,
+        "start_date": start.isoformat() if start else None,
+        "end_date": (student.graduated_on - timedelta(days=1)).isoformat() if student.graduated_on else None,
+        "reason": "graduated" if student.graduated_on else None, "changed_by": None,
     }] + [{
         "faculty_id": p.faculty_id, "faculty_name": faculty, "semester": p.semester,
         "start_date": p.start_date.isoformat(), "end_date": p.end_date.isoformat(),

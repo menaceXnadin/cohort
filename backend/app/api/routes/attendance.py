@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import Date, and_, func, literal, or_, select, true
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import (
@@ -250,7 +250,7 @@ async def _roster_sizes(db: AsyncSession, keys: Iterable[tuple[int, int, date]])
     active = func.coalesce(User.is_active, True).is_(True)
     period = StudentCohortPeriod
     days = [d for _, _, d in keys]
-    now_in = select(Student.faculty_id, Student.semester, roster_start_sql(), literal(None, Date)).where(
+    now_in = select(Student.faculty_id, Student.semester, roster_start_sql(), Student.graduated_on - 1).where(
         or_(*[and_(Student.faculty_id == f, Student.semester == s) for f, s in cohorts]))
     was_in = (
         select(period.faculty_id, period.semester, func.greatest(period.start_date, enrollment_start_sql()), period.end_date)

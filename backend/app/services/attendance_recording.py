@@ -614,6 +614,7 @@ async def student_self_checkin(
         session_faculty_id=session.faculty_id,
         session_semester=session.semester,
         session_date=session.session_date,
+        graduated_on=getattr(student, "graduated_on", None),
     ):
         raise _checkin_rejection("not_enrolled", "You are not enrolled in this class", 403, session_id=session.id)
     start_at, end_at = session_start_at(session.session_date, session.start_time), session_end_at(session.session_date, session.end_time)

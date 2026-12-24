@@ -11,7 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from app.services import audit_log
 from sqlalchemy.orm import selectinload
 from typing import List
+from app.core.clock import app_today
 from app.core.database import get_db
+from app.services.class_sessions import studying_on
 from app.core.security import aget_password_hash
 from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student, AttendanceRecord
 from app.schemas import TeacherCreate, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
@@ -436,7 +438,7 @@ async def get_teacher_assignments(
         # Count students in this faculty/semester
         student_count_query = select(func.count(Student.id)).where(
             Student.faculty_id == schedule.faculty_id,
-            Student.semester == schedule.semester
+            Student.semester == schedule.semester, studying_on(app_today())
         )
         student_count_result = await db.execute(student_count_query)
         student_count = student_count_result.scalar_one()
@@ -538,7 +540,7 @@ async def assign_teacher_to_subject(
     # Count students
     student_count_query = select(func.count(Student.id)).where(
         Student.faculty_id == schedule.faculty_id,
-        Student.semester == schedule.semester
+        Student.semester == schedule.semester, studying_on(app_today())
     )
     student_count_result = await db.execute(student_count_query)
     student_count = student_count_result.scalar_one()
@@ -649,7 +651,7 @@ async def get_unassigned_schedules(
         # Count students
         student_count_query = select(func.count(Student.id)).where(
             Student.faculty_id == schedule.faculty_id,
-            Student.semester == schedule.semester
+            Student.semester == schedule.semester, studying_on(app_today())
         )
         student_count_result = await db.execute(student_count_query)
         student_count = student_count_result.scalar_one()
