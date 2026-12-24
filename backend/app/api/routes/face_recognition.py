@@ -24,7 +24,7 @@ from app.core.database import get_db
 from app.models import AttendanceRecord, ChallengePurpose, ClassSession, Student, User
 from app.schemas import AttendanceRecord as AttendanceRecordSchema
 from app.schemas import FaceRecognitionResponse
-from app.services import face_gallery, face_math
+from app.services import face_gallery, face_math, face_queue
 from app.services.domain_errors import DomainError, not_found
 from app.services.face_challenges import challenge_payload, create_challenge
 from app.services.face_policy import FacePolicy, get_face_policy
@@ -214,6 +214,13 @@ async def mark_attendance_with_face(
             detail={"code": "internal_error", "message": "Error processing face check-in; please try again"},
         )
     return FaceCheckinResponse(**result.as_dict())
+
+
+@router.get("/checkin-progress")
+async def get_checkin_progress(current_student: Student = Depends(get_current_student)):
+    """Where the student's own check-in is in the line for the face engine, while
+    ``mark-attendance`` is still running: ``{state: idle|waiting|checking, ahead, estimated_seconds}``."""
+    return face_queue.progress(current_student.id)
 
 
 @router.post("/challenge")

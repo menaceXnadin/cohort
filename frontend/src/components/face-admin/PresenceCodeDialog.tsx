@@ -21,6 +21,7 @@ import { Spinner } from '@/components/feedback/LoadingState';
 import { MessageBar } from '@/components/attendance-admin/shared';
 import { api, parseApiError, type PresenceCodeInfo } from '@/integrations/api/client';
 import { cn } from '@/lib/utils';
+import CheckinCount from './CheckinCount';
 import { formatClock } from './faceLabels';
 
 /* -------------------------------------------------------------------------- */
@@ -321,6 +322,14 @@ const PresenceCodeView: React.FC<PresenceCodeViewProps> = ({
                     </span>
                   )}
                 </div>
+              )}
+
+              {data.window?.state !== 'not_open' && (
+                <CheckinCount
+                  sessionId={sessionId}
+                  size={isFullscreen ? 'projector' : 'panel'}
+                  className="text-center md:text-left"
+                />
               )}
 
               {!data.required && (

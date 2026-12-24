@@ -547,6 +547,23 @@ export interface PresenceCodeInfo {
   end_time?: string | null;
 }
 
+/** `GET /attendance/sessions/{id}/checkin-count` (teacher of the session / admin). */
+export interface CheckinCountInfo {
+  session_id: number;
+  roster_size: number;
+  /** Present or late so far, marked by themselves or by staff. */
+  checked_in: number;
+  late: number;
+  on_leave: number;
+}
+
+/** `GET /face-recognition/checkin-progress`: the student's own check-in while it runs. */
+export interface CheckinProgress {
+  state: 'idle' | 'waiting' | 'checking';
+  ahead: number;
+  estimated_seconds: number | null;
+}
+
 export interface FaceAttempt {
   id: number;
   student_id: number;
@@ -1898,6 +1915,11 @@ export const api = {
       };
     },
 
+    /** Where the student's running check-in is in the line for the face engine. */
+    getCheckinProgress: async (): Promise<CheckinProgress> => {
+      return apiRequest('/face-recognition/checkin-progress');
+    },
+
     /** The logged-in student's enrolment state. */
     getEnrollment: async (): Promise<FaceEnrollmentStatus> => {
       return apiRequest('/face-recognition/enrollment');
@@ -2607,6 +2629,11 @@ export const api = {
     /** Current rotating check-in code for a session (teacher of the session / admin). */
     getPresenceCode: async (sessionId: number): Promise<PresenceCodeInfo> => {
       return apiRequest(`/attendance/sessions/${sessionId}/presence-code`);
+    },
+
+    /** How many of the class are here so far (teacher of the session / admin). */
+    getCheckinCount: async (sessionId: number): Promise<CheckinCountInfo> => {
+      return apiRequest(`/attendance/sessions/${sessionId}/checkin-count`);
     },
 
     /** Face check-in attempts for a session, newest first (teacher of the session / admin). */

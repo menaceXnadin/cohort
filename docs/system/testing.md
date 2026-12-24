@@ -53,6 +53,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_audit_log.py` | Change log: actor, old and new values, deletes, rollbacks, no secrets, filters and paging |
 | `tests/test_routes_access.py` | Who can read what: student and teacher scoping, notes, settings, analytics, notification targeting |
 | `tests/test_face_gallery.py` | 1:N face search follows registrations and deletions; no database connection is held while the engine works |
+| `tests/test_checkin_live.py` | The line for the face engine (order, estimate, `checkin-progress`) and the class count (`checkin-count`) |
 | `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, lock-out, attempts log, challenges, presence-code and attempts endpoints |
 | `tests/test_face_enrollment.py` | Enrolment, deletion, admin reset, duplicate and spoof blocking, student payload privacy |
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py` | Pure face helpers, rotating codes, policy parsing and validation |

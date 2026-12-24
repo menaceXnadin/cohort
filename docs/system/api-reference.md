@@ -280,6 +280,7 @@ Rules: domain-rules.md §5b. A request is `{id, leave_type, start_date, end_date
 | POST | /attendance/sessions/{session_id}/uncancel | staff (owner) | Restore (`{reason}`) |
 | POST | /attendance/sessions/{session_id}/clear-review | admin | Clear `review_required` (`{reason}`) |
 | GET | /attendance/sessions/{session_id}/presence-code | staff (owner) | Current rotating check-in code + QR deep link (§3.11). 403 `not_session_teacher`, 404 `session_not_found`, 409 `not_today` / `session_cancelled` |
+| GET | /attendance/sessions/{session_id}/checkin-count | staff (owner) | Live count `{session_id, roster_size, checked_in, late, on_leave}`; `checked_in` = present or late (§3.11) |
 | GET | /attendance/sessions/{session_id}/face-attempts | staff (owner) | Face check-in attempts, newest first (max 200), with a summary over all attempts (§3.11) |
 | PATCH | /attendance/records/{record_id}/metrics-exclusion | admin | `{excluded, reason}`, audited |
 | GET | /attendance/records/{record_id}/audit | staff | Audit trail (teacher: own sessions only) |
@@ -335,6 +336,7 @@ The rules are in [face-verification.md](face-verification.md). Model work always
 | GET | /face-recognition/policy | auth | Public face policy subset (what the UI must collect) |
 | POST | /face-recognition/challenge | student | Single-use liveness challenge `{purpose: checkin|enrolment, session_id?, subject_id?, schedule_id?}` → §6 payload. 400 `invalid_purpose`, 409 `no_registered_face` (check-in), 404 `session_not_found` |
 | POST | /face-recognition/mark-attendance | student | Self check-in with frames + challenge + presence code (§3.1) |
+| GET | /face-recognition/checkin-progress | student | Place of the own running check-in in the line for the engine: `{state: idle\|waiting\|checking, ahead, estimated_seconds (or null)}` |
 | POST | /face-recognition/verify-identity | student | Legacy identity check (1..frames_max frames, most frontal matched). `{matched, confidence_score (0.0 unless matched), message, code, quality_issues, retry_after_seconds}`; 400 `no_registered_face`. Logged and rate-limited like check-in |
 | GET | /face-recognition/enrollment | student | Own enrolment state `{status, can_enroll, registered_at, model, template_count, consent_at, message}` |
 | POST | /face-recognition/register-face-multi | student | Enrol `{images[], consent, challenge_id?}` (§3.12) |
@@ -844,6 +846,11 @@ The numbers above are only examples. Read the real values from this endpoint (or
   "subject_name": "Data Structures", "start_time": "10:00", "end_time": "11:00" }
 ```
 The code rotates every period; check-in accepts the current and the previous code.
+
+`GET /attendance/sessions/{id}/checkin-count`:
+```jsonc
+{ "session_id": 345, "roster_size": 60, "checked_in": 42, "late": 3, "on_leave": 1 }  // late is part of checked_in
+```
 
 `GET /attendance/sessions/{id}/face-attempts`:
 ```jsonc

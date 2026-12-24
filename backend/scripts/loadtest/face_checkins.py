@@ -5,8 +5,8 @@ Usage (from backend/)::
     venv/Scripts/python.exe -m scripts.loadtest.face_checkins [--students 60]
 
 A whole class sends its check-in at the same moment to a real server process with the real face
-engine, on a throwaway database (``attendancedb_load_gw9``, dropped afterwards). Meanwhile somebody
-else opens a page once a second. Everyone uses the same sample face, so this measures speed only.
+engine, on a throwaway database (``attendancedb_load_gw9``, dropped afterwards), and asks for its
+place in the line every two seconds, as the check-in page does. Meanwhile somebody else opens a page once a second. Everyone uses the same sample face, so this measures speed only.
 """
 from __future__ import annotations
 
@@ -120,6 +120,8 @@ async def measure(session: int, users: list[int], admin: int, frames: list[str])
             except httpx.TransportError:
                 await asyncio.sleep(0.5)
         pages, outcomes, done = [], [], asyncio.Event()
+        places: dict[int, list[tuple[float, int]]] = {}  # user -> (when, seconds left it was told)
+        guesses: list[float] = []  # told minus real, seconds
 
         async def open_page() -> None:
             started = time.perf_counter()
@@ -133,13 +135,25 @@ async def measure(session: int, users: list[int], admin: int, frames: list[str])
                 await asyncio.sleep(1)
             await asyncio.gather(*opened)
 
+        async def ask_for_place(user: int) -> None:
+            while True:
+                res = await http.get("/api/face-recognition/checkin-progress", headers=headers(user, "student"))
+                left = res.json().get("estimated_seconds")
+                if left is not None:
+                    places.setdefault(user, []).append((time.perf_counter(), left))
+                await asyncio.sleep(2)
+
         async def check_in(user: int) -> None:
             started = time.perf_counter()
+            asking = asyncio.create_task(ask_for_place(user))
             res = await http.post("/api/face-recognition/mark-attendance", headers=headers(user, "student"),
                                   json={"frames": frames, "session_id": session, "challenge_id": f"load{user}"})
             body = res.json()
             code = "ok" if body.get("success") else f"{res.status_code} {body.get('code') or body.get('detail')}"
-            outcomes.append((time.perf_counter() - started, code))
+            finished = time.perf_counter()
+            outcomes.append((finished - started, code))
+            asking.cancel()
+            guesses.extend(at + left - finished for at, left in places.pop(user, []))
 
         await open_page()
         pages.clear()
@@ -154,6 +168,9 @@ async def measure(session: int, users: list[int], admin: int, frames: list[str])
     print(f"{len(users)} students at once: {codes}")
     print(f"  all done after {took:.0f} s = {len(users) / took:.1f} check-ins per second")
     print(f"  a student waited {statistics.median(waits):.0f} s (median), {waits[-1]:.0f} s at most")
+    if guesses:
+        print(f"  the waiting time shown was off by {statistics.median(abs(g) for g in guesses):.0f} s (median), "
+              f"{max(abs(g) for g in guesses):.0f} s at most")
     print(f"  other pages took {statistics.median(t for t, _ in pages) * 1000:.0f} ms (median), "
           f"{max(t for t, _ in pages) * 1000:.0f} ms at most; failed: {sum(1 for _, s in pages if s != 200)}")
 

@@ -58,8 +58,8 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `src/pages/` | Route screens (see §3). Not routed: `EnhancedAttendancePage`, `Index`, `ModernAcademicCalendar`, `RegisterPage`. `AcademicCalendarSettings` is embedded in Semester Setup |
 | `src/hooks/` | `useAttendancePolicy`, `useTimeRestrictions` (student check-in state), `useAttendanceData` (admin attendance page state), `useAcademicMetrics`, `useApiErrorHandler`, face-detection hooks, `use-toast`, `use-mobile`, `useTheme` |
 | `src/utils/` | `metricsDisplay.ts` (null-safe metrics and local dates), `timeRestrictions.ts` (check-in evaluation and rejection messages), `dateUtils.ts`, `developmentOverride.ts` |
-| `src/components/face/` | Student face capture: `CameraStage` (video tile, guide oval, prompts), `useCameraStream`, `capture.ts` (unmirrored ≤640 px JPEG frames), `PresenceCodeInput`, `FaceMessage`, `faceQueries.ts`, `enrolmentMessages.ts` |
-| `src/components/face-admin/` | Staff face tools: `PresenceCodeDialog` (QR + rotating code), `FaceAttemptsPanel`, `StudentFaceDialog` (status, history, reset), `FacePolicySettingsCard`, `FaceBadges`, `faceLabels.ts` |
+| `src/components/face/` | Student face capture: `CameraStage` (video tile, guide oval, prompts), `useCameraStream`, `capture.ts` (unmirrored ≤640 px JPEG frames), `PresenceCodeInput`, `CheckinWaiting` (place in the line), `FaceMessage`, `faceQueries.ts`, `enrolmentMessages.ts` |
+| `src/components/face-admin/` | Staff face tools: `PresenceCodeDialog` (QR + rotating code), `CheckinCount` (live count), `FaceAttemptsPanel`, `StudentFaceDialog` (status, history, reset), `FacePolicySettingsCard`, `FaceBadges`, `faceLabels.ts` |
 | `src/lib/` | `utils.ts` (`cn`), `mediapipe.ts` (asset base for the wasm runtime and the model) |
 | `src/config/api.ts` | `API_BASE_URL = '/api'` (same-origin, proxied). Only older code (notifications) uses it; prefer `api` |
 | `src/services/` | `mediaPipeService.ts`, `notificationService.ts` (direct `fetch`, older code) |
@@ -213,8 +213,8 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `leave` | `getMine`, `request`, `withdraw`, `getAll`, `get`, `decide`, `cancel` |
 | `exams` | `getClasses`, `get`, `save`, `remove`, `publish`, `fillSeats`, `decide`, `getRooms`, `saveRoom`, `deleteRoom`, `getMine`, `getTeaching` |
 | `results` | `getClasses`, `getSheet`, `saveMarks`, `submit`, `publish`, `sendBack`, `getMine`, `getForStudent`, `getUnpassed`, `getRetakeClasses`, `registerRetake`, `cancelRetake`, `getGradingRules`, `updateGradingRules` |
-| `faceRecognition` | `getPolicy`, `createChallenge({purpose})`, `markAttendance(frames, {subjectId?, sessionId?, scheduleId?, challengeId?, presenceCode?})` (returns a `FaceCheckinResult` with `code`, `quality_issues`, `retry_after_seconds`), `getEnrollment`, `enroll(images, {consent, challengeId})`, `deleteMyFace`; legacy `verifyIdentity`, `registerFace*`, `verifyFace`, `detectFaces` |
-| face (staff) | `sessions.getPresenceCode`, `sessions.getFaceAttempts`, `students.getFace`, `students.resetFace`, `systemSettings.getFacePolicy` / `updateFacePolicy` |
+| `faceRecognition` | `getPolicy`, `createChallenge({purpose})`, `markAttendance(frames, {subjectId?, sessionId?, scheduleId?, challengeId?, presenceCode?})` (returns a `FaceCheckinResult` with `code`, `quality_issues`, `retry_after_seconds`), `getCheckinProgress`, `getEnrollment`, `enroll(images, {consent, challengeId})`, `deleteMyFace`; legacy `verifyIdentity`, `registerFace*`, `verifyFace`, `detectFaces` |
+| face (staff) | `sessions.getPresenceCode`, `sessions.getCheckinCount`, `sessions.getFaceAttempts`, `students.getFace`, `students.resetFace`, `systemSettings.getFacePolicy` / `updateFacePolicy` |
 | `semesterConfig` | Typed terms API (`/admin/semester-config/`): `list`, `getCurrent`, `create`, `update`, `deactivate`. `semesterConfiguration` is the older untyped twin |
 | `attendancePolicy` | `get({force?})` reads `/system-settings/attendance-policy`, keeps a 5-minute in-module cache and deduplicates in-flight requests. `invalidate()` clears the cache |
 | `email` | `status()` (`/notifications/email-status`: is email on, queue length) |
@@ -304,7 +304,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 
 **Teacher (each page wraps itself in `TeacherSidebar`)**
 - `pages/TeacherDashboard.tsx`: today's classes, session cancel and restore (`SessionCancelDialog`), member `TermStateBanner`.
-- `pages/TeacherAttendancePage.tsx` (and the admin `SessionRegister`): "Show check-in code" (`PresenceCodeDialog`, today's non-cancelled sessions) and a collapsible "Face check-in attempts" panel. Subject, date and session picker, then the roster (`teacher.getSubjectStudentsWithAttendance`) and a changed-rows submit through `teacher.bulkMarkAttendance`. Handles `invalid_entries`, `confirm_held` (inline dialog) and `session_cancelled`, and respects `can_edit`.
+- `pages/TeacherAttendancePage.tsx` (and the admin `SessionRegister`): "Show check-in code" (`PresenceCodeDialog`) with a live "42 of 60 checked in" (`CheckinCount`), both for today's non-cancelled sessions, and a collapsible "Face check-in attempts" panel. Subject, date and session picker, then the roster (`teacher.getSubjectStudentsWithAttendance`) and a changed-rows submit through `teacher.bulkMarkAttendance`. Handles `invalid_entries`, `confirm_held` (inline dialog) and `session_cancelled`, and respects `can_edit`. Reloading the same register keeps the rows the teacher changed but hasn't saved.
 - `pages/TeacherSchedulePage.tsx` (weekly timetable), `pages/TeacherNotificationsPage.tsx` (inbox and send), `TeacherSubjectStudents`, `TeacherSubjectAnalytics`, `TeacherProfilePage` (details and `ChangePasswordForm`).
 
 **Student (each page wraps itself in `StudentSidebar`)**

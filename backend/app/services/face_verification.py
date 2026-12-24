@@ -209,8 +209,9 @@ async def _analyse_frames(db, *, student: Student, frames: list[str], policy: Fa
                       frames_min=frames_min, frames_max=policy.frames_max)
     # Ends the transaction (a used challenge stays used), which gives the database connection back:
     # a whole class may wait here, and must not take the connections every other page needs.
+    student_id = student.id
     await db.commit()
-    results = await insightface_service.aprocess_frames(frames, with_liveness=liveness)
+    results = await insightface_service.aprocess_frames(frames, with_liveness=liveness, owner=student_id)
     attempt.details["frames"] = _frame_details(results)
 
     # 7. quality

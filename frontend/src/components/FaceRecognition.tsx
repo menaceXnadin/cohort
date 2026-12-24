@@ -37,6 +37,7 @@ import {
 import { isFreshObservation, useRealFaceDetection, type FaceTrackingStatus } from '@/hooks/useRealFaceDetection';
 import { GUIDE, prefetchFaceDetector, type FaceObservation } from '@/services/mediaPipeService';
 import CameraStage, { StageBusy, type StageChip, type StageGuide, type StagePrompt } from '@/components/face/CameraStage';
+import CheckinWaiting from '@/components/face/CheckinWaiting';
 import FaceMessage from '@/components/face/FaceMessage';
 import PresenceCodeInput from '@/components/face/PresenceCodeInput';
 import { isCompletePresenceCode, normalizePresenceCode } from '@/components/face/presenceCode';
@@ -630,7 +631,7 @@ const FaceRecognition = ({
     guide = turnFeedback === 'done' ? 'aligned' : 'active';
     chip = { label: 'Capturing', tone: 'busy', pulse: true };
   } else if (phase === 'verifying') {
-    overlay = <StageBusy title="Checking…" detail="Verifying it's you and recording your attendance." />;
+    overlay = <CheckinWaiting />;
   }
 
   const progress =

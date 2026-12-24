@@ -43,10 +43,14 @@ insightface_service.liveness_available: bool      # anti-spoof ONNX models loade
 insightface_service.tolerance: float              # legacy; = settings.face_recognition_tolerance
 
 insightface_service.process_frames(frames_b64: list[str], *, with_liveness: bool) -> list[dict]   # sync, CPU
-await insightface_service.aprocess_frames(frames_b64, *, with_liveness)                          # same, in a worker thread
+await insightface_service.aprocess_frames(frames_b64, *, with_liveness, owner=None)              # same, in a worker thread
 ```
 
 `aprocess_frames` runs `process_frames` through `anyio.to_thread.run_sync` behind a module-level `CapacityLimiter(settings.face_max_concurrency)` (default 2). Routes must use the async variant; they must never call model code on the event loop. **Commit before calling it**, so that the request holds no database connection while it queues for the engine; otherwise a waiting class uses up the pool and every page hangs.
+
+**The line.** Calls beyond that limit wait, first come first served. `services/face_queue.py` only watches the line: `aprocess_frames` joins it, and `owner` (the student id, passed by the check-in) lets `GET /face-recognition/checkin-progress` answer `{state: idle | waiting | checking, ahead, estimated_seconds}` for that student's own check-in.
+- `ahead` counts every waiting job, registrations too. `estimated_seconds` is the time until the student's own check is done, from a running average of the seconds per frame; it is `null` until the first job after a start has finished.
+- It is kept in memory, so with several server processes each would only know its own line. The current setup runs one.
 
 Each frame result is a dict:
 
@@ -83,6 +87,7 @@ Pure helpers live in **`app/services/face_math.py`** (no model, importable every
 | Module | Role |
 |---|---|
 | `services/insightface_service.py` | Engine singleton: models, `process_frames` / `aprocess_frames`, legacy helpers |
+| `services/face_queue.py` | Who is waiting for the engine (`join`, `progress`) |
 | `services/face_liveness.py` | MiniFASNet ONNX runner, used only by the engine |
 | `services/face_math.py` | Pure helpers (above) |
 | `services/face_policy.py` | `FacePolicy`, `get_face_policy`, `build_face_policy`, `validation_errors` |
@@ -285,6 +290,7 @@ Used by the duplicate check and staff live recognition.
   - Response: `{session_id, code, digits, period_seconds, expires_in_seconds, server_time, required, checkin_path, window: {opens_at, closes_at, state}, subject_name, start_time, end_time}`.
   - `checkin_path` is `/student/attendance/mark?session=<id>&code=<code>`. The UI builds the QR from `window.location.origin + checkin_path` and refreshes when `expires_in_seconds` reaches 0.
 - **`GET /api/attendance/sessions/{session_id}/face-attempts`** (same guard): `{session_id, attempts: [{id, student_id, student_name, roll_number, outcome, counts_as_failure, similarity, liveness_score, created_at}], summary: {total, successes, failures, by_outcome}}`, newest first, at most 200.
+- **`GET /api/attendance/sessions/{session_id}/checkin-count`** (same guard): `{session_id, roster_size, checked_in, late, on_leave}`. `checked_in` = students of the class recorded present or late, by themselves or by staff. Numbers only, so it is safe on a projector.
 
 ## 10. Frontend
 - **Check-in** (`components/FaceRecognition.tsx`):
@@ -294,11 +300,14 @@ Used by the duplicate check and staff live recognition.
   4. Send one `mark-attendance` call with `frames`, `challenge_id` and `presence_code`.
 
   The presence code comes from the `?code=` URL parameter (a QR scan) or a 6-digit input. Every rejection code has a friendly message. `too_many_attempts` shows `retry_after_seconds`.
+
+  While `mark-attendance` runs, `components/face/CheckinWaiting.tsx` asks for the place in the line every 2 s: "You're in line: 12 ahead of you, about 10 seconds left", then "Checking…".
 - **Enrolment** (`components/FaceRegistration.tsx`, `pages/StudentFaceRegistrationPage.tsx`):
   - Consent checkbox, a guided front → left → right capture, and one call with all images and the challenge.
   - The page shows the enrolment status, a locked state ("Ask an administrator to reset your face registration") and "Delete my face data".
 - **Staff:**
   - "Show check-in code" opens a full-screen dialog with a QR code (`qrcode.react`) and large digits that refresh automatically, on the teacher register and the admin session register.
+  - The live count (`components/face-admin/CheckinCount.tsx`, "42 of 60 checked in", every 5 s) is in that dialog once check-in has opened, and next to the button on both registers. When it changes, the register reloads and keeps unsaved marks.
   - A "Face check-in attempts" list per session.
   - "Reset face" (with a reason) and a face status badge on the admin Students page.
   - A "Face verification" settings card for the policy.

@@ -185,7 +185,8 @@ class FakeInsightFaceService:
                             "liveness": None if liveness is None else float(liveness)})
         return results
 
-    async def aprocess_frames(self, frames_b64: list[str], *, with_liveness: bool) -> list[dict[str, Any]]:
+    async def aprocess_frames(self, frames_b64: list[str], *, with_liveness: bool,
+                              owner: Optional[int] = None) -> list[dict[str, Any]]:
         return self.process_frames(frames_b64, with_liveness=with_liveness)
 
     # -- legacy helpers ------------------------------------------------

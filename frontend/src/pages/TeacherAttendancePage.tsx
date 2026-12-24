@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +55,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import TeacherSidebar from '@/components/TeacherSidebar';
 import SessionCancelDialog, { type SessionCancelMode } from '@/components/SessionCancelDialog';
+import CheckinCount from '@/components/face-admin/CheckinCount';
 import FaceAttemptsPanel from '@/components/face-admin/FaceAttemptsPanel';
 import { PresenceCodeButton } from '@/components/face-admin/PresenceCodeDialog';
 import {
@@ -274,17 +275,33 @@ const TeacherAttendancePage: React.FC = () => {
     setSelectedSessionId(null);
   }, [selectedSubject, selectedDate]);
 
+  // Students check in while the register is open, so the same register may be reloaded at any
+  // moment: rows the teacher changed but hasn't saved keep their mark.
+  const loadedRef = useRef<{ selection: string; saved: Draft }>({ selection: '', saved: {} });
+  const selection = [selectedSubject, semesterForFetch, selectedDate, selectedSessionId].join('|');
   useEffect(() => {
-    const initial: Draft = {};
+    const saved: Draft = {};
     students.forEach((s) => {
-      initial[s.id] = toRecordStatus(s.attendance_status);
+      saved[s.id] = toRecordStatus(s.attendance_status);
     });
-    setDraft(initial);
+    const before = loadedRef.current;
+    loadedRef.current = { selection, saved };
+    if (before.selection === selection) {
+      setDraft((prev) => {
+        const next = { ...saved };
+        students.forEach((s) => {
+          if (s.id in prev && prev[s.id] !== before.saved[s.id]) next[s.id] = prev[s.id];
+        });
+        return next;
+      });
+      return;
+    }
+    setDraft(saved);
     setRowErrors({});
     setBatchReason('');
     setReasonError(null);
     setServerNeedsReason(false);
-  }, [students]);
+  }, [students, selection]);
 
   // Only rows the teacher actually changed are sent (§13.8)
   const changedRows = useMemo(
@@ -376,7 +393,10 @@ const TeacherAttendancePage: React.FC = () => {
           : result?.message || 'The register was submitted.',
       });
       setConfirmHeld({ open: false, withoutRecord: null });
+      setBatchReason('');
+      setServerNeedsReason(false);
       await refetchStudents();
+      queryClient.invalidateQueries({ queryKey: ['checkin-count'] });
       queryClient.invalidateQueries({ queryKey: ['teacher-dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['teacher-attendance'] });
     } catch (err) {
@@ -642,7 +662,10 @@ const TeacherAttendancePage: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
+                  {session && !isCancelled && isSessionToday && (
+                    <CheckinCount sessionId={session.id} onChange={() => void refetchStudents()} />
+                  )}
                   {session && !isCancelled && isSessionToday && (
                     <PresenceCodeButton sessionId={session.id} sessionLabel={sessionLabel} />
                   )}

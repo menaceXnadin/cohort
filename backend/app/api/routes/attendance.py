@@ -39,6 +39,7 @@ from app.models import (
     AcademicEvent,
     AttendanceAuditLog,
     AttendanceRecord,
+    AttendanceStatus,
     ClassSchedule,
     ClassSession,
     EventType,
@@ -1254,6 +1255,36 @@ async def get_session_presence_code(
         "subject_name": subject_name,
         "start_time": _hhmm(session.start_time),
         "end_time": _hhmm(session.end_time),
+    }
+
+
+@router.get("/sessions/{session_id}/checkin-count")
+async def get_session_checkin_count(
+    session_id: int,
+    current_user = Depends(require_admin_or_teacher),
+    db: AsyncSession = Depends(get_db)
+):
+    """How many of the class are here so far (admin / owning teacher), for the live count: students
+    recorded present or late, by themselves or by staff. Numbers only, so it may be projected."""
+    session = await _get_session_or_404(db, session_id)
+    await _ensure_can_manage(db, current_user, session)
+    roster = await session_roster_ids(db, session)
+    here = {
+        sid: _status_str(rstatus)
+        for sid, rstatus in (await db.execute(
+            select(AttendanceRecord.student_id, AttendanceRecord.status)
+            .where(AttendanceRecord.session_id == session.id,
+                   AttendanceRecord.status.in_([AttendanceStatus.present, AttendanceStatus.late]))
+        )).all()
+        if sid in roster
+    }
+    leaves = await session_leaves(db, session)
+    return {
+        "session_id": session.id,
+        "roster_size": len(roster),
+        "checked_in": len(here),
+        "late": sum(1 for s in here.values() if s == "late"),
+        "on_leave": len(set(leaves) - set(here)),
     }
 
 

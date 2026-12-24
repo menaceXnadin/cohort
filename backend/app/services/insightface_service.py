@@ -37,6 +37,7 @@ from app.core.face_constants import (
     MAX_FRAME_BASE64_CHARS,
     QUALITY_CROP_SIZE,
 )
+from app.services import face_queue
 from app.services.face_math import (
     best_match_index,
     best_similarity,
@@ -312,10 +313,14 @@ class InsightFaceService:
                     results[i]["face"].update(embedding=embedding, embedding_norm=norm)
         return results
 
-    async def aprocess_frames(self, frames_b64: list[str], *, with_liveness: bool) -> list[dict[str, Any]]:
-        """``process_frames`` in a worker thread, at most ``settings.face_max_concurrency`` at once."""
-        func = functools.partial(self.process_frames, list(frames_b64 or []), with_liveness=with_liveness)
-        return await anyio.to_thread.run_sync(func, limiter=_get_limiter())
+    async def aprocess_frames(self, frames_b64: list[str], *, with_liveness: bool,
+                              owner: Optional[int] = None) -> list[dict[str, Any]]:
+        """``process_frames`` in a worker thread, at most ``settings.face_max_concurrency`` at once.
+        ``owner``: the student who may ask ``face_queue.progress`` about it."""
+        frames = list(frames_b64 or [])
+        func = functools.partial(self.process_frames, frames, with_liveness=with_liveness)
+        with face_queue.join(len(frames), owner) as job:
+            return await anyio.to_thread.run_sync(job.run, func, limiter=_get_limiter())
 
     # -- legacy helpers ------------------------------------------------------------------
     def decode_base64_image(self, base64_string: str) -> np.ndarray:

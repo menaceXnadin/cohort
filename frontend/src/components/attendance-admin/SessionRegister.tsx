@@ -43,6 +43,7 @@ import {
   type RegisterStudent,
 } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
+import CheckinCount from '@/components/face-admin/CheckinCount';
 import FaceAttemptsPanel from '@/components/face-admin/FaceAttemptsPanel';
 import { PresenceCodeButton } from '@/components/face-admin/PresenceCodeDialog';
 import ConfirmHeldDialog from './ConfirmHeldDialog';
@@ -251,6 +252,7 @@ const SessionRegister: React.FC<SessionRegisterProps> = ({
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['session-register', sessionId] });
+    void queryClient.invalidateQueries({ queryKey: ['checkin-count', sessionId] });
     void queryClient.invalidateQueries({ queryKey: ['class-sessions'] });
     void queryClient.invalidateQueries({ queryKey: ['unrecorded-sessions'] });
     void queryClient.invalidateQueries({ queryKey: ['auto-absent-status'] });
@@ -378,6 +380,10 @@ const SessionRegister: React.FC<SessionRegisterProps> = ({
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {!isCancelled && isToday && (
+              // Edits are kept apart from the loaded rows, so reloading never loses them.
+              <CheckinCount sessionId={sessionId} onChange={() => void query.refetch()} />
+            )}
             {!isCancelled && isToday && (
               <PresenceCodeButton
                 sessionId={sessionId}
