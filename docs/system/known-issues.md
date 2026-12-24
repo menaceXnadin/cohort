@@ -29,8 +29,7 @@ Last updated 2026-12-24, after student import and backups were added (`f20261230
 ## Backend
 - **The server setup has only run on a local computer.** `deploy/` was tested there with a local certificate; a public certificate, real load and an outside monitor are untested. See [deployment.md](deployment.md#before-real-students-use-it).
 - **Email is off and never tested against a real mail provider.** The queue and worker are tested with a fake server. Before turning it on, set the SMTP settings and `FRONTEND_BASE_URL`, then try "Forgot password" with your own account. Teachers' class messages are not emailed.
-- **The admin calendar shows an event of several days only on its first day.** `AcademicCalendar.tsx` places events by `start_date`. The days it covers are still handled correctly for classes and attendance.
-- **"Total Records" in the Analytics CSV export is always 0.** It reads `system.total_records`; the API sends `total_attendance_records` (last 30 days).
+- **Three cards on the admin calendar are wrong.** "Today's Schedule" and "Attendance Marked" are always 0, because `/calendar/stats/overview` doesn't return `classes_today` or `total_attendance_marked`. "Upcoming Events, next 30 days" counts only events that start in the rest of this month.
 - **A new term has no classes until it gets a timetable.** Copy one in Schedules before the term starts; nothing reminds the admin yet.
 - **Past terms have no timetable locally.** Rows that existed before `a20261225_timetable_term` were shared by every term and all went to Autumn 2026. Past sessions and attendance are unaffected.
 - **Inactive timetable rows still count** when deciding which cohorts a teacher can see.

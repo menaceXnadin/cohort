@@ -209,6 +209,10 @@ interface AcademicCalendarProps {
   embedded?: boolean; // When true, removes full-screen styling for embedding in other layouts
 }
 
+/** Whether an event covers a day (YYYY-MM-DD). An event can last several days. */
+const isOnDay = (event: { start: Date; end: Date }, day: string) =>
+  moment(event.start).format('YYYY-MM-DD') <= day && moment(event.end).format('YYYY-MM-DD') >= day;
+
 const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false }) => {
   // Use authentication context
   const { user, loading: authLoading } = useAuth();
@@ -344,10 +348,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       endDate = moment(currentDate).endOf('day');
     }
     
-    return filteredEvents.filter(event => {
-      const eventDate = moment(event.start);
-      return eventDate.isSameOrAfter(startDate) && eventDate.isSameOrBefore(endDate);
-    });
+    return filteredEvents.filter(event => endDate.isSameOrAfter(event.start) && startDate.isSameOrBefore(event.end));
   }, [filteredEvents, currentDate, currentView, weekStartOf, weekEndOf]);
 
   // What to load: the month, plus the days of the shown week that fall in the next or previous one.
@@ -1105,10 +1106,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
   // Helper function to check if an event spans across a specific hour
   const isEventInHour = (event: Event, targetHour: number, targetDate: string): boolean => {
-    const eventDate = moment(event.start).format('YYYY-MM-DD');
-    
-    // Check if event is on the target date
-    if (eventDate !== targetDate) return false;
+    if (!isOnDay(event as { start: Date; end: Date }, targetDate)) return false;
     
     // Handle all-day events
     if (event.resource?.is_all_day) return true;
@@ -1615,10 +1613,10 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
                         while (current.isSameOrBefore(endOfWeek)) {
                           const dayDate = current.clone();
-                          const dayEvents = viewFilteredEvents.filter(event =>
-                            moment(event.start).format('YYYY-MM-DD') === dayDate.format('YYYY-MM-DD')
-                          );
                           const isCurrentMonth = dayDate.month() === moment(currentDate).month();
+                          const dayEvents = isCurrentMonth
+                            ? viewFilteredEvents.filter(event => isOnDay(event, dayDate.format('YYYY-MM-DD')))
+                            : [];
                           const isSaturday = dayDate.day() === 6;
                           const isToday = dayDate.format('YYYY-MM-DD') === moment().local().format('YYYY-MM-DD');
 
@@ -1842,17 +1840,19 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                                           event.title?.startsWith('[SESSION]') ||
                                           (event.resource as ExtendedCalendarEvent)?.isSession
                                         );
-                                        const parentEvent = dayEvents.find(event =>
+                                        const mainEvents = dayEvents.filter(event =>
                                           !event.title?.startsWith('[SESSION]') &&
                                           !(event.resource as ExtendedCalendarEvent)?.isSession
                                         );
 
-                                        if (parentEvent) {
+                                        if (mainEvents.length > 0) {
                                           return (
                                             <div className="space-y-1">
-                                              <div className="truncate px-1 text-caption-strong text-text-primary">
-                                                {parentEvent.title}
-                                              </div>
+                                              {mainEvents.map(event => (
+                                                <div key={event.id} className="truncate px-1 text-caption-strong text-text-primary" title={event.title}>
+                                                  {event.title}
+                                                </div>
+                                              ))}
 
                                               {sessions.length > 0 && sessions.map((event, idx) => (
                                                 <div
@@ -1959,17 +1959,19 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                                   event.title?.startsWith('[SESSION]') ||
                                   (event.resource as ExtendedCalendarEvent)?.isSession
                                 );
-                                const parentEvent = hourEvents.find(event =>
+                                const mainEvents = hourEvents.filter(event =>
                                   !event.title?.startsWith('[SESSION]') &&
                                   !(event.resource as ExtendedCalendarEvent)?.isSession
                                 );
 
-                                if (parentEvent) {
+                                if (mainEvents.length > 0) {
                                   return (
                                     <div className="space-y-1.5">
-                                      <div className="text-caption-strong text-text-primary">
-                                        {parentEvent.title}
-                                      </div>
+                                      {mainEvents.map(event => (
+                                        <div key={event.id} className="text-caption-strong text-text-primary" title={event.title}>
+                                          {event.title}
+                                        </div>
+                                      ))}
 
                                       {sessions.length > 0 && (
                                         <div className="flex flex-wrap gap-2">
@@ -2058,7 +2060,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                             {getCleanTitle(ev.title, ev.event_type)}
                           </p>
                           <p className="truncate text-caption text-text-muted">
-                            {start.format('dddd')} ·{' '}
+                            {ev.end_date > ev.start_date ? `Until ${moment(ev.end_date).format('ddd, MMM D')}` : start.format('dddd')} ·{' '}
                             {ev.is_all_day || !ev.start_time
                               ? 'All day'
                               : `${ev.start_time.slice(0, 5)}${ev.end_time ? ` – ${ev.end_time.slice(0, 5)}` : ''}`}
@@ -2191,7 +2193,10 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                 <div>
                   <dt className="text-caption text-text-muted">Date & Time</dt>
                   <dd className="text-body text-text-primary">
-                    <p>{moment(selectedEvent.start_date).format('MMMM D, YYYY')}</p>
+                    <p>
+                      {moment(selectedEvent.start_date).format('MMMM D, YYYY')}
+                      {selectedEvent.end_date > selectedEvent.start_date && ` – ${moment(selectedEvent.end_date).format('MMMM D, YYYY')}`}
+                    </p>
                     {!selectedEvent.is_all_day && selectedEvent.start_time && (
                       <p className="text-caption text-text-muted">
                         {selectedEvent.start_time} {selectedEvent.end_time && `- ${selectedEvent.end_time}`}

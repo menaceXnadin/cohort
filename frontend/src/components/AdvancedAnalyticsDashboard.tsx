@@ -474,7 +474,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
       ['System Statistics'],
       ['Total Students', dashboardSummary.system?.total_students || 0],
       ['Total Subjects', dashboardSummary.system?.total_subjects || 0],
-      ['Total Records', dashboardSummary.system?.total_records || 0],
+      ['Records (30d)', dashboardSummary.this_month?.total_records || 0],
     ];
 
     if (subjectWise?.subjects) {
