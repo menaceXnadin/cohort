@@ -515,6 +515,7 @@ Response: `{items: [{id, created_at, actor_user_id, actor_name, actor_role, acti
 |---|---|---|---|
 | GET | / (no `/api`) | public | `{message, version, docs}` |
 | GET | /health (no `/api`) | public | `{status: "healthy", version}` |
+| GET | /health | public | At `/api/health`, for an outside monitor: `{status: "ok"\|"failing", checks: {database, scheduler, backup}}`; 503 when a check isn't `ok` or `off` (deployment.md) |
 
 ---
 

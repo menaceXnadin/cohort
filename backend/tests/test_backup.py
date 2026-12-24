@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -69,6 +69,47 @@ def test_a_broken_file_is_refused_and_leaves_nothing(cohort, tmp_path):
     before = databases(name)
     assert cli(env, "test-backup", "--file", str(bad)).returncode != 0
     assert databases(name) == before
+
+
+def test_nightly_backups_and_weekly_restore_tests(tmp_path, monkeypatch):
+    done, broken = [], set()
+
+    def step(name, result):
+        def run(directory_or_path, **kwargs):
+            done.append(name)
+            if name in broken:
+                raise backup.BackupError("disk full")
+            if name == "backup":
+                path = tmp_path / f"{backup._url().database}-{kwargs['now']:%Y%m%d-%H%M%S}.dump"
+                path.write_text("x")
+                return path, []
+        return run
+
+    monkeypatch.setattr(backup, "create", step("backup", None))
+    monkeypatch.setattr(backup, "test", step("restore test", None))
+    start = datetime(2026, 9, 1, 20, 0, tzinfo=timezone.utc)  # 01:45 in Kathmandu, before tonight's backup
+
+    def at(**later):
+        done.clear()
+        backup.run_due(tmp_path, keep=3, now=start + timedelta(**later))
+        monkeypatch.setattr(backup, "utc_now", lambda: start + timedelta(**later))
+        return done, backup.health(tmp_path, timedelta(hours=30))
+
+    assert at() == (["backup", "restore test"], "ok")  # a new server doesn't wait for the night
+    assert at(minutes=10) == ([], "ok")
+    assert at(minutes=20) == (["backup"], "ok")  # 02:05
+    assert at(hours=23) == ([], "ok")
+    broken.add("backup")
+    assert at(days=1, minutes=20) == (["backup"], "failed")
+    assert at(days=1, minutes=30) == (["backup"], "failed")  # tried again soon
+    broken.clear()
+    assert at(days=1, minutes=40) == (["backup"], "ok")
+    broken.add("restore test")
+    assert at(days=7, minutes=20) == (["backup", "restore test"], "failed")
+    broken.clear()
+    assert at(days=8, minutes=20) == (["backup", "restore test"], "ok")
+    monkeypatch.setattr(backup, "utc_now", lambda: start + timedelta(days=10))
+    assert backup.health(tmp_path, timedelta(hours=30)) == "late"
 
 
 def test_only_old_backups_of_this_database_are_deleted(tmp_path, monkeypatch):

@@ -11,6 +11,7 @@ This is the current reference for the codebase. It was written after the 2026-10
 | [api-reference.md](api-reference.md) | adding or changing endpoints, or wiring the frontend to them |
 | [frontend.md](frontend.md) | working on React screens, the design system or the API client |
 | [testing.md](testing.md) | running or writing tests |
+| [deployment.md](deployment.md) | installing, updating, backing up, restoring or monitoring Cohort on a server |
 | [known-issues.md](known-issues.md) | checking technical debt, current operational state and pitfalls first |
 
 **Keep these docs current.** A change isn't finished until the matching doc describes it. The "Keeping docs current" table in [AGENTS.md](../../AGENTS.md) says which file to update for each kind of change. When the code and a doc disagree, the code wins: fix the doc.

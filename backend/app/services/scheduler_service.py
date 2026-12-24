@@ -37,6 +37,8 @@ class SchedulerService:
         self.initial_delay_seconds = 30
         self.last_run_at: Optional[datetime] = None
         self.next_run_at: Optional[datetime] = None
+        self.started_at: Optional[datetime] = None
+        self.last_success_at: Optional[datetime] = None
         self.last_result: Optional[dict] = None
 
     async def start(self) -> None:
@@ -52,6 +54,7 @@ class SchedulerService:
                 logger.warning("Scheduler already running")
                 return
             self.running = True
+            self.started_at = app_now()
             self.next_run_at = app_now() + timedelta(seconds=self.initial_delay_seconds)
             self.task = asyncio.create_task(self._run_scheduler(), name="attendai-scheduler")
             logger.info("Background scheduler started (every %s min, first run in %ss)",
@@ -74,6 +77,14 @@ class SchedulerService:
                 pass
         self.next_run_at = None
         logger.info("Background scheduler stopped")
+
+    def health(self) -> str:
+        """``off``, ``ok`` or ``failing`` (three runs in a row didn't finish)."""
+        if not self.enabled:
+            return "off"
+        since = max(filter(None, (self.started_at, self.last_success_at)), default=None)
+        late = since is None or app_now() - since > timedelta(minutes=3 * self.check_interval_minutes)
+        return "failing" if late or self.task is None or self.task.done() else "ok"
 
     async def _run_scheduler(self) -> None:
         """Main loop: initial delay, then run every ``check_interval_minutes`` (monotonic)."""
@@ -103,6 +114,7 @@ class SchedulerService:
         try:
             async with AsyncSessionLocal() as db:
                 result = await auto_absent_service.run(db, trigger="scheduler")
+            self.last_success_at = app_now()
             self.last_result = {k: result.get(k) for k in (
                 "job_run_id", "skipped", "sessions_materialized", "sessions_finalized", "new_records_created",
                 "unrecorded_sessions")}

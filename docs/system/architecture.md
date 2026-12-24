@@ -122,7 +122,7 @@ Conventions:
 - `SQL_ECHO` (default false): log SQL statements. Parameters are never logged
 - `DEBUG` (default false): gates the debug routes (`/api/__routes`, `/subjects/debug-*`), which also require admin
 - `ENABLE_AUTO_ABSENT_SCHEDULER` and `RUN_SCHEDULER`: both must be true for the scheduler to start
-- `BACKUP_DIR` (default `backups`, inside `backend/`), `BACKUP_KEEP` (14), `PG_BIN_DIR` (folder with `pg_dump` and `pg_restore`; empty = PATH, or the newest installed one on Windows)
+- `BACKUP_DIR` (default `backups`, inside `backend/`), `BACKUP_KEEP` (14), `BACKUP_HOUR` (2), `BACKUP_MAX_AGE_HOURS` (0 = `GET /api/health` doesn't check backups), `PG_BIN_DIR` (folder with `pg_dump` and `pg_restore`; empty = PATH, or the newest installed one on Windows)
 - `APP_TIMEZONE` (default `Asia/Kathmandu`)
 
 Business policy (minimum %, check-in window, grace, edit window, weekly off-day) lives in the database (`system_settings`), not in env vars.
@@ -133,7 +133,9 @@ A backup is a compressed `pg_dump` of the whole database. Run from `backend/`:
 - `python -m app.cli test-backup` restores the newest one into a temporary database, counts the rows and drops it. Run it regularly: only a restored backup is a proven one.
 - `python -m app.cli restore --file <file> --into <new database>` never touches an existing database. Afterwards point `DATABASE_URL` and `DATABASE_URL_SYNC` to the new one, run `setup-db` and restart.
 
-For a real installation, schedule `backup` every night and `test-backup` every week (cron or Windows Task Scheduler), get told when one fails, and copy the files to another machine. They contain personal data, face data and password hashes, so protect them like the database. **Not in a backup:** `backend/.env` (keep `SECRET_KEY` safe elsewhere) and files in `UPLOAD_DIR`.
+- `python -m app.cli run-backups` keeps running: a backup every night after `BACKUP_HOUR`, tried again every 10 minutes if it fails, and a restore test once a week. It writes `status.json` next to the files for `GET /api/health`. The server setup in [deployment.md](deployment.md) runs it.
+
+Copy the files to another machine. They contain personal data, face data and password hashes, so protect them like the database. **Not in a backup:** `backend/.env` (keep `SECRET_KEY` safe elsewhere) and files in `UPLOAD_DIR`.
 
 ## Running locally
 First time: copy `backend/env.example` to `backend/.env`, then run `python -m app.cli setup-db` and `create-admin` (see the README).

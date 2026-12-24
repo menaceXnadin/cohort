@@ -8,7 +8,7 @@ Last updated 2026-12-24, after student import and backups were added (`f20261230
 - **Dummy data.** All data in the local `attendancedb` is dummy data, and the owner doesn't mind losing it.
 - **No faces enrolled locally (wiped 2026-10-18).** All face data was cleared **directly in the DB**: `face_templates`, `face_challenges`, `face_verification_attempts` and `face_enrollment_events` are empty, and every student has `face_encoding`, `face_registered_at`, `face_model` and `face_consent_at` set to NULL with `face_enrollment_status='none'`. Every student has to enrol again before they can check in with their face. Attendance records (including the `student_face` ones) were not touched.
 
-- **Backups don't start by themselves.** Someone has to schedule `python -m app.cli backup` on the server and copy the files to another machine ([architecture.md](architecture.md#backups)). Files are not encrypted.
+- **Backups stay on the same server.** `deploy/` makes them every night, but copying them to another machine must be set up by hand ([deployment.md](deployment.md#backups)). Files are not encrypted, and uploads are not included. Outside `deploy/`, nothing starts backups.
 - **Set-up links aren't emailed.** After a student import the admin hands out the links from the downloaded file. Only students can be imported, not teachers.
 
 ## Data model and schema
@@ -27,7 +27,7 @@ Last updated 2026-12-24, after student import and backups were added (`f20261230
 - **Student users without a profile.** 41 local users with role `student` have no `students` row. They can log in but every student endpoint returns 404. This is a data problem, not fixed by a migration.
 
 ## Backend
-- **The Docker files are out of date.** `backend/docker-compose.yml` lacks the required `SECRET_KEY` and `ALLOWED_ORIGINS`, starts an unused Redis and an older PostgreSQL, and never sets up the database. There is no `.dockerignore`, so an image built locally would contain `backend/.env`.
+- **The server setup has only run on a local computer.** `deploy/` was tested there with a local certificate; a public certificate, real load and an outside monitor are untested. See [deployment.md](deployment.md#before-real-students-use-it).
 - **Email is off and never tested against a real mail provider.** The queue and worker are tested with a fake server. Before turning it on, set the SMTP settings and `FRONTEND_BASE_URL`, then try "Forgot password" with your own account. Teachers' class messages are not emailed.
 - **The calendar's "Calendar Settings" dialog saves nothing.** "Save Settings" only closes it, and the week start and switches have no effect.
 - **The student list stops at 1,000.** `GET /students` caps `limit` at 1,000 and the UI doesn't page or search on the server, so larger universities would see a cut-off list.

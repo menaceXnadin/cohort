@@ -29,7 +29,15 @@ from app.middleware import ResponseTimeMiddleware
 from app.services.email_outbox import email_worker
 from app.services.scheduler_service import scheduler_service
 import logging
+import asyncio
 from contextlib import asynccontextmanager
+from datetime import timedelta
+
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from app.core.database import AsyncSessionLocal
+from app.services import backup
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -188,6 +196,34 @@ async def health_check():
         "status": "healthy",
         "version": settings.version
     }
+
+async def _database_health() -> str:
+    try:
+        async with asyncio.timeout(5):
+            async with AsyncSessionLocal() as db:
+                await db.execute(text("SELECT 1"))
+        return "ok"
+    except Exception as exc:
+        logger.error("The database doesn't answer: %s", type(exc).__name__)
+        return "failing"
+
+
+async def _backup_health() -> str:
+    if settings.backup_max_age_hours <= 0:
+        return "off"
+    try:
+        return await asyncio.to_thread(backup.health, backup.folder(), timedelta(hours=settings.backup_max_age_hours))
+    except (OSError, ValueError):
+        logger.exception("Can't read the backup folder")
+        return "failed"
+
+
+@app.get("/api/health")
+async def service_health():
+    """For an outside monitor: 503 when something needs an administrator. Says what, never why."""
+    checks = {"database": await _database_health(), "scheduler": scheduler_service.health(), "backup": await _backup_health()}
+    ok = all(state in ("ok", "off") for state in checks.values())
+    return JSONResponse({"status": "ok" if ok else "failing", "checks": checks}, status_code=200 if ok else 503)
 
 @app.get("/api/__routes")
 async def list_routes(current_user=Depends(require_debug_admin)):

@@ -1,0 +1,9 @@
+# Only what the server needs; never secrets or local data
+*
+!alembic
+!alembic.ini
+!app
+!models
+!requirements.txt
+**/__pycache__
+**/.env*

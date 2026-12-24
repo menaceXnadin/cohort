@@ -259,6 +259,8 @@ npm run dev        # http://localhost:8080, proxies /api to :8000
 
 Classes only appear once a term covering today exists (Admin → Semester Setup).
 
+**On a server:** Docker Compose sets up HTTPS, the database, nightly backups and a health check. See [Running Cohort on a server](docs/system/deployment.md).
+
 ## Tests
 
 ```bash

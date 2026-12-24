@@ -17,7 +17,8 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
 | `backend/alembic/` | Migrations (head `f20261230_setup_links`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
-| `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build on pushes to `master` and on pull requests |
+| `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build, server images on pushes to `master` and on pull requests |
+| `deploy/` | One-server setup: `docker-compose.yml`, `init.sh`; the images are `backend/Dockerfile` and `frontend/Dockerfile` + `Caddyfile` ([guide](docs/system/deployment.md)) |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |
 | `frontend/src/` | React app: `App.tsx` (routes), `components/layout/` (Teams-style shell), `components/ui/` (Fluent-styled primitives), `components/attendance-admin/`, `components/landing/` (public landing page), `pages/`, `integrations/api/client.ts` (the `api` client), `index.css` + `tailwind.config.ts` (design tokens) |
 | `docs/system/` | **Current documentation** (architecture, domain rules, face verification, database, API, frontend, testing, known issues) |
@@ -84,6 +85,7 @@ The docs are only useful if they match the code, so **a change is not finished u
 | Endpoints: paths, guards, request or response fields, error codes | `docs/system/api-reference.md` |
 | Screens, routes, components, the design system, `api` client methods, query keys | `docs/system/frontend.md` |
 | Components, services, flows, config or env vars, how to run things | `docs/system/architecture.md` |
+| Docker files, `deploy/`, `/api/health`, how to install or update a server | `docs/system/deployment.md` |
 | Tests, fixtures, the harness | `docs/system/testing.md` |
 | A pitfall, workaround, known bug, tech debt or operational state (e.g. "no current term") | `docs/system/known-issues.md` (remove entries you fix) |
 | Repo layout, commands, golden rules, gotchas | this file (`AGENTS.md`); Claude-specific workflow notes go in `CLAUDE.md` |

@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # Backups (python -m app.cli backup). A relative folder is inside backend/.
     backup_dir: str = "backups"
     backup_keep: int = 14
+    backup_hour: int = 2  # run-backups makes the nightly backup after this hour (app_timezone)
+    backup_max_age_hours: int = 0  # /api/health fails when the newest backup is older; 0 = not checked
     pg_bin_dir: str = ""  # Folder with pg_dump and pg_restore; empty = PATH, or the newest one installed on Windows
 
     # Clock: all "today/now" business decisions use this timezone (env APP_TIMEZONE)

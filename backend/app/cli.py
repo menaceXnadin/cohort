@@ -4,6 +4,7 @@
     python -m app.cli create-admin   # add an administrator who can sign in
     python -m app.cli backup         # back up the database and delete old backups
     python -m app.cli test-backup    # restore the newest backup into a temporary database
+    python -m app.cli run-backups    # keep running: back up every night, test-backup every week
     python -m app.cli restore        # restore a backup into a new database
 
 All use ``DATABASE_URL_SYNC``. None of them changes an existing database, except that ``setup-db``
@@ -16,8 +17,10 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 import psycopg2
@@ -150,6 +153,11 @@ def _backup_command(args) -> None:
         if args.command == "backup":
             made, deleted = backup.create(backup.folder(args.dir), keep=args.keep)
             print(f"Backed up to {made} ({made.stat().st_size / 1_048_576:.1f} MB); deleted {len(deleted)} old")
+        elif args.command == "run-backups":
+            logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+            while True:
+                backup.run_due(backup.folder(args.dir), keep=settings.backup_keep)
+                time.sleep(600)
         elif args.command == "test-backup":
             directory = backup.folder(args.dir)
             path = Path(args.file) if args.file else next(reversed(backup.list_backups(directory)), None)
@@ -174,6 +182,8 @@ def main(argv: list[str] | None = None) -> None:
     make = commands.add_parser("backup", help="back up the database and delete old backups")
     make.add_argument("--dir", help="folder for the backups (default: BACKUP_DIR)")
     make.add_argument("--keep", type=int, default=settings.backup_keep, help="how many to keep (default: BACKUP_KEEP)")
+    nightly = commands.add_parser("run-backups", help="keep running: back up every night and test a restore every week")
+    nightly.add_argument("--dir", help="folder for the backups (default: BACKUP_DIR)")
     check = commands.add_parser("test-backup", help="restore a backup into a temporary database, then drop that")
     check.add_argument("--dir", help="folder to take the newest backup from (default: BACKUP_DIR)")
     check.add_argument("--file", help="test this file instead")
@@ -183,7 +193,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "setup-db":
         setup_db()
-    elif args.command in ("backup", "test-backup", "restore"):
+    elif args.command in ("backup", "run-backups", "test-backup", "restore"):
         _backup_command(args)
     else:
         create_admin(args.email, args.name, _ask_password())

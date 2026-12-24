@@ -20,7 +20,7 @@ PUBLIC_MUTATING_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/auth/reset-password"): "password-reset confirm with one-time token",
 }
 #: GET-only public routes kept for documentation/consistency checks.
-PUBLIC_READ_ROUTES = {("GET", "/health")}
+PUBLIC_READ_ROUTES = {("GET", "/health"), ("GET", "/api/health")}
 
 
 def _auth_roots():

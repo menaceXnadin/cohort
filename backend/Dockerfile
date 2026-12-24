@@ -1,30 +1,20 @@
-# Python 3.13 slim image (requirements.txt targets 3.13)
-FROM python:3.13-slim
-
-# Set working directory
-WORKDIR /app
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    libopencv-dev \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy requirements first for better caching
+# Cohort API, set-up commands and backups. Used by deploy/docker-compose.yml.
+FROM python:3.13-slim-trixie AS packages
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 COPY requirements.txt .
+RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Copy application code
+FROM python:3.13-slim-trixie
+# pg_dump must be as new as the PostgreSQL server (17). libgomp1 is needed by the face engine.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-17 libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home cohort \
+    && install -d -o cohort -g cohort /home/cohort/.insightface /srv/cohort/uploads
+COPY --from=packages /venv /venv
+WORKDIR /srv/cohort
 COPY . .
-
-# Create uploads directory
-RUN mkdir -p uploads
-
-# Expose port
+ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+USER cohort
 EXPOSE 8000
-
-# Run the application
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

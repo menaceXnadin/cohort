@@ -150,6 +150,8 @@ def configure_environment() -> HarnessDBConfig:
         "SESSION_MAX_DAYS": "7",
         "BACKUP_DIR": "backups",
         "BACKUP_KEEP": "14",
+        "BACKUP_HOUR": "2",
+        "BACKUP_MAX_AGE_HOURS": "0",
         "PG_BIN_DIR": "",
         # CORS
         "ALLOWED_ORIGINS": '["http://test"]',

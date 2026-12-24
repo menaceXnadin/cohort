@@ -58,7 +58,8 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_metrics_consumers.py` | Every percentage endpoint reports the same numbers |
 | `tests/test_route_guards.py` | Fails if any write endpoint lacks auth (allowlist: login, forgot/reset password) |
 | `tests/test_student_import.py` | Importing students: problems by line, all or nothing, repeating a file, set-up links, a full file of 5,000 |
-| `tests/test_backup.py` | Backup, restore into a new database, restore test, and which old files are deleted. Skipped without a `pg_dump` as new as the server |
+| `tests/test_health.py` | `GET /api/health`: database, scheduler and backup problems give 503 without details |
+| `tests/test_backup.py` | Nightly and weekly runs, backup, restore into a new database, restore test, and which old files are deleted. Skipped without a `pg_dump` as new as the server |
 | `tests/test_setup_cli.py` | `app.cli`: a fresh install gets the current schema and a working admin (uses its own `attendancedb_migtest*` database) |
 | `tests/test_harness_smoke.py` | Harness safety: DB guard, no `.env` leaks, scheduler off, rollback |
 
@@ -69,7 +70,7 @@ Rules for tests:
 If the schema baseline must change (rare), regenerate it with `backend/tests/schema/regenerate_baseline.py`. It reads from the live DB, read-only.
 
 ## CI
-`.github/workflows/ci.yml` runs on pull requests and pushes to `master`: the backend suite against PostgreSQL 17 (`ATTENDAI_TEST_PG_URL`; the face engine is stubbed, so no models are downloaded) and the frontend type check, lint and build.
+`.github/workflows/ci.yml` runs on pull requests and pushes to `master`: the backend suite against PostgreSQL 17 (`ATTENDAI_TEST_PG_URL`; the face engine is stubbed, so no models are downloaded), the frontend type check, lint and build, and the server images (built, then `setup-db` run in them).
 
 ## Frontend
 There are no frontend unit tests. Checks:
