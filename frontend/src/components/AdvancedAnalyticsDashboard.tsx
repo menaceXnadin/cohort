@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,12 +30,8 @@ import {
   Clock20Regular,
   DataBarVertical20Regular,
   DataTrending20Regular,
-  Dismiss16Regular,
   DocumentTable20Regular,
   ErrorCircle20Regular,
-  Eye20Regular,
-  EyeOff20Regular,
-  Filter20Regular,
   Lightbulb20Regular,
   People20Regular,
   Print20Regular,
@@ -54,13 +51,6 @@ import {
 
 interface AdvancedAnalyticsDashboardProps {
   className?: string;
-}
-
-interface FilterState {
-  dateRange: 'today' | 'week' | 'month' | 'custom';
-  startDate?: string;
-  endDate?: string;
-  showLowPerformers?: boolean;
 }
 
 interface SubjectAnalytics {
@@ -110,6 +100,8 @@ interface Insight {
   title: string;
   description: string;
   action: string;
+  /** Where the button leads. */
+  target: 'semester_setup' | 'calendar' | 'attendance' | 'lowest_attendance' | 'trends';
   icon: string;
 }
 
@@ -277,14 +269,11 @@ const untilFresh = (otherwise: number | false) => (query: { state: { data?: Prep
 const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({ className = '' }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'trends' | 'insights' | 'performance'>('overview');
   const [daysFilter, setDaysFilter] = useState(7);
-  const [showFilters, setShowFilters] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState<FilterState>({
-    dateRange: 'week',
-    showLowPerformers: false
-  });
+  const [showLowPerformers, setShowLowPerformers] = useState(false);
+  const navigate = useNavigate();
   const [subjectsExpanded, setSubjectsExpanded] = useState(false);
   const policyView = useAttendancePolicy();
   const [trendsExpanded, setTrendsExpanded] = useState(false);
@@ -340,7 +329,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
     retry: 2,
   });
 
-  const filteredPerformers: TopPerformer[] = filters.showLowPerformers
+  const filteredPerformers: TopPerformer[] = showLowPerformers
     ? topPerformers?.lowest_performers ?? []
     : topPerformers?.top_performers?.slice(0, 5) ?? [];
   const belowMinimum: number = topPerformers?.below_minimum ?? 0;
@@ -539,14 +528,24 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
   const weekStatus = getStatusColor(weekRate, dashboardSummary?.this_week);
   const monthStatus = getStatusColor(monthRate, dashboardSummary?.this_month);
 
-  const selectedToggleClass = 'border-brand-stroke bg-brand-subtle text-brand-foreground hover:bg-brand-subtle-hover';
-
   const rankChipClass = (index: number) => {
-    if (filters.showLowPerformers) return 'bg-status-error-subtle text-status-error';
+    if (showLowPerformers) return 'bg-status-error-subtle text-status-error';
     if (index === 0) return 'bg-chart-8/15 text-chart-8';
     if (index === 1) return 'bg-surface-selected text-text-secondary';
     if (index === 2) return 'bg-chart-5/15 text-chart-5';
     return 'border border-border-subtle text-text-secondary';
+  };
+
+  const openInsight = (target: Insight['target']) => {
+    if (target === 'trends') {
+      setDaysFilter(30);
+      setActiveTab('trends');
+    } else if (target === 'lowest_attendance') {
+      setShowLowPerformers(true);
+      setActiveTab('performance');
+    } else {
+      navigate({ semester_setup: '/app/admin/semester-configuration', calendar: '/app/calendar', attendance: '/app/attendance' }[target]);
+    }
   };
 
   const insightTone = (type: string) => {
@@ -606,68 +605,9 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Filters Button */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowFilters(!showFilters)}
-              aria-pressed={showFilters}
-              aria-expanded={showFilters}
-              className={showFilters ? selectedToggleClass : ''}
-            >
-              <Filter20Regular aria-hidden />
-              Filters
-              {showFilters && <Dismiss16Regular aria-hidden />}
-            </Button>
           </div>
         </div>
 
-        {/* Filter Panel */}
-        {showFilters && (
-          <div className="grid grid-cols-1 gap-4 border-t border-border-subtle px-4 py-3 animate-fade-in-up md:grid-cols-3 print:hidden">
-            <div className="space-y-1.5">
-              <label htmlFor="analytics-date-range" className="block text-caption-strong text-text-secondary">
-                Date Range
-              </label>
-              <Select
-                value={filters.dateRange}
-                onValueChange={(value) => setFilters({ ...filters, dateRange: value as 'today' | 'week' | 'month' | 'custom' })}
-              >
-                <SelectTrigger id="analytics-date-range" className="h-9">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="today">Today</SelectItem>
-                  <SelectItem value="week">This Week</SelectItem>
-                  <SelectItem value="month">This Month</SelectItem>
-                  <SelectItem value="custom">Custom Range</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <span className="block text-caption-strong text-text-secondary">Performance View</span>
-              <Button
-                variant="outline"
-                onClick={() => setFilters({ ...filters, showLowPerformers: !filters.showLowPerformers })}
-                aria-pressed={!!filters.showLowPerformers}
-                className={`h-9 w-full justify-between ${filters.showLowPerformers ? selectedToggleClass : ''}`}
-              >
-                <span>{filters.showLowPerformers ? 'Low Performers' : 'Top Performers'}</span>
-                {filters.showLowPerformers ? <EyeOff20Regular aria-hidden /> : <Eye20Regular aria-hidden />}
-              </Button>
-            </div>
-            <div className="flex items-end">
-              <Button
-                onClick={() => setFilters({ dateRange: 'week', showLowPerformers: false })}
-                variant="outline"
-                size="sm"
-                className="h-9 w-full md:w-auto"
-              >
-                Reset Filters
-              </Button>
-            </div>
-          </div>
-        )}
       </Card>
 
       {/* Period KPI tiles */}
@@ -941,19 +881,36 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
         <TabsContent value="performance" className="mt-0 space-y-4">
           <Card className="overflow-hidden shadow">
             <ReportCardHeader
-              title={filters.showLowPerformers ? 'Students Needing Support' : 'Top Performing Students'}
+              title={showLowPerformers ? 'Students Needing Support' : 'Top Performing Students'}
               caption={
-                !filters.showLowPerformers || !topPerformers
+                !showLowPerformers || !topPerformers
                   ? 'Overall and recent attendance rate'
                   : belowMinimum > filteredPerformers.length
                     ? `The ${filteredPerformers.length} with the lowest attendance, of ${belowMinimum.toLocaleString()} below the ${topPerformers.minimum_percentage}% minimum`
                     : `Everyone below the ${topPerformers.minimum_percentage}% minimum, lowest first`
               }
-              actions={topPerformers && (
-                <Badge variant={filters.showLowPerformers && belowMinimum > 0 ? 'destructive' : 'success'} shape="pill">
-                  {(filters.showLowPerformers ? belowMinimum : filteredPerformers.length).toLocaleString()} students
-                </Badge>
-              )}
+              actions={
+                <>
+                  {topPerformers && (
+                    <Badge
+                      variant={showLowPerformers && belowMinimum > 0 ? 'destructive' : 'success'}
+                      shape="pill"
+                      className="hidden sm:inline-flex"
+                    >
+                      {(showLowPerformers ? belowMinimum : filteredPerformers.length).toLocaleString()} students
+                    </Badge>
+                  )}
+                  <Select value={showLowPerformers ? 'low' : 'top'} onValueChange={(value) => setShowLowPerformers(value === 'low')}>
+                    <SelectTrigger className="h-8 w-[150px] print:hidden" aria-label="Students to show">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="top">Top Performers</SelectItem>
+                      <SelectItem value="low">Low Performers</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
+              }
             />
             {filteredPerformers && filteredPerformers.length > 0 ? (
               <div className="overflow-x-auto">
@@ -973,7 +930,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                           <div
                             className={`grid h-8 w-8 place-items-center rounded-full text-caption-strong tabular-nums ${rankChipClass(index)}`}
                           >
-                            {!filters.showLowPerformers && index < 3 ? (
+                            {!showLowPerformers && index < 3 ? (
                               <Trophy20Regular className="h-4 w-4" aria-label={`Rank ${index + 1}`} />
                             ) : (
                               index + 1
@@ -1040,7 +997,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
               <EmptyBlock icon={<Trophy20Regular aria-hidden />} title={
                   performersLoading
                     ? 'Counting attendance per student…'
-                    : filters.showLowPerformers && topPerformers?.total_students
+                    : showLowPerformers && topPerformers?.total_students
                       ? `Nobody is below the ${topPerformers.minimum_percentage}% minimum`
                       : 'No performance data available'
                 }
@@ -1077,7 +1034,7 @@ const AdvancedAnalyticsDashboard: React.FC<AdvancedAnalyticsDashboardProps> = ({
                         </Badge>
                       </div>
                       <p className="mt-1 text-body text-text-muted">{insight.description}</p>
-                      <Button variant="outline" size="sm" className="mt-3">
+                      <Button variant="outline" size="sm" className="mt-3" onClick={() => openInsight(insight.target)}>
                         {insight.action}
                       </Button>
                     </div>

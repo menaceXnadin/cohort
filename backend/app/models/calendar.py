@@ -194,7 +194,7 @@ class CalendarSetting(Base):
     
     # View preferences
     default_view = Column(String(20), default="month")  # month, week, day
-    start_week_on = Column(String(10), default="monday")  # monday, sunday
+    start_week_on = Column(String(10), default="sunday")  # monday, sunday
     
     # Notification settings
     email_notifications = Column(Boolean, default=True)

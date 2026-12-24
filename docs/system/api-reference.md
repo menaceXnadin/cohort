@@ -369,7 +369,7 @@ reassigned, review_cleared, cancelled_session_ids, review_session_ids}`.
 | DELETE | /calendar/events/{event_id} | admin | Soft delete (`is_active=false`), restores sessions the event cancelled |
 | GET | /calendar/events/{event_id}/attendance | admin | Event attendance (legacy event attendance, not class attendance) |
 | POST | /calendar/events/{event_id}/attendance | auth→student self/admin | Mark event attendance |
-| GET/PUT/POST | /calendar/settings | auth | Per-user calendar settings (POST = upsert alias) |
+| GET/PUT/POST | /calendar/settings | auth | The user's own calendar settings; the calendar page uses `default_view` (`month`/`week`/`day`) and `start_week_on` (`sunday` by default, or `monday`). POST = upsert alias |
 | GET | /calendar/stats/overview | auth | Calendar overview counts |
 | POST | /event-sessions/events/{event_id}/sessions | staff | Add a sub-session to an event |
 | GET | /event-sessions/events/{event_id}/sessions | auth | List an event's sub-sessions |
@@ -454,7 +454,7 @@ Every percentage comes from `services/attendance_metrics.py` (§3.7). Endpoints 
 | GET | /analytics/weekly-breakdown | admin/teacher | Day-by-day for last `days` |
 | GET | /analytics/top-performers | admin | `top_performers` (highest attendance) and `lowest_performers` (below the minimum, lowest first; no graduates), each up to `limit` (1–100), without removed students. Also `below_minimum` (how many there are) and `minimum_percentage`. `min_classes` (default 5), `term_id?` |
 | GET | /analytics/subject-wise | admin/teacher | Per-subject over the reporting term |
-| GET | /analytics/insights | admin/teacher | Rule-based insights (policy thresholds) |
+| GET | /analytics/insights | admin/teacher | Rule-based insights (policy thresholds). Each has a button label `action` and where it leads, `target`: `semester_setup`, `calendar`, `attendance`, `lowest_attendance` or `trends` |
 | GET | /analytics/dashboard-summary | admin/teacher | Today / 7 / 30-day summary. Each block has counts, `considered` (= `total_records`), `percentage` (null when no data), `has_data`, `band`, `band_label`, `eligible` and `eligibility_provisional` from `attendance_metrics`; the admin dashboard reads it |
 | GET | /academic-metrics/calculate | auth | Planned instructional days/periods for a range (`start_date, end_date` required) |
 | GET | /academic-metrics/current-semester | auth (+scope for `student_id`) | Planned days/periods for the reporting term + the student's metrics |

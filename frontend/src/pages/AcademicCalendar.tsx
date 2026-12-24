@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, type CalendarSettings } from '@/integrations/api/client';
 import { Calendar, momentLocalizer, Views, View, Event } from 'react-big-calendar';
 import type { CSSProperties } from 'react';
 import moment from 'moment';
@@ -8,7 +10,6 @@ import { useAuth } from '@/contexts/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
 import {
   Add16Regular,
   Add20Regular,
@@ -204,14 +205,6 @@ interface CalendarStats {
   total_attendance_marked: number;
 }
 
-interface CalendarSettings {
-  default_view: string;
-  working_hours_start: string;
-  working_hours_end: string;
-  weekend_visible: boolean;
-  time_format: string;
-}
-
 interface AcademicCalendarProps {
   embedded?: boolean; // When true, removes full-screen styling for embedding in other layouts
 }
@@ -243,7 +236,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [weekStart, setWeekStart] = useState('Sunday');
+  const queryClient = useQueryClient();
   const [showSessionModal, setShowSessionModal] = useState(false);
   const [showEditSessionModal, setShowEditSessionModal] = useState(false);
   const [showCreateSessionModal, setShowCreateSessionModal] = useState(false);
@@ -276,14 +269,6 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     classes_today: 0,
     total_attendance_marked: 0
   });
-  const [settings, setSettings] = useState<CalendarSettings>({
-    default_view: 'month',
-    working_hours_start: '09:00',
-    working_hours_end: '17:00',
-    weekend_visible: true,
-    time_format: '24h'
-  });
-
   // Form state for event creation
   const [eventForm, setEventForm] = useState({
     title: '',
@@ -298,17 +283,24 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     is_all_day: false
   });
 
-  // Settings form state
-  const [settingsForm, setSettingsForm] = useState({
-    default_view: 'month',
-    working_hours_start: '09:00',
-    working_hours_end: '17:00',
-    weekend_visible: true,
-    time_format: '24h',
-    auto_refresh: true,
-    show_past_events: true,
-    default_event_duration: 60
-  });
+  // The user's own calendar settings, saved on the server
+  const { data: settings } = useQuery({ queryKey: ['calendar-settings'], queryFn: api.calendarSettings.get });
+  const [settingsForm, setSettingsForm] = useState<CalendarSettings>({ default_view: 'month', start_week_on: 'sunday' });
+  const [savingSettings, setSavingSettings] = useState(false);
+  const firstWeekday = settings?.start_week_on === 'monday' ? 1 : 0;
+  const weekStartOf = useCallback((date: moment.MomentInput) => {
+    const day = moment(date).startOf('day');
+    return day.subtract((day.day() - firstWeekday + 7) % 7, 'days');
+  }, [firstWeekday]);
+  const weekEndOf = useCallback((date: moment.MomentInput) => weekStartOf(date).add(6, 'days').endOf('day'), [weekStartOf]);
+
+  // Open in the saved view, once: a view picked afterwards stays.
+  const defaultViewApplied = useRef(false);
+  useEffect(() => {
+    if (!settings || defaultViewApplied.current) return;
+    defaultViewApplied.current = true;
+    setCurrentView(settings.default_view);
+  }, [settings]);
 
   // Filter events based on type - prevent filter conflicts
   const filteredEvents = useMemo(() => {
@@ -345,8 +337,8 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       startDate = moment(currentDate).startOf('month');
       endDate = moment(currentDate).endOf('month');
     } else if (currentView === 'week') {
-      startDate = moment(currentDate).startOf('week');
-      endDate = moment(currentDate).endOf('week');
+      startDate = weekStartOf(currentDate);
+      endDate = weekEndOf(currentDate);
     } else { // day view
       startDate = moment(currentDate).startOf('day');
       endDate = moment(currentDate).endOf('day');
@@ -356,7 +348,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       const eventDate = moment(event.start);
       return eventDate.isSameOrAfter(startDate) && eventDate.isSameOrBefore(endDate);
     });
-  }, [filteredEvents, currentDate, currentView]);
+  }, [filteredEvents, currentDate, currentView, weekStartOf, weekEndOf]);
 
   // Fetch events from API
   const fetchEvents = useCallback(async () => {
@@ -1030,43 +1022,23 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     }
   };
 
-  // Handle settings form changes
-  const handleSettingsChange = (field: string, value: string | boolean | number) => {
-    setSettingsForm(prev => ({
-      ...prev,
-      [field]: value
-    }));
+  const openSettings = () => {
+    if (settings) setSettingsForm({ default_view: settings.default_view, start_week_on: settings.start_week_on });
+    setShowSettingsModal(true);
   };
 
-  // Handle settings save
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
+  const handleSaveSettings = async () => {
+    setSavingSettings(true);
     try {
-      const token = getAuthToken();
-      const response = await fetch('/api/calendar/settings/', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(settingsForm)
-      });
-
-      if (response.ok) {
-        const savedSettings = await response.json();
-        setSettings(prev => ({ ...prev, ...settingsForm }));
-        setShowSettingsModal(false);
-        
-        // Apply settings immediately
-        if (settingsForm.default_view !== currentView) {
-          setCurrentView(settingsForm.default_view as 'month' | 'week' | 'day');
-        }
-      } else {
-        console.error('Failed to save settings');
-      }
-    } catch (error) {
-      console.error('Error saving settings:', error);
+      queryClient.setQueryData(['calendar-settings'], await api.calendarSettings.update(settingsForm));
+      defaultViewApplied.current = true;
+      setCurrentView(settingsForm.default_view);
+      setShowSettingsModal(false);
+      setSnackbar({ open: true, message: 'Calendar settings saved', severity: 'success' });
+    } catch {
+      setSnackbar({ open: true, message: 'Could not save the calendar settings. Try again.', severity: 'error' });
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -1262,8 +1234,8 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
     if (currentView === 'month') {
       return moment(currentDate).format('MMMM YYYY');
     } else if (currentView === 'week') {
-      const start = moment(currentDate).startOf('week');
-      const end = moment(currentDate).endOf('week');
+      const start = weekStartOf(currentDate);
+      const end = weekEndOf(currentDate);
       return `${start.format('MMM D')} - ${end.format('MMM D, YYYY')}`;
     } else {
       return moment(currentDate).format('MMMM D, YYYY');
@@ -1434,7 +1406,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
           <Button
             variant="outline"
             size="icon"
-            onClick={() => setShowSettingsModal(true)}
+            onClick={openSettings}
             title="Calendar Settings"
             aria-label="Calendar Settings"
           >
@@ -1600,7 +1572,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                         { name: 'Thu', full: 'Thursday' },
                         { name: 'Fri', full: 'Friday' },
                         { name: 'Sat', full: 'Saturday', isHoliday: true }
-                      ].map(day => (
+                      ].map((_, i, days) => days[(i + firstWeekday) % 7]).map(day => (
                         <div
                           key={day.name}
                           title={day.full}
@@ -1623,8 +1595,8 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                       {(() => {
                         const startOfMonth = moment(currentDate).startOf('month');
                         const endOfMonth = moment(currentDate).endOf('month');
-                        const startOfWeek = moment(startOfMonth).startOf('week');
-                        const endOfWeek = moment(endOfMonth).endOf('week');
+                        const startOfWeek = weekStartOf(startOfMonth);
+                        const endOfWeek = weekEndOf(endOfMonth);
 
                         const days = [];
                         const current = moment(startOfWeek);
@@ -1748,7 +1720,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                         Time
                       </div>
                       {(() => {
-                        const startOfWeek = moment(currentDate).startOf('week');
+                        const startOfWeek = weekStartOf(currentDate);
                         const weekDays = [];
 
                         for (let i = 0; i < 7; i++) {
@@ -1795,7 +1767,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                     <div className="divide-y divide-border-subtle">
                       {(() => {
                         const hours = [];
-                        const startOfWeek = moment(currentDate).startOf('week');
+                        const startOfWeek = weekStartOf(currentDate);
 
                         for (let hour = 6; hour <= 22; hour++) {
                           hours.push(
@@ -2315,8 +2287,8 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               <Button variant="outline" onClick={() => setShowSettingsModal(false)}>
                 Cancel
               </Button>
-              <Button onClick={() => setShowSettingsModal(false)}>
-                Save Settings
+              <Button onClick={handleSaveSettings} disabled={savingSettings}>
+                {savingSettings ? 'Saving…' : 'Save Settings'}
               </Button>
             </>
           }
@@ -2327,7 +2299,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               <SelectField
                 id="settings-default-view"
                 value={settingsForm.default_view}
-                onChange={(v) => setSettingsForm({ ...settingsForm, default_view: v })}
+                onChange={(v) => setSettingsForm({ ...settingsForm, default_view: v as CalendarSettings['default_view'] })}
                 options={['Month', 'Week', 'Day'].map((label) => ({ value: label.toLowerCase(), label }))}
               />
             </div>
@@ -2336,22 +2308,12 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               <label htmlFor="settings-week-start" className={fieldLabelClass}>Week Starts On</label>
               <SelectField
                 id="settings-week-start"
-                value={weekStart}
-                onChange={setWeekStart}
-                options={['Sunday', 'Monday'].map((v) => ({ value: v, label: v }))}
+                value={settingsForm.start_week_on}
+                onChange={(v) => setSettingsForm({ ...settingsForm, start_week_on: v as CalendarSettings['start_week_on'] })}
+                options={['Sunday', 'Monday'].map((label) => ({ value: label.toLowerCase(), label }))}
               />
             </div>
 
-            <div className="divide-y divide-border-subtle rounded-md border border-border-subtle">
-              <div className="flex items-center justify-between gap-4 px-3 py-2.5">
-                <span className="text-body text-text-primary">Show Weekends</span>
-                <Switch defaultChecked aria-label="Show Weekends" />
-              </div>
-              <div className="flex items-center justify-between gap-4 px-3 py-2.5">
-                <span className="text-body text-text-primary">Show Time Grid</span>
-                <Switch defaultChecked aria-label="Show Time Grid" />
-              </div>
-            </div>
           </div>
         </DialogShell>
       )}

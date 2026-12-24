@@ -113,7 +113,7 @@ class EventAttendanceResponse(BaseModel):
 
 class CalendarSettingsBase(BaseModel):
     default_view: str = Field(default="month", pattern=r'^(month|week|day)$')
-    start_week_on: str = Field(default="monday", pattern=r'^(monday|sunday)$')
+    start_week_on: str = Field(default="sunday", pattern=r'^(monday|sunday)$')
     email_notifications: bool = True
     push_notifications: bool = True
     reminder_before_minutes: int = Field(default=15, ge=0, le=1440)

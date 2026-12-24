@@ -126,6 +126,11 @@ export interface UnrecordedSession extends ClassSessionInfo {
 }
 
 /** `GET /notifications/email-status` */
+export interface CalendarSettings {
+  default_view: 'month' | 'week' | 'day';
+  start_week_on: 'sunday' | 'monday';
+}
+
 export interface EmailStatus {
   enabled: boolean;
   waiting: number;
@@ -2441,6 +2446,13 @@ export const api = {
   },
 
   // Academic Metrics methods
+  /** The signed-in user's own calendar page settings. */
+  calendarSettings: {
+    get: (): Promise<CalendarSettings> => apiRequest('/calendar/settings'),
+    update: (settings: CalendarSettings): Promise<CalendarSettings> =>
+      apiRequest('/calendar/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  },
+
   academicMetrics: {
     getCurrentSemester: async () => {
       const response = await apiRequest('/academic-metrics/current-semester');

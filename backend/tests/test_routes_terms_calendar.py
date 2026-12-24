@@ -445,3 +445,17 @@ async def test_class_history_and_correcting_a_mistake(client, factory, db, auth_
 
     resp = await client.delete(f"/api/faculties/{student.faculty_id}?force=true", headers=h)
     assert resp.status_code == 409 and resp.json()["detail"]["blockers"]["former_students"] == 1
+
+
+async def test_calendar_settings_are_kept_per_user(client, factory, db, auth_headers):
+    mine, other = auth_headers(await _admin(factory, db)), auth_headers(await _admin(factory, db))
+    url = "/api/calendar/settings"
+    first = (await client.get(url, headers=mine)).json()
+    assert (first["default_view"], first["start_week_on"]) == ("month", "sunday")
+
+    resp = await client.put(url, headers=mine, json={"default_view": "week", "start_week_on": "monday"})
+    assert resp.status_code == 200, resp.text
+    saved = (await client.get(url, headers=mine)).json()
+    assert (saved["default_view"], saved["start_week_on"]) == ("week", "monday")
+    assert (await client.get(url, headers=other)).json()["default_view"] == "month"
+    assert (await client.put(url, headers=mine, json={"start_week_on": "friday"})).status_code == 422

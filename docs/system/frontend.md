@@ -224,7 +224,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `autoAbsent` | `status`, `trigger`, `runs(limit)` (the finalizer) |
 | `analytics`, `dashboard`, `academicMetrics`, `streaks`, `systemSettings`, `attendanceAdmin` | Older or auxiliary endpoints (thresholds, insights, streaks and badges, calendar metrics) |
 
-`apiClient.get|post|put|delete(path, body?)` returns `{data}` (an axios-like shape over `apiRequest`). It is used by analytics, password reset and calendar settings. For new code, add a typed method to `api` instead.
+`apiClient.get|post|put|delete(path, body?)` returns `{data}` (an axios-like shape over `apiRequest`). It is used by analytics, password reset and calendar settings (`AcademicCalendarSettings`). For new code, add a typed method to `api` instead.
 
 **Error behaviour:** for any non-2xx response, `apiRequest` throws an `Error` whose `message` is a readable string taken from `detail` (string, `{message}`, `{code}` or a FastAPI validation array; never `[object Object]`). The error carries `.status` and `.response = {status, data}`. A 401 ends the session (§3), unless the token was replaced while the request was running, in which case it retries once. A 204 or empty body resolves to `undefined`.
 - `parseApiError(err)` returns `{status, code, message, detail, data, errors}`. `code` is the structured code (`invalid_entries`, `confirm_held`, `session_cancelled`, ...). `errors` holds the per-row `{student_id, code, message}` entries.
@@ -280,7 +280,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Teachers: `pages/TeachersPage.tsx`. CRUD plus schedule assignments (`teachers.addAssignment`, `getUnassignedSchedules`).
 - Faculties: `pages/FacultiesPage.tsx`. Faculties and subjects, with a cascade-delete preview.
 - Schedules: `components/ScheduleManagement.tsx`. Weekly timetable CRUD and toggle, one term at a time (term picker, default `timetable_in_use`). `CopyTimetableDialog` fills a term from another one; adding is disabled for an ended term.
-- Academic Calendar: `pages/AcademicCalendar.tsx` (react-big-calendar, very large). Uses direct `fetch` to `/api/...` and `CalendarGeneratorControl`.
+- Academic Calendar: `pages/AcademicCalendar.tsx` (react-big-calendar, very large). Uses direct `fetch` to `/api/...` and `CalendarGeneratorControl`. "Calendar Settings" (`api.calendarSettings`, key `['calendar-settings']`) saves the view the page opens in and the first day of the week, per user; week ranges go through `weekStartOf`/`weekEndOf`.
 - Attendance: `pages/AttendancePage.tsx`, which shows `TermStateBanner` and three tabs:
   - Admin workflow: `components/attendance/EnhancedAttendanceManagement.tsx`. "By subject" opens `DateSessionRegister`, which resolves the sessions on a date and then shows `SessionRegister`. "By student" opens `StudentDayAttendance`, which writes one `recordSingle` per changed session.
   - Daily report: `AttendanceTable` driven by `useAttendanceData`.
@@ -289,7 +289,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Unrecorded sessions: `components/attendance-admin/UnrecordedSessionsPanel.tsx`, shown on the Auto-Absent page.
 - Semester Setup: `pages/SemesterConfigurationPage.tsx`. Tab "terms" (`api.semesterConfig`, lifecycle state comes from the server) and tab "legacy" (embeds `AcademicCalendarSettings`). Invalidates the policy after changes.
 - Auto-Absent: `pages/AutoAbsentManagementPage.tsx`. Finalizer status, manual trigger, run history and `UnrecordedSessionsPanel`.
-- Analytics: `pages/AnalyticsPage.tsx` wraps `components/AdvancedAnalyticsDashboard.tsx` (`apiClient` calls to `/analytics/*`). Performance shows the best 5 students or, with the filter "Low Performers", the 20 furthest below the minimum. The page says when the subject, performance and insight figures were counted, and asks again every 5 seconds while the server reports `refreshing`.
+- Analytics: `pages/AnalyticsPage.tsx` wraps `components/AdvancedAnalyticsDashboard.tsx` (`apiClient` calls to `/analytics/*`). Performance shows the best 5 students or, with "Low Performers" picked on the table, the 20 furthest below the minimum. Each insight's button opens the page or tab its `target` names (`openInsight`). The page says when the subject, performance and insight figures were counted, and asks again every 5 seconds while the server reports `refreshing`.
 - Settings: `pages/SettingsPage.tsx` (tabs System, **Face verification** with `FacePolicySettingsCard`, and Account with `ChangePasswordForm`) and `pages/AttendanceThresholdSettings.tsx` (policy bands and thresholds).
 - Notification bell: `components/NotificationCenter.tsx`, the admin's own inbox. Dismiss hides a notification for this user only. Links are opened only if `safeActionUrl` accepts them.
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.

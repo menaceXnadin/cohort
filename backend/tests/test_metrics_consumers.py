@@ -343,6 +343,14 @@ async def test_no_terms_never_errors(scenario, client, auth_headers, db):
     assert {d["status"] for d in cal["calendar_days"]} <= {"between_terms", "present", "absent", "partial", "excused", "cancelled", "unrecorded"}
 
 
+async def test_every_insight_says_where_its_button_leads(scenario, client, auth_headers):
+    insights = (await _get(client, "/api/analytics/insights", auth_headers(scenario.admin)))["insights"]
+    assert insights
+    # the places the Analytics page can open (openInsight in AdvancedAnalyticsDashboard.tsx)
+    assert {i["target"] for i in insights} <= {
+        "semester_setup", "calendar", "attendance", "lowest_attendance", "trends"}
+
+
 async def test_other_touched_endpoints_respond(scenario, client, auth_headers):
     admin, student = auth_headers(scenario.admin), auth_headers(scenario.a)
     rng = "start_date=2025-01-06&end_date=2025-05-26"

@@ -428,7 +428,7 @@ async def _insights(db: AsyncSession) -> dict:
         insights.append({
             "type": "info", "priority": "medium", "title": "Between Terms" if ctx.state == "between_terms" else "No Terms Configured",
             "description": "No academic term is active today; classes and auto-absent are paused.",
-            "action": "Semester Setup", "icon": "calendar",
+            "action": "Semester Setup", "target": "semester_setup", "icon": "calendar",
         })
 
     per_day = await counts_by_date(db, today - timedelta(days=29), today)
@@ -437,20 +437,20 @@ async def _insights(db: AsyncSession) -> dict:
         insights.append({
             "type": "info", "priority": "medium", "title": "No Attendance Today",
             "description": f"No attendance has been recorded for held classes on {today.strftime('%B %d, %Y')}.",
-            "action": "View Calendar", "icon": "calendar",
+            "action": "View Calendar", "target": "calendar", "icon": "calendar",
         })
     elif today_s["eligible"] is False:
         insights.append({
             "type": "warning", "priority": "high", "title": "Low Attendance Alert",
             "description": f"Today's attendance is {_fmt(today_s['percentage'])}, below the {minimum:g}% requirement. "
                            f"{today_s['absent']} absences recorded.",
-            "action": "View Details", "icon": "alert-triangle",
+            "action": "View Attendance", "target": "attendance", "icon": "alert-triangle",
         })
     elif today_s["percentage"] >= top:
         insights.append({
             "type": "success", "priority": "low", "title": "Excellent Attendance",
             "description": f"Today's attendance is {_fmt(today_s['percentage'])} with {today_s['attended']} attended class slots.",
-            "action": "View Report", "icon": "check-circle",
+            "action": "View Attendance", "target": "attendance", "icon": "check-circle",
         })
 
     week = await countable_counts_by_student(db, today - timedelta(days=6), today)  # grouped in SQL
@@ -459,7 +459,7 @@ async def _insights(db: AsyncSession) -> dict:
         insights.append({
             "type": "warning", "priority": "high", "title": "Students Need Attention",
             "description": f"{len(high_absence)} students have been absent 3+ times in the last week. Consider reaching out.",
-            "action": "View Students", "icon": "user-x",
+            "action": "Lowest Attendance", "target": "lowest_attendance", "icon": "user-x",
         })
 
     month = summarize_counts(_sum_counts(per_day), policy)
@@ -468,7 +468,8 @@ async def _insights(db: AsyncSession) -> dict:
             "type": "info", "priority": "medium", "title": "30-Day Performance",
             "description": f"Overall attendance for the last 30 days is {_fmt(month['percentage'])} across "
                            f"{month['considered']} recorded class slots.",
-            "action": "View Trends", "icon": "trending-up" if month["eligible"] else "trending-down",
+            "action": "View Trends", "target": "trends",
+            "icon": "trending-up" if month["eligible"] else "trending-down",
         })
     return {"insights": insights, "generated_at": app_now().isoformat(), "total_insights": len(insights)}
 

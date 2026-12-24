@@ -324,7 +324,8 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 |---|---|
 | `event_attendance`, `session_attendance`, `event_sessions` | Dormant, 0 rows. `status` uses `attendancestatus`. No UNIQUE(event_id, student_id). `event_sessions.parent_event_id` CASCADE. |
 | `academic_calendar_config` | **Deprecated** month/day term override, 0 rows. Its write endpoints return 410; terms are managed in `semester_configurations`. Partial unique index `idx_single_active_override`. |
-| `academic_years` (1 row), `class_schedule_templates`, `calendar_settings`, `ai_insights` | Modelled; unused by the attendance domain |
+| `calendar_settings` | Per user: `default_view` and `start_week_on` for the calendar page; its other columns are unused |
+| `academic_years` (1 row), `class_schedule_templates`, `ai_insights` | Modelled; unused by the attendance domain |
 | `marks` | Legacy, 0 rows, not tied to a term. Replaced by `result_sheets` and `student_results`; don't write to it. |
 | `password_reset_tokens` | Live feature. `token` holds a SHA-256, never the link's token. `purpose` (NN, CHECK `ck_password_reset_purpose`): `reset` (1 hour) or `setup` (first password of an imported student, 14 days). FK `password_reset_tokens_user_id_fkey` -> users (CASCADE). |
 | Removed by `q20261212_schema_cleanup` | Tables `classes`, `face_recognition_logs` and the three `students_backup_*`; the view `student_attendance_summary` (it counted excluded and unheld rows, so its numbers were wrong); the enum `attendancestatuscalendar`; 23 redundant indexes (copies of another index, or prefixes of a unique key/PK) and the duplicate FK/unique constraints. |
