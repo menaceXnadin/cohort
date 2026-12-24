@@ -165,10 +165,10 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | PUT | /teachers/{teacher_id} | admin | Update teacher |
 | DELETE | /teachers/{teacher_id} | admin | Delete teacher (204) |
 | GET | /teachers/stats/count | admin | Count (optional `faculty_id`) |
-| GET | /teachers/{teacher_id}/assignments | admin | Schedule rows assigned to the teacher |
+| GET | /teachers/{teacher_id}/assignments | admin | Schedule rows assigned to the teacher in the timetable in use, or in `term_id` |
 | POST | /teachers/{teacher_id}/assignments | admin | Assign: sets `class_schedules.teacher_id` |
 | DELETE | /teachers/{teacher_id}/assignments/{schedule_id} | admin | Unassign: sets `teacher_id = NULL` (204) |
-| GET | /teachers/schedules/unassigned | admin | Schedule rows without a teacher (`faculty_id`,`semester`) |
+| GET | /teachers/schedules/unassigned | admin | Schedule rows without a teacher (`faculty_id`, `semester`, `term_id`; default: the timetable in use) |
 
 ### 2.4a Promotions — `routes/promotions.py` — `api.promotions`
 | Method | Path | Guard | Purpose |
@@ -203,11 +203,12 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 ### 2.7 Schedules (timetable) — `routes/schedules.py` — `api.schedules`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| POST | /schedules | admin+ | Create timetable row. Conflict checks: cohort, classroom, teacher overlap |
-| GET | /schedules | auth | Filters `faculty_id, semester, academic_year, day_of_week, is_active, skip, limit` (paging only when `limit` is set) |
+| POST | /schedules | admin+ | Create timetable row in `term_id` (default: the timetable in use; `academic_year` defaults to the term's). Cohort, classroom or teacher overlap in that term → 409; ended term or no term → 400 |
+| POST | /schedules/copy | admin+ | Copy a term's active rows: `{from_term_id, to_term_id, faculty_id?, semester?, include_teachers=true}` → `{from_term_id, to_term_id, found, copied, copied_without_teacher, skipped, skipped_slots: [{schedule_id, clash: class\|classroom\|teacher}]}` (at most 50 listed). Same term or ended target → 400 |
+| GET | /schedules | auth | One term's rows: `term_id`, default the timetable in use. Each row has `term_id`, `term_name`. Filters `faculty_id, semester, academic_year, day_of_week, is_active, skip, limit` (paging only when `limit` is set) |
 | GET | /schedules/today | auth | Today's sessions (optional cohort). `?envelope=true` → `{date, term_state, day_status, day_status_detail, items}` |
 | GET | /schedules/student/today | student | Today's sessions for the student's cohort with `my_status` + check-in window (§3.2) |
-| PUT | /schedules/{schedule_id} | admin+ | Update row (re-validated). Edits apply from the next materialized day |
+| PUT | /schedules/{schedule_id} | admin+ | Update row (re-validated); its term can't change. Edits apply from the next materialized day |
 | DELETE | /schedules/{schedule_id} | admin+ | Hard delete only without history, otherwise deactivates |
 | POST | /schedules/{schedule_id}/toggle | admin+ | Toggle `is_active`. Re-activation that overlaps → 409 |
 
@@ -243,7 +244,7 @@ All routes need a teacher profile (`teacher`). Admins cannot use them.
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | GET | /teacher/dashboard | teacher | Profile, `stats` (incl. `unrecorded_sessions`), `subjects`, `today_schedule[]` (each item has `session_id, session_status, kind, recorded_count, roster_size, submitted_at, is_cancelled`), `term_state`, `term` |
-| GET | /teacher/schedule | teacher | Own timetable (`day_of_week?`) |
+| GET | /teacher/schedule | teacher | Own timetable in use (`day_of_week?`) |
 | GET | /teacher/subjects/{subject_id}/students | teacher | Today's roster of each cohort the teacher teaches the subject to (`semester` required, `faculty_id?`) |
 | GET | /teacher/subjects/{subject_id}/students-with-attendance | teacher | The register of one session (§3.3) |
 | GET | /teacher/subjects/{subject_id}/attendance | teacher | Records for the subject in own cohorts (`start_date?, end_date?`) |
@@ -329,7 +330,7 @@ Event sub-sessions (`event_sessions`) are not class sessions (`class_sessions`).
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /admin/semester-config/ | admin | All terms, newest first (`active_only?`), with computed `is_current`, `state` |
+| GET | /admin/semester-config/ | admin | All terms, newest first (`active_only?`), with computed `is_current`, `state`, plus `timetable_slots` (active rows) and `timetable_in_use` |
 | GET | /admin/semester-config/current | admin | Term containing today, else 404 `{detail, term_state}` |
 | GET | /admin/semester-config/validate/dates | admin | Advisory check (`start_date, end_date, exclude_id?`) |
 | GET | /admin/semester-config/{config_id} | admin | One term |

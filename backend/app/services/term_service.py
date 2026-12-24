@@ -144,6 +144,19 @@ def reporting_term(terms: Iterable[Term], d: date) -> Optional[Term]:
     return max(past, key=lambda t: (t.end_date, t.id or 0))
 
 
+def timetable_term(terms: Iterable[Term], d: date) -> Optional[Term]:
+    """The term whose timetable is in use on ``d``: the current term, else the next one, else the
+    most recent (Rule §9)."""
+    terms = [t for t in terms if t.is_active]
+    current = term_for_date(terms, d)
+    if current is not None:
+        return current
+    upcoming = [t for t in terms if t.start_date > d]
+    if upcoming:
+        return min(upcoming, key=lambda t: (t.start_date, t.id or 0))
+    return reporting_term(terms, d)
+
+
 def compute_term_state(terms: Iterable[Term], d: date) -> str:
     """``active`` if a term contains ``d``, ``between_terms`` if any active term exists,
     else ``no_terms`` (Rule §13.12)."""
@@ -241,6 +254,18 @@ async def get_current_term(db) -> Optional[Term]:
 async def get_reporting_term(db, d: Optional[date] = None) -> Optional[Term]:
     """Rule §3: current term if any, else the most recent active term ended before ``d``."""
     return reporting_term(await load_terms(db), d or app_today())
+
+
+async def get_timetable_term(db) -> Optional[Term]:
+    """Rule §9: the term whose timetable is in use today."""
+    return timetable_term(await load_terms(db), app_today())
+
+
+async def teaching_term_ids(db) -> list[int]:
+    """Terms whose timetable says who teaches whom now: the current term, or between terms the one
+    that just ended and the next one. Older timetables give a teacher no access."""
+    terms, today = await load_terms(db), app_today()
+    return sorted({t.id for t in (reporting_term(terms, today), timetable_term(terms, today)) if t is not None})
 
 
 async def get_term_context(db, *, as_of: Optional[date] = None, term_id: Optional[int] = None) -> TermContext:
@@ -351,6 +376,7 @@ __all__ = [
     "TermContext",
     "term_for_date",
     "reporting_term",
+    "timetable_term",
     "compute_term_state",
     "ranges_overlap",
     "validate_term_fields",
@@ -360,6 +386,8 @@ __all__ = [
     "get_term_for_date",
     "get_current_term",
     "get_reporting_term",
+    "get_timetable_term",
+    "teaching_term_ids",
     "get_term_context",
     "assert_term_valid",
     "term_usage_counts",

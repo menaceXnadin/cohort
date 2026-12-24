@@ -312,12 +312,13 @@ async def get_subject_attendance_breakdown(
     m = await _metrics(db, student, term_id, policy, now)
     per_subject = {s["subject_id"]: dict(s) for s in m.per_subject}
 
-    if student.faculty_id is not None:
+    timetable = m.term_context.term.id if m.term_context.term else None
+    if student.faculty_id is not None and timetable is not None:
         missing = (await db.execute(
             select(Subject.id, Subject.name, Subject.code)
             .join(ClassSchedule, ClassSchedule.subject_id == Subject.id)
             .where(ClassSchedule.faculty_id == student.faculty_id, ClassSchedule.semester == student.semester,
-                   ClassSchedule.is_active.isnot(False))
+                   ClassSchedule.term_id == timetable, ClassSchedule.is_active.isnot(False))
             .distinct()
         )).all()
         for sid, name, code in missing:

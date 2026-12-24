@@ -82,6 +82,7 @@ from app.services.class_sessions import (
     uncancel_session,
 )
 from app.services.domain_errors import DomainError
+from app.services.term_service import get_term_for_date, teaching_term_ids
 
 router = APIRouter(prefix="/attendance", tags=["attendance"])
 
@@ -890,12 +891,17 @@ async def get_students_by_subject(
     ``source``, ``excluded_from_metrics`` per student and ``session``/``sessions``/``session_id``.
     Sessions are materialized on demand for dates up to today (future dates show existing ones).
     """
+    target_date = _parse_date(date) if date else app_today()
     if not has_role(current_user, "admin"):
         teacher = await get_teacher_for_user(db, current_user)
         teaches = None
         if teacher is not None:
+            # The timetable of the term that day belongs to decides who taught the class.
+            day_term = await get_term_for_date(db, target_date)
+            term_ids = [day_term.id] if day_term is not None else await teaching_term_ids(db)
             teaches = (await db.execute(
                 select(ClassSchedule.id).where(
+                    ClassSchedule.term_id.in_(term_ids),
                     ClassSchedule.teacher_id == teacher.id,
                     ClassSchedule.subject_id == subject_id,
                     ClassSchedule.faculty_id == faculty_id,
@@ -905,7 +911,6 @@ async def get_students_by_subject(
         if teaches is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not assigned to teach this class")
 
-    target_date = _parse_date(date) if date else app_today()
     wanted_start = _parse_time(start_time) if start_time else None
     try:
         if target_date <= app_today():

@@ -15,7 +15,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `z20261224_promotion`) |
+| `backend/alembic/` | Migrations (head `a20261225_timetable_term`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build on pushes to `master` and on pull requests |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |
@@ -57,6 +57,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 - **Enum storage:** the DB enum `day_of_week` stores names (`'SUNDAY'`), and attendance status values are lowercase (`'present'`). The `SessionStatus`, `AttendanceSource` and `AuditAction` StrEnums have lowercase members (`SessionStatus.cancelled`).
 - **Several events per day are legal.** Don't use `scalar_one_or_none()` on events, schedules for a subject, or conflict queries; use `.first()` or `exists()`.
 - **The local DB has a live term.** "Autumn 2026" (2026-09-13 to 2027-01-15, exams from 2027-01-04) covers today and `tracking_start_date` is 2026-09-13, so classes, check-in and auto-absent are active locally. Without a term covering today the app reports `between_terms` and shows no classes. See [`docs/system/known-issues.md`](docs/system/known-issues.md) for the local data state.
+- **Timetables are per term.** Filter `ClassSchedule` by `term_id` (`get_timetable_term`, or `teaching_term_ids` for teacher access); never read it across terms. In tests, `factory.class_schedule` uses the test's first term unless you pass `term=`.
 - **Few teacher assignments:** only 30 of 2,160 timetable rows have a teacher, so most sessions are admin-resolved.
 - **Alembic quirks:** `alembic upgrade head` doesn't work on an *empty* DB (4 root migrations); use `python -m app.cli setup-db`, which starts from `backend/alembic/baseline/`. Never run `alembic revision --autogenerate` blindly; models drift from the DB outside the redesigned tables.
 - **tsconfig:** if `frontend/tsconfig.app.json` gains `"ignoreDeprecations": "6.0"`, remove it. TypeScript 5.6 rejects it. Don't add `baseUrl` back either: TypeScript 6 (the editor) flags it as deprecated, and `paths` (`"@/*": ["./src/*"]`) resolves relative to the tsconfig without it.

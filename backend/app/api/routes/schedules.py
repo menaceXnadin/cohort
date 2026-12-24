@@ -3,8 +3,10 @@
 * Writes (admin): end > start; conflicts are checked on create, update, toggle (activation) and
   teacher assignment against ACTIVE rows on the same weekday with overlapping time ranges
   (``a.start < b.end and b.start < a.end``) for the same cohort (faculty_id + semester), the
-  same classroom and the same teacher (DOMAIN_RULES §9). ``academic_year`` is an informational
-  label and is never compared (§3.2).
+  same classroom and the same teacher in the same term (DOMAIN_RULES §9). ``academic_year`` is an
+  informational label and is never compared (§3.2).
+* Every row belongs to one term. New rows go to the timetable in use unless ``term_id`` is given;
+  ``POST /copy`` fills a term from another one.
 * Delete: soft-deactivates a row that already produced class sessions or attendance (§9).
 * Today's classes are built from today's materialized class sessions (§13.1) with the
   check-in window (§13.9) computed server-side; between terms / on holidays the list is empty.
@@ -29,6 +31,7 @@ from app.models import (
     ClassSession,
     DayOfWeek,
     Faculty,
+    SemesterConfiguration,
     SessionStatus,
     Student,
     Subject,
@@ -43,7 +46,9 @@ from app.services.instructional_calendar import (
     day_status,
     weekday_to_day_of_week,
 )
-from app.services.term_service import get_term_context, load_terms, term_for_date
+from app.services.domain_errors import DomainError
+from app.services.term_service import get_term_context, get_timetable_term, load_terms, term_for_date
+from app.services.timetable import copy_timetable, writable_term
 
 router = APIRouter(prefix="/schedules", tags=["schedules"])
 
@@ -58,7 +63,8 @@ class ScheduleCreate(BaseModel):
     start_time: str = Field(..., pattern=TIME_PATTERN, example="08:00")
     end_time: str = Field(..., pattern=TIME_PATTERN, example="09:30")
     semester: int = Field(..., ge=1, le=8)
-    academic_year: int = Field(..., ge=2020, le=2030)
+    term_id: Optional[int] = None  # default: the timetable in use
+    academic_year: Optional[int] = Field(None, ge=2020, le=2030)  # default: the term's label
     classroom: Optional[str] = None
     instructor_name: Optional[str] = None
     teacher_id: Optional[int] = None
@@ -80,8 +86,33 @@ class ScheduleUpdate(BaseModel):
     notes: Optional[str] = None
 
 
+class TimetableCopyRequest(BaseModel):
+    from_term_id: int
+    to_term_id: int
+    faculty_id: Optional[int] = None  # default: every faculty
+    semester: Optional[int] = Field(None, ge=1, le=8)
+    include_teachers: bool = True
+
+
+class SkippedSlot(BaseModel):
+    schedule_id: int
+    clash: str  # class | classroom | teacher
+
+
+class TimetableCopyResponse(BaseModel):
+    from_term_id: int
+    to_term_id: int
+    found: int
+    copied: int
+    copied_without_teacher: int
+    skipped: int
+    skipped_slots: List[SkippedSlot]  # at most 50
+
+
 class ScheduleResponse(BaseModel):
     id: int
+    term_id: int
+    term_name: str
     subject_id: int
     subject_name: str
     subject_code: str
@@ -181,12 +212,16 @@ def _day_name(value: Any) -> str:
     return getattr(value, "value", value)
 
 
-def _schedule_response(schedule: ClassSchedule, subject: Optional[Subject] = None,
-                       faculty: Optional[Faculty] = None) -> ScheduleResponse:
-    subject = subject or schedule.subject
-    faculty = faculty or schedule.faculty
+def _http_error(err: DomainError) -> HTTPException:
+    return HTTPException(status_code=err.http_status, detail=err.message)
+
+
+def _schedule_response(schedule: ClassSchedule) -> ScheduleResponse:
+    subject, faculty = schedule.subject, schedule.faculty
     return ScheduleResponse(
         id=schedule.id,
+        term_id=schedule.term_id,
+        term_name=schedule.term.semester_name,
         subject_id=schedule.subject_id,
         subject_name=subject.name if subject else "Unknown",
         subject_code=subject.code if subject else "N/A",
@@ -215,6 +250,7 @@ def _is_active_row():
 async def find_schedule_conflicts(
     db: AsyncSession,
     *,
+    term_id: int,
     day_of_week: DayOfWeek,
     start_time: time,
     end_time: time,
@@ -224,11 +260,12 @@ async def find_schedule_conflicts(
     teacher_id: Optional[int] = None,
     exclude_id: Optional[int] = None,
 ) -> list[dict[str, Any]]:
-    """Active timetable rows on the same weekday whose time range overlaps
+    """Active timetable rows of the term on the same weekday whose time range overlaps
     ``[start_time, end_time)`` and that share the cohort (faculty_id + semester), the classroom
     or the teacher (DOMAIN_RULES §9). Uses ``.first()`` per check (several overlapping rows may
     already exist). Reusable by the teacher-assignment route."""
     base = [
+        ClassSchedule.term_id == term_id,
         _is_active_row(),
         ClassSchedule.day_of_week == day_of_week,
         ClassSchedule.start_time < end_time,
@@ -315,7 +352,7 @@ async def _commit_or_conflict(db: AsyncSession) -> None:
 async def _load_schedule(db: AsyncSession, schedule_id: int) -> ClassSchedule:
     schedule = (await db.execute(
         select(ClassSchedule)
-        .options(selectinload(ClassSchedule.subject), selectinload(ClassSchedule.faculty))
+        .options(selectinload(ClassSchedule.subject), selectinload(ClassSchedule.faculty), selectinload(ClassSchedule.term))
         .where(ClassSchedule.id == schedule_id)
         .execution_options(populate_existing=True)
     )).scalars().first()
@@ -334,8 +371,12 @@ async def create_schedule(
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new class schedule (Admin only)"""
-    subject = await _require(db, Subject, schedule_data.subject_id, "Subject")
-    faculty = await _require(db, Faculty, schedule_data.faculty_id, "Faculty")
+    try:
+        term = await writable_term(db, schedule_data.term_id)
+    except DomainError as err:
+        raise _http_error(err)
+    await _require(db, Subject, schedule_data.subject_id, "Subject")
+    await _require(db, Faculty, schedule_data.faculty_id, "Faculty")
     if schedule_data.teacher_id is not None:
         await _require(db, Teacher, schedule_data.teacher_id, "Teacher")
 
@@ -345,6 +386,7 @@ async def create_schedule(
 
     await assert_no_schedule_conflicts(
         db,
+        term_id=term.id,
         day_of_week=schedule_data.day_of_week,
         start_time=start_time,
         end_time=end_time,
@@ -355,6 +397,7 @@ async def create_schedule(
     )
 
     new_schedule = ClassSchedule(
+        term_id=term.id,
         subject_id=schedule_data.subject_id,
         faculty_id=schedule_data.faculty_id,
         teacher_id=schedule_data.teacher_id,
@@ -362,7 +405,7 @@ async def create_schedule(
         start_time=start_time,
         end_time=end_time,
         semester=schedule_data.semester,
-        academic_year=schedule_data.academic_year,
+        academic_year=schedule_data.academic_year or term.academic_year,
         classroom=schedule_data.classroom,
         instructor_name=schedule_data.instructor_name,
         notes=schedule_data.notes,
@@ -370,8 +413,24 @@ async def create_schedule(
     )
     db.add(new_schedule)
     await _commit_or_conflict(db)
-    await db.refresh(new_schedule)
-    return _schedule_response(new_schedule, subject, faculty)
+    return _schedule_response(await _load_schedule(db, new_schedule.id))
+
+
+@router.post("/copy", response_model=TimetableCopyResponse)
+async def copy_term_timetable(
+    data: TimetableCopyRequest,
+    current_user = Depends(require_permission(permissions.MANAGE_ACADEMICS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Copy one term's active slots into another (Admin only). Slots that clash with the target
+    term's timetable are skipped and reported."""
+    try:
+        result = await copy_timetable(db, **data.model_dump())
+    except DomainError as err:
+        await db.rollback()
+        raise _http_error(err)
+    await _commit_or_conflict(db)
+    return result
 
 
 @router.get("", response_model=List[ScheduleResponse])
@@ -381,17 +440,25 @@ async def get_schedules(
     academic_year: Optional[int] = None,
     day_of_week: Optional[DayOfWeek] = None,
     is_active: Optional[bool] = None,  # None shows all by default
+    term_id: Optional[int] = None,  # default: the timetable in use
     skip: int = 0,
     limit: Optional[int] = None,
     current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get class schedules with optional filters (``academic_year`` is an explicit label filter)."""
+    """Get class schedules with optional filters (``academic_year`` is an explicit label filter).
+    Without ``term_id``: the timetable in use (current term, else the next, else the last)."""
+    if term_id is None:
+        term = await get_timetable_term(db)
+        if term is None:
+            return []
+        term_id = term.id
     query = select(ClassSchedule).options(
         selectinload(ClassSchedule.subject),
-        selectinload(ClassSchedule.faculty)
+        selectinload(ClassSchedule.faculty),
+        selectinload(ClassSchedule.term)
     )
-    conditions = []
+    conditions = [ClassSchedule.term_id == term_id]
     if faculty_id:
         conditions.append(ClassSchedule.faculty_id == faculty_id)
     if semester:
@@ -402,9 +469,7 @@ async def get_schedules(
         conditions.append(ClassSchedule.day_of_week == day_of_week)
     if is_active is not None:
         conditions.append(_is_active_row() if is_active else ClassSchedule.is_active.is_(False))
-    if conditions:
-        query = query.where(and_(*conditions))
-    query = query.order_by(ClassSchedule.day_of_week, ClassSchedule.start_time, ClassSchedule.id)
+    query = query.where(and_(*conditions)).order_by(ClassSchedule.day_of_week, ClassSchedule.start_time, ClassSchedule.id)
 
     # Apply pagination only when limit is provided to preserve existing behavior elsewhere
     if limit is not None:
@@ -596,7 +661,8 @@ async def update_schedule(
     db: AsyncSession = Depends(get_db)
 ):
     """Update a class schedule (Admin only). The resulting row is re-validated (end > start, no
-    cohort/classroom/teacher overlap with other active rows). Existing class sessions keep their
+    cohort/classroom/teacher overlap with other active rows of its term; the term itself can't
+    change). Existing class sessions keep their
     snapshot; time edits apply from the next materialized day (§13.1)."""
     schedule = await _load_schedule(db, schedule_id)
     update_data = schedule_data.model_dump(exclude_unset=True)
@@ -624,6 +690,7 @@ async def update_schedule(
     if merged["is_active"] is not False:
         await assert_no_schedule_conflicts(
             db,
+            term_id=schedule.term_id,
             day_of_week=merged["day_of_week"],
             start_time=merged["start_time"],
             end_time=merged["end_time"],
@@ -642,14 +709,18 @@ async def update_schedule(
 
 
 async def _schedule_has_history(db: AsyncSession, schedule: ClassSchedule) -> bool:
-    """True if the row produced class sessions, or attendance exists for its subject (legacy
-    records are keyed by subject/date, not by timetable row)."""
+    """True if the row produced class sessions, or attendance exists for its subject during its
+    term (legacy records are keyed by subject/date, not by timetable row)."""
     has_sessions = (await db.execute(
         select(ClassSession.id).where(ClassSession.schedule_id == schedule.id).limit(1))).first() is not None
     if has_sessions:
         return True
     return (await db.execute(
-        select(AttendanceRecord.id).where(AttendanceRecord.subject_id == schedule.subject_id).limit(1)
+        select(AttendanceRecord.id)
+        .join(SemesterConfiguration, SemesterConfiguration.id == schedule.term_id)
+        .where(AttendanceRecord.subject_id == schedule.subject_id,
+               AttendanceRecord.date.between(SemesterConfiguration.start_date, SemesterConfiguration.end_date))
+        .limit(1)
     )).first() is not None
 
 
@@ -696,6 +767,7 @@ async def toggle_schedule_status(
     if activating:
         await assert_no_schedule_conflicts(
             db,
+            term_id=schedule.term_id,
             day_of_week=schedule.day_of_week,
             start_time=schedule.start_time,
             end_time=schedule.end_time,

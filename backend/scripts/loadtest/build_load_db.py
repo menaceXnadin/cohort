@@ -122,13 +122,18 @@ def main() -> None:
         JOIN (SELECT id, name, row_number() OVER (ORDER BY id) - 1 AS idx FROM faculties) f ON f.idx = x.fidx;
     """, p, f"{cohorts * per_cohort} students in {cohorts} cohorts of {per_cohort}")
 
-    # ---------------------------------------------------------------- timetable
+    # ---------------------------------------------------------------- term and timetable
+    run("""
+        INSERT INTO semester_configurations (semester_name, semester_number, academic_year, start_date, end_date,
+                                             exam_week_start, exam_week_end, is_active, is_current)
+        VALUES ('Load Term', 1, 2026, %(ts)s, %(te)s, %(exam_start)s, %(te)s, true, true);
+    """, p, "term")
     slots_sql = ", ".join(f"({i}, '{DAYS[i // len(SLOTS)]}', '{SLOTS[i % len(SLOTS)]}')"
                           for i in range(len(DAYS) * len(SLOTS)))
     run(f"""
-        INSERT INTO class_schedules (subject_id, faculty_id, teacher_id, day_of_week, start_time, end_time,
+        INSERT INTO class_schedules (term_id, subject_id, faculty_id, teacher_id, day_of_week, start_time, end_time,
                                      semester, academic_year, is_active)
-        SELECT sub.id, sub.faculty_id,
+        SELECT (SELECT id FROM semester_configurations), sub.id, sub.faculty_id,
                (SELECT id FROM teachers ORDER BY id OFFSET (sub.id %% %(teachers)s) LIMIT 1),
                sl.day::day_of_week, sl.start::time, sl.start::time + interval '1 hour',
                sub.sem, 2026, true
@@ -140,11 +145,8 @@ def main() -> None:
         JOIN (VALUES {slots_sql}) AS sl(i, day, start) ON (sl.i %% %(nsub)s) + 1 = sub.k;
     """, p, "timetable")
 
-    # ---------------------------------------------------------------- term, policy, holidays
+    # ---------------------------------------------------------------- policy, holidays
     run("""
-        INSERT INTO semester_configurations (semester_name, semester_number, academic_year, start_date, end_date,
-                                             exam_week_start, exam_week_end, is_active, is_current)
-        VALUES ('Load Term', 1, 2026, %(ts)s, %(te)s, %(exam_start)s, %(te)s, true, true);
         UPDATE system_settings SET value = jsonb_set(value, '{tracking_start_date}', to_jsonb(%(ts)s::text))
         WHERE key = 'attendance_policy';
         INSERT INTO academic_events (title, event_type, start_date, end_date, is_all_day, color_code, created_by, is_active)

@@ -193,7 +193,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 |---|---|
 | `auth` | `login`, `getUser` (`/auth/me`), `refreshToken`, `logout` (ends the session on the server), `changePassword` |
 | `students`, `teachers`, `faculties`, `subjects`, `classes` | CRUD. `teachers.*Assignment`, `getUnassignedSchedules`; `faculties.getCascadePreview`, `faculties.update`; `promotions.getPlan`, `getStudents`, `promote`; `students.getNotes`, `students.addNote` |
-| `schedules` | `getStudentToday()` and **`getStudentTodayContext()`** (`/schedules/student/today?envelope=true`, which returns `{classes, term_state, day_status, date}`), plus timetable CRUD and `toggle` |
+| `schedules` | `getStudentToday()` and **`getStudentTodayContext()`** (`/schedules/student/today?envelope=true`, which returns `{classes, term_state, day_status, date}`), plus timetable CRUD, `toggle` and `copy` (one term's timetable into another) |
 | `sessions` | Contract v1 `/attendance/sessions*`: `list(filters)`, `getRegister(id)`, `submitRegister(id, {entries, reason?, confirm_held?, mark_remaining_absent?})`, `cancel` and `uncancel(id, reason)`, `clearReview`, `createMakeup`, `listUnrecorded({from,to,limit,offset})` |
 | `records` | `setMetricsExclusion(recordId, excluded, reason)`, `getAudit(recordId)` |
 | `attendance` | `recordSingle` (admin `POST /attendance`), `getStudentCalendar`, `getMyCalendar`, `getStudentSubjectBreakdown`, plus older list and summary calls |
@@ -262,7 +262,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Students: `pages/StudentsPage.tsx`. CRUD with `StudentForm*`, a Face column (status badge, face-status filter, "N without a registered face") and the "Face registration…" action (`StudentFaceDialog`: history and reset with a reason). Per-student calendar at `pages/StudentAttendanceCalendar.tsx`.
 - Teachers: `pages/TeachersPage.tsx`. CRUD plus schedule assignments (`teachers.addAssignment`, `getUnassignedSchedules`).
 - Faculties: `pages/FacultiesPage.tsx`. Faculties and subjects, with a cascade-delete preview.
-- Schedules: `components/ScheduleManagement.tsx`. Weekly timetable CRUD and toggle.
+- Schedules: `components/ScheduleManagement.tsx`. Weekly timetable CRUD and toggle, one term at a time (term picker, default `timetable_in_use`). `CopyTimetableDialog` fills a term from another one; adding is disabled for an ended term.
 - Academic Calendar: `pages/AcademicCalendar.tsx` (react-big-calendar, very large). Uses direct `fetch` to `/api/...` and `CalendarGeneratorControl`.
 - Attendance: `pages/AttendancePage.tsx`, which shows `TermStateBanner` and three tabs:
   - Admin workflow: `components/attendance/EnhancedAttendanceManagement.tsx`. "By subject" opens `DateSessionRegister`, which resolves the sessions on a date and then shows `SessionRegister`. "By student" opens `StudentDayAttendance`, which writes one `recordSingle` per changed session.

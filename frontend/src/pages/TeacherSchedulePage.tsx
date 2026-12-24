@@ -218,7 +218,7 @@ const TeacherSchedulePage: React.FC = () => {
             </div>
             <div className="flex items-center gap-2 text-text-muted">
               <People16Regular aria-hidden />
-              <span>Semester {item.semester} · {item.academic_year}</span>
+              <span>Semester {item.semester}</span>
             </div>
           </div>
         </div>

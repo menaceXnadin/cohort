@@ -4,6 +4,7 @@ import {
   Add20Regular,
   Edit20Regular,
   Delete20Regular,
+  Copy20Regular,
   CalendarLtr20Regular,
   CalendarLtr24Regular,
   CalendarDay20Regular,
@@ -35,7 +36,8 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { api } from '../integrations/api/client';
 import { Schedule, Subject, Faculty, DayOfWeek } from '../integrations/api/types';
-import { NumberField, TimeField } from '@/components/fluent/fields';
+import { SelectField, TimeField } from '@/components/fluent/fields';
+import CopyTimetableDialog from './CopyTimetableDialog';
 
 interface ScheduleFormData {
   subject_id: number | null;
@@ -44,7 +46,6 @@ interface ScheduleFormData {
   start_time: string;
   end_time: string;
   semester: number;
-  academic_year: number;
   classroom?: string;
   instructor_name?: string;
   notes?: string;
@@ -57,7 +58,6 @@ const initialFormData: ScheduleFormData = {
   start_time: '',
   end_time: '',
   semester: 1,
-  academic_year: new Date().getFullYear(),
   classroom: '',
   instructor_name: '',
   notes: ''
@@ -185,8 +185,10 @@ const ScheduleManagement: React.FC = () => {
     semester: 'all',
     day_of_week: 'all',
     status: 'active', // Default to active to maintain original behavior
-    academic_year: new Date().getFullYear().toString()
   });
+  // The term picked here; until then, the one whose timetable is in use.
+  const [termId, setTermId] = useState<number | null>(null);
+  const [isCopyOpen, setIsCopyOpen] = useState(false);
 
   // Pagination state
   const [page, setPage] = useState(1);
@@ -203,26 +205,33 @@ const ScheduleManagement: React.FC = () => {
 
   const queryClient = useQueryClient();
 
+  const termsQuery = useQuery({ queryKey: ['semester-config'], queryFn: () => api.semesterConfig.list() });
+  const terms = termsQuery.data ?? [];
+  const term = terms.find((t) => t.id === termId) ?? terms.find((t) => t.timetable_in_use) ?? terms[0];
+  const canAdd = !!term && term.state !== 'past';
+  const cannotAddReason = term ? 'This term has ended' : 'Create a term in Semester Setup first';
+
   // Fetch schedules with filters
   const { data: schedules = [], isLoading: isLoadingSchedules, error: schedulesError } = useQuery({
-    queryKey: ['schedules', filters, page, pageSize],
+    queryKey: ['schedules', term?.id, filters, page, pageSize],
+    enabled: !!term,
     queryFn: async () => {
       const payload: {
         faculty_id?: string | number;
         semester?: string | number;
         day_of_week?: string;
-        academic_year?: string | number;
+        term_id?: number;
         is_active?: boolean;
         skip: number;
         limit: number;
       } = {
+        term_id: term?.id,
         skip: (page - 1) * pageSize,
         limit: pageSize,
       };
       if (filters.faculty_id && filters.faculty_id !== 'all') payload.faculty_id = filters.faculty_id;
       if (filters.semester && filters.semester !== 'all') payload.semester = filters.semester;
       if (filters.day_of_week && filters.day_of_week !== 'all') payload.day_of_week = filters.day_of_week;
-      if (filters.academic_year) payload.academic_year = filters.academic_year;
       if (filters.status === 'active') payload.is_active = true;
       else if (filters.status === 'inactive') payload.is_active = false;
       return api.schedules.getAll(payload);
@@ -232,7 +241,7 @@ const ScheduleManagement: React.FC = () => {
   // Reset to first page when filters change
   useEffect(() => {
     setPage(1);
-  }, [filters.faculty_id, filters.semester, filters.day_of_week, filters.status, filters.academic_year]);
+  }, [filters.faculty_id, filters.semester, filters.day_of_week, filters.status, term?.id]);
 
   // Fetch subjects for dropdown, dependent on selected faculty and semester in the form
   const { data: subjects = [], isLoading: isLoadingSubjects } = useQuery({
@@ -264,6 +273,7 @@ const ScheduleManagement: React.FC = () => {
     mutationFn: (data: ScheduleFormData) => {
       const payload = {
         ...data,
+        term_id: term?.id,
         subject_id: data.subject_id!,
         faculty_id: data.faculty_id!,
         day_of_week: data.day_of_week!
@@ -272,6 +282,7 @@ const ScheduleManagement: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['schedules'] });
+      queryClient.invalidateQueries({ queryKey: ['semester-config'] });
       setIsCreateDialogOpen(false);
       setFormData(initialFormData);
       toast.success('Schedule created successfully');
@@ -305,6 +316,7 @@ const ScheduleManagement: React.FC = () => {
     mutationFn: (id: number) => api.schedules.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['schedules'] });
+      queryClient.invalidateQueries({ queryKey: ['semester-config'] });
       toast.success('Schedule deleted successfully');
     },
     onError: (error: unknown) => {
@@ -318,6 +330,7 @@ const ScheduleManagement: React.FC = () => {
     mutationFn: (id: number) => api.schedules.toggle(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['schedules'] });
+      queryClient.invalidateQueries({ queryKey: ['semester-config'] });
       toast.success('Schedule status updated');
     },
     onError: (error: unknown) => {
@@ -345,7 +358,6 @@ const ScheduleManagement: React.FC = () => {
       start_time: schedule.start_time,
       end_time: schedule.end_time,
       semester: schedule.semester,
-      academic_year: schedule.academic_year,
       classroom: schedule.classroom || '',
       instructor_name: schedule.instructor_name || '',
       notes: schedule.notes || ''
@@ -397,7 +409,7 @@ const ScheduleManagement: React.FC = () => {
   };
 
 
-  if (schedulesError) {
+  if (schedulesError || termsQuery.error) {
     return (
       <div
         role="alert"
@@ -464,9 +476,14 @@ const ScheduleManagement: React.FC = () => {
             {showFilters ? 'Hide' : 'Show'} Filters
           </Button>
 
+          <Button variant="outline" onClick={() => setIsCopyOpen(true)} disabled={terms.length === 0}>
+            <Copy20Regular aria-hidden />
+            Copy timetable
+          </Button>
+
           <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
             <DialogTrigger asChild>
-              <Button onClick={resetForm}>
+              <Button onClick={resetForm} disabled={!canAdd} title={canAdd ? undefined : cannotAddReason}>
                 <Add20Regular aria-hidden />
                 Add Schedule
               </Button>
@@ -475,7 +492,7 @@ const ScheduleManagement: React.FC = () => {
               <DialogHeader>
                 <DialogTitle className="text-section-title text-text-primary">Create New Schedule</DialogTitle>
                 <DialogDescription className="text-body text-text-muted">
-                  Add a recurring weekly class session to the timetable.
+                  Add a class that meets every week of {term?.semester_name ?? 'the term'}.
                 </DialogDescription>
               </DialogHeader>
               <ScheduleForm
@@ -511,13 +528,15 @@ const ScheduleManagement: React.FC = () => {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setFilters({
+              onClick={() => {
+                setTermId(null);
+                setFilters({
                 faculty_id: 'all',
                 semester: 'all',
                 day_of_week: 'all',
                 status: 'active',
-                academic_year: new Date().getFullYear().toString()
-              })}
+                });
+              }}
               className="text-text-secondary"
             >
               <FilterDismiss20Regular aria-hidden />
@@ -525,6 +544,17 @@ const ScheduleManagement: React.FC = () => {
             </Button>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="space-y-1.5">
+              <Label htmlFor="filter-term" className="text-caption-strong text-text-secondary">Term</Label>
+              <SelectField
+                id="filter-term"
+                value={term?.id}
+                onChange={(v) => setTermId(Number(v))}
+                options={terms.map((t) => ({ value: t.id, label: t.semester_name }))}
+                placeholder="No terms yet"
+              />
+            </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="filter-faculty" className="text-caption-strong text-text-secondary">Faculty</Label>
               <Select
@@ -602,16 +632,6 @@ const ScheduleManagement: React.FC = () => {
               </Select>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="filter-year" className="text-caption-strong text-text-secondary">Academic Year</Label>
-              <NumberField
-                id="filter-year"
-                value={filters.academic_year}
-                onChange={(n) => setFilters(prev => ({ ...prev, academic_year: n === null ? '' : String(n) }))}
-                min={2020}
-                max={2030}
-              />
-            </div>
           </div>
         </section>
       )}
@@ -661,11 +681,11 @@ const ScheduleManagement: React.FC = () => {
             </span>
           </div>
           <span className="text-caption text-text-muted tabular-nums">
-            Academic year {filters.academic_year || '—'}
+            {term ? term.semester_name : '—'}
           </span>
         </div>
 
-        {isLoadingSchedules ? (
+        {isLoadingSchedules || termsQuery.isLoading ? (
           // Skeleton loading animation
           <div className="divide-y divide-border-subtle">
             {Array.from({ length: 3 }, (_, index) => (
@@ -679,17 +699,34 @@ const ScheduleManagement: React.FC = () => {
             </div>
             <h3 className="text-subheading text-text-primary">No schedules found</h3>
             <p className="mt-1 mb-4 max-w-md text-body text-text-muted">
-              Create your first schedule or adjust the filters to see existing schedules.
+              {!term
+                ? 'Each term has its own timetable. Create a term in Semester Setup first.'
+                : term.timetable_slots
+                  ? 'No classes match these filters.'
+                  : canAdd
+                    ? `${term.semester_name} has no timetable yet. Copy one from another term or add classes one by one.`
+                    : `${term.semester_name} has no timetable.`}
             </p>
-            <Button
-              onClick={() => {
-                resetForm();
-                setIsCreateDialogOpen(true);
-              }}
-            >
-              <Add20Regular aria-hidden />
-              Create Schedule
-            </Button>
+            {canAdd && (
+              <div className="flex flex-wrap justify-center gap-2">
+                {!term?.timetable_slots && terms.some((t) => t.timetable_slots) && (
+                  <Button onClick={() => setIsCopyOpen(true)}>
+                    <Copy20Regular aria-hidden />
+                    Copy timetable
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    resetForm();
+                    setIsCreateDialogOpen(true);
+                  }}
+                >
+                  <Add20Regular aria-hidden />
+                  Add Schedule
+                </Button>
+              </div>
+            )}
           </div>
         ) : calendarView === 'list' ? (
           <div className="divide-y divide-border-subtle">
@@ -765,6 +802,19 @@ const ScheduleManagement: React.FC = () => {
           </div>
         )}
       </section>
+
+      {isCopyOpen && (
+        <CopyTimetableDialog
+          terms={terms}
+          faculties={faculties}
+          termId={term?.id ?? null}
+          onClose={() => setIsCopyOpen(false)}
+          onCopied={(id) => {
+            setIsCopyOpen(false);
+            setTermId(id);
+          }}
+        />
+      )}
 
       {/* Edit Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
@@ -1028,25 +1078,8 @@ const ScheduleForm: React.FC<ScheduleFormProps> = ({
       </FormSection>
 
       <FormSection title="Details">
-        {/* Academic Year and Classroom */}
+        {/* Classroom and instructor */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="academic-year" className={formLabelClass}>
-              Academic Year <RequiredMark />
-            </Label>
-            <NumberField
-              id="academic-year"
-              value={formData.academic_year}
-              onChange={(n) => setFormData(prev => ({
-                ...prev,
-                academic_year: n ?? new Date().getFullYear()
-              }))}
-              min={2020}
-              max={2030}
-              disabled={isLoading}
-            />
-          </div>
-
           <div className="space-y-1.5">
             <Label htmlFor="classroom" className={formLabelClass}>Classroom</Label>
             <Input
@@ -1057,18 +1090,17 @@ const ScheduleForm: React.FC<ScheduleFormProps> = ({
               disabled={isLoading}
             />
           </div>
-        </div>
 
-        {/* Instructor */}
-        <div className="space-y-1.5">
-          <Label htmlFor="instructor" className={formLabelClass}>Instructor Name</Label>
-          <Input
-            id="instructor"
-            value={formData.instructor_name}
-            onChange={(e) => setFormData(prev => ({ ...prev, instructor_name: e.target.value }))}
-            placeholder="e.g., Dr. John Smith"
-            disabled={isLoading}
-          />
+          <div className="space-y-1.5">
+            <Label htmlFor="instructor" className={formLabelClass}>Instructor Name</Label>
+            <Input
+              id="instructor"
+              value={formData.instructor_name}
+              onChange={(e) => setFormData(prev => ({ ...prev, instructor_name: e.target.value }))}
+              placeholder="e.g., Dr. John Smith"
+              disabled={isLoading}
+            />
+          </div>
         </div>
 
         {/* Notes */}
@@ -1308,7 +1340,7 @@ const SchedulePeek: React.FC<ScheduleActionsProps & { schedule: Schedule }> = ({
             <li className="flex items-start gap-2">
               <BuildingMultiple20Regular className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden />
               <span>
-                {schedule.faculty_name} · Semester {schedule.semester} · {schedule.academic_year}
+                {schedule.faculty_name} · Semester {schedule.semester} · {schedule.term_name}
               </span>
             </li>
             {schedule.classroom && (
@@ -1432,7 +1464,7 @@ const ScheduleCard: React.FC<ScheduleCardProps> = ({
             </Badge>
           </div>
           <p className="text-caption text-text-muted">
-            {schedule.faculty_name} · Semester {schedule.semester} · {schedule.academic_year}
+            {schedule.faculty_name} · Semester {schedule.semester} · {schedule.term_name}
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-text-secondary">
             {schedule.classroom && (

@@ -34,7 +34,7 @@ FastAPI backend (uvicorn :8000)  ──►  PostgreSQL 17 "attendancedb" (TZ Asi
 | `api/routes/*.py` | One router per area (attendance, teacher_dashboard, schedules, face_recognition, student_attendance, analytics, admin_semester_config, system_settings, auto_absent_trigger, …) |
 | `api/calendar.py` | Calendar event CRUD (`/api/calendar/*`), which reconciles sessions when events change |
 | `models/` | `__init__.py` (users, students, teachers, admins, faculties, subjects, attendance_records, marks, notifications, …), `attendance_sessions.py` (ClassSession, AttendanceAuditLog, JobRun + StrEnum constants), `calendar.py` (academic events, semester_configurations, …), `schedule.py` (class_schedules), `system_settings.py`, `notifications.py` |
-| `services/` | Domain services (next section), plus `insightface_service.py`, `email_service.py`, `scheduler_service.py`, and older services kept as thin wrappers (`accurate_attendance_calculator.py`, `academic_calculator.py`, `session_metrics_service.py`, `streak_badge_system.py`, `automatic_semester.py`, `calendar_generator.py` (disabled)) |
+| `services/` | Domain services (next section), plus `insightface_service.py`, `email_service.py`, `scheduler_service.py`, and older services kept as thin wrappers (`accurate_attendance_calculator.py`, `academic_calculator.py`, `session_metrics_service.py`, `streak_badge_system.py`, `automatic_semester.py`, `calendar_generator.py` (disabled)). `timetable.py` copies a term's timetable |
 
 ### Domain services (the attendance core)
 The rules live in [domain-rules.md](domain-rules.md).

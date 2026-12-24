@@ -32,6 +32,9 @@ class ClassSchedule(Base):
     start_time = Column(Time, nullable=False)  # e.g., 08:00:00
     end_time = Column(Time, nullable=False)    # e.g., 09:30:00
     
+    # The term this slot belongs to; the next term has its own rows
+    term_id = Column(Integer, ForeignKey("semester_configurations.id", ondelete="RESTRICT"), nullable=False)
+
     # Academic information
     semester = Column(Integer, nullable=False)  # 1-8
     academic_year = Column(Integer, nullable=False)  # e.g., 2025
@@ -49,14 +52,15 @@ class ClassSchedule(Base):
     subject = relationship("Subject", backref=backref("schedules", passive_deletes=True))
     faculty = relationship("Faculty", backref=backref("class_schedules", passive_deletes=True))
     teacher = relationship("Teacher", back_populates="schedules")
+    term = relationship("SemesterConfiguration")
     
     # Constraints
     __table_args__ = (
-        # Prevent time conflicts: same faculty, day, semester, year cannot have overlapping times
-        UniqueConstraint('faculty_id', 'day_of_week', 'semester', 'academic_year', 'start_time', 
+        # One slot per class and start time in a term
+        UniqueConstraint('term_id', 'faculty_id', 'semester', 'day_of_week', 'start_time',
                         name='unique_faculty_time_slot'),
-        # Prevent classroom conflicts: same classroom, day, time cannot be double-booked
-        UniqueConstraint('classroom', 'day_of_week', 'start_time', 'academic_year',
+        # One slot per classroom and start time in a term
+        UniqueConstraint('term_id', 'classroom', 'day_of_week', 'start_time',
                         name='unique_classroom_time_slot'),
         # Added by revision o20261018_class_sessions
         CheckConstraint('end_time > start_time', name='ck_class_schedule_time_order'),

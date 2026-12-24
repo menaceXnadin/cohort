@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import Date, Integer, and_, any_, case, cast, func, literal, or_, select, union_all
+from sqlalchemy import Date, Integer, and_, any_, case, cast, func, literal, or_, select, true, union_all
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
@@ -68,7 +68,7 @@ from app.services.instructional_calendar import (
     load_events,
     slot_block_reason,
 )
-from app.services.term_service import load_terms, term_for_date
+from app.services.term_service import get_timetable_term, load_terms, term_for_date
 
 logger = logging.getLogger(__name__)
 
@@ -735,6 +735,8 @@ async def get_or_create_session(
             reason = "wrong_weekday"
         elif not info.is_active:
             reason = "schedule_inactive"
+        elif term is not None and info.term_id != term.id:
+            reason = "other_term"
         if not allow_unexpected:
             raise DomainError("not_expected", "This class is not scheduled to meet on that date", http_status=422,
                               details={"reason": reason, "schedule_id": info.id, "session_date": session_date.isoformat()})
@@ -829,6 +831,8 @@ async def create_makeup_session(
     if not end_time > start_time:
         raise DomainError("invalid_time_range", "end_time must be after start_time", http_status=422)
     assert_not_before_tracking_start(session_date, policy)
+    terms = await load_terms(db)
+    term = term_for_date(terms, session_date)
     if role == "teacher":
         own_tid = await get_teacher_id(db, actor)
         teaches = own_tid is not None and (await db.execute(
@@ -837,6 +841,8 @@ async def create_makeup_session(
                 ClassSchedule.subject_id == subject_id,
                 ClassSchedule.faculty_id == faculty_id,
                 ClassSchedule.semester == semester,
+                # Outside every term the request is refused below as between_terms.
+                ClassSchedule.term_id == term.id if term is not None else true(),
             ).limit(1)
         )).first() is not None
         if not teaches:
@@ -847,8 +853,6 @@ async def create_makeup_session(
     elif role != "admin":
         raise DomainError("forbidden", "Only admins and the subject's teacher can create make-up sessions", http_status=403)
 
-    terms = await load_terms(db)
-    term = term_for_date(terms, session_date)
     events = await load_events(db, session_date, session_date)
     block, event = slot_block_reason(
         session_date, faculty_id=faculty_id, subject_id=subject_id, start_time=start_time, end_time=end_time,
@@ -1174,9 +1178,13 @@ async def count_unrecorded_sessions(
 
 
 async def count_schedules_without_teacher(db) -> int:
-    """Active timetable rows with no teacher (Rule §13.4 setup warning)."""
+    """Active rows with no teacher in the timetable in use (Rule §13.4 setup warning)."""
+    term = await get_timetable_term(db)
+    if term is None:
+        return 0
     return int((await db.execute(
-        select(func.count(ClassSchedule.id)).where(ClassSchedule.is_active.isnot(False), ClassSchedule.teacher_id.is_(None))
+        select(func.count(ClassSchedule.id)).where(
+            ClassSchedule.term_id == term.id, ClassSchedule.is_active.isnot(False), ClassSchedule.teacher_id.is_(None))
     )).scalar() or 0)
 
 

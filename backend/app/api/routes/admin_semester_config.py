@@ -26,7 +26,7 @@ from app.api.dependencies import require_admin_role, require_permission
 from app.core import permissions
 from app.core.clock import app_today, utc_now
 from app.core.database import get_db
-from app.models import SemesterConfiguration, User
+from app.models import ClassSchedule, SemesterConfiguration, User
 from app.services import term_service
 from app.services.domain_errors import DomainError
 
@@ -167,13 +167,19 @@ async def get_all_semester_configurations(
     current_user: User = Depends(require_admin_user),
     db: AsyncSession = Depends(get_db),
 ) -> List[dict]:
-    """All terms (newest first) with computed ``is_current`` and ``state``."""
+    """All terms (newest first) with computed ``is_current`` and ``state``, the number of active
+    timetable slots, and which term's timetable is in use (Rule §9)."""
     stmt = select(SemesterConfiguration).order_by(SemesterConfiguration.start_date.desc(), SemesterConfiguration.id.desc())
     if active_only:
         stmt = stmt.where(SemesterConfiguration.is_active.is_(True))
     rows = (await db.execute(stmt)).scalars().all()
     today = app_today()
-    return [serialize_term(r, today) for r in rows]
+    in_use = await term_service.get_timetable_term(db)
+    slots = dict((await db.execute(
+        select(ClassSchedule.term_id, func.count()).where(ClassSchedule.is_active.isnot(False))
+        .group_by(ClassSchedule.term_id))).all())
+    return [{**serialize_term(r, today), "timetable_slots": slots.get(r.id, 0),
+             "timetable_in_use": in_use is not None and in_use.id == r.id} for r in rows]
 
 
 @router.get("/current")

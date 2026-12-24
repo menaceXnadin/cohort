@@ -12,6 +12,7 @@ from app.core.security import verify_token
 from app.core.clock import utc_now
 from app.models import User, Student, Admin, Teacher, ClassSchedule, UserSession
 from app.services import audit_log
+from app.services.term_service import teaching_term_ids
 
 security = HTTPBearer()
 
@@ -341,17 +342,17 @@ async def get_teacher_for_user(db: AsyncSession, user: User) -> Optional[Teacher
 
 
 async def get_teacher_cohorts(db: AsyncSession, teacher_id: int) -> Set[Tuple[int, int]]:
-    """(faculty_id, semester) pairs of every class_schedules row taught by the teacher."""
+    """(faculty_id, semester) pairs the teacher teaches now (Rule §9: past timetables don't count)."""
     result = await db.execute(
         select(ClassSchedule.faculty_id, ClassSchedule.semester)
-        .where(ClassSchedule.teacher_id == teacher_id)
+        .where(ClassSchedule.teacher_id == teacher_id, ClassSchedule.term_id.in_(await teaching_term_ids(db)))
         .distinct()
     )
     return {(row[0], row[1]) for row in result.all()}
 
 
 async def teacher_teaches_student(db: AsyncSession, teacher_id: int, student: Student) -> bool:
-    """True if the teacher has any schedule row for the student's cohort."""
+    """True if the teacher teaches the student's cohort now."""
     if student.faculty_id is None or student.semester is None:
         return False
     result = await db.execute(
@@ -360,6 +361,7 @@ async def teacher_teaches_student(db: AsyncSession, teacher_id: int, student: St
             ClassSchedule.teacher_id == teacher_id,
             ClassSchedule.faculty_id == student.faculty_id,
             ClassSchedule.semester == student.semester,
+            ClassSchedule.term_id.in_(await teaching_term_ids(db)),
         )
         .limit(1)
     )
@@ -376,8 +378,8 @@ async def resolve_student_scope(
     - student: only themselves. ``student_id=None`` resolves to their own id;
       any other id -> 403.
     - admin: any student; ``None`` stays ``None`` (caller decides what "all" means).
-    - teacher (faculty): students in a cohort (faculty_id + semester) of any
-      class_schedules row assigned to them; otherwise 403. ``None`` stays ``None``.
+    - teacher (faculty): students in a cohort (faculty_id + semester) they teach in the
+      timetable in use; otherwise 403. ``None`` stays ``None``.
     - anything else: 403.
     """
     if has_role(current_user, "admin"):

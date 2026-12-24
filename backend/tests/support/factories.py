@@ -27,6 +27,7 @@ DEFAULT_PASSWORD = "Test-Passw0rd!"
 WEEKDAY_ENUM = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
 
 _UNSET: Any = object()
+_HOLDING_TERM = "(slots created before any term)"
 _SEQ = itertools.count(1)  # process-wide, so unique values never collide even across committing tests
 
 
@@ -206,8 +207,15 @@ class Factory:
                              start_time: Any = "09:00", end_time: Any = "10:00", semester: int = 1,
                              academic_year: int = 2025, teacher: Any = None, classroom: str | None = None,
                              instructor_name: str | None = None, is_active: bool = True,
-                             notes: str | None = None, **extra: Any) -> Record:
-        """``day_of_week`` accepts 'MONDAY', a weekday int (Mon=0) or a date."""
+                             notes: str | None = None, term: Any = None, **extra: Any) -> Record:
+        """``day_of_week`` accepts 'MONDAY', a weekday int (Mon=0) or a date. Without ``term`` the
+        slot goes to the first term of the test; if there is none yet, the next ``term()`` takes it."""
+        term_id = _id(term) if term is not None else (await self.session.execute(
+            text("SELECT id FROM semester_configurations ORDER BY id LIMIT 1"))).scalar()
+        if term_id is None:
+            holding = await self.term(start_date="2000-01-01", end_date="2000-01-02", is_active=False,
+                                      semester_name=_HOLDING_TERM)
+            term_id = holding.id
         if faculty is _UNSET:
             faculty_id = getattr(subject, "faculty_id", None)
             if faculty_id is None:
@@ -218,6 +226,7 @@ class Factory:
         return await self.insert("class_schedules", {
             "subject_id": _id(subject),
             "faculty_id": faculty_id,
+            "term_id": term_id,
             "day_of_week": day_of_week_label(day_of_week),
             "start_time": _as_time(start_time),
             "end_time": _as_time(end_time),
@@ -239,7 +248,7 @@ class Factory:
         """A ``semester_configurations`` row (DOMAIN_RULES §3: the source of truth for terms)."""
         start, end = _as_date(start_date), _as_date(end_date)
         now = _naive_utc_now()
-        return await self.insert("semester_configurations", {
+        created = await self.insert("semester_configurations", {
             "semester_number": semester_number,
             "academic_year": academic_year if academic_year is not None else start.year,
             "semester_name": semester_name or f"Semester {semester_number} ({start.isoformat()})",
@@ -255,6 +264,14 @@ class Factory:
             "updated_at": now,
             **extra,
         })
+        if semester_name != _HOLDING_TERM:
+            await self.session.execute(text(
+                "UPDATE class_schedules SET term_id = :id WHERE term_id IN"
+                " (SELECT id FROM semester_configurations WHERE semester_name = :holding)"),
+                {"id": created.id, "holding": _HOLDING_TERM})
+            await self.session.execute(text("DELETE FROM semester_configurations WHERE semester_name = :holding"),
+                                       {"holding": _HOLDING_TERM})
+        return created
 
     # --------------------------------------------------------------- events
     async def _default_event_creator(self) -> Record:

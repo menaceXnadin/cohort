@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `z20261224_promotion` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `a20261225_timetable_term` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -39,6 +39,7 @@ erDiagram
   faculties ||--o{ class_schedules : "CASCADE"
   subjects ||--o{ class_schedules : "CASCADE"
   teachers |o--o{ class_schedules : "teacher_id SET NULL"
+  semester_configurations ||--o{ class_schedules : "term_id RESTRICT"
   class_schedules |o--o{ class_sessions : "schedule_id SET NULL"
   subjects ||--o{ class_sessions : "RESTRICT"
   faculties ||--o{ class_sessions : "RESTRICT"
@@ -59,7 +60,7 @@ erDiagram
 - **users** hold the login. Each user has one profile row by `role`: `students`, `teachers` (role `faculty`) or `admins`.
 - **faculties** are departments. A student's cohort is `(students.faculty_id, students.semester)`.
 - **subjects** are courses. `faculty_id` is nullable: 120 of the 480 rows are NULL, orphaned by old faculty deletes.
-- **class_schedules** is the weekly timetable. Each row is one cohort (`faculty_id` + `semester`), one subject, one weekday and a `start_time`/`end_time`.
+- **class_schedules** is the weekly timetable of each term. Each row is one term (`term_id`), one cohort (`faculty_id` + `semester`), one subject, one weekday and a `start_time`/`end_time`.
   - `teacher_id` is NULL on 2130 of the 2160 rows, so in practice admins take attendance for most classes.
   - `academic_year` is only a label (every row says 2025).
 - **semester_configurations** are university-wide terms and the source of truth for the current term. The current term is the active row whose `[start_date, end_date]` contains today.
@@ -161,6 +162,7 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 | subject_id | int | NN | -> subjects (CASCADE) `fk_class_schedules_subject` |
 | faculty_id | int | NN | -> faculties (CASCADE) `fk_class_schedules_faculty` |
 | teacher_id | int | NULL | -> teachers (SET NULL) |
+| term_id | int | NN | -> semester_configurations (RESTRICT) `fk_class_schedules_term`. The slot meets only in this term |
 | day_of_week | `day_of_week` | NN | `'SUNDAY'`..`'SATURDAY'` |
 | start_time, end_time | time | NN | CHECK `ck_class_schedule_time_order (end_time > start_time)` |
 | semester | int | NN | Cohort semester, 1-8 |
@@ -169,8 +171,8 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 | is_active | bool | NULL | NULL is treated as active (`isnot(False)`) |
 
 - **Unique:**
-  - `unique_faculty_time_slot (faculty_id, day_of_week, semester, academic_year, start_time)`
-  - `unique_classroom_time_slot (classroom, day_of_week, start_time, academic_year)`. A NULL classroom never conflicts.
+  - `unique_faculty_time_slot (term_id, faculty_id, semester, day_of_week, start_time)`
+  - `unique_classroom_time_slot (term_id, classroom, day_of_week, start_time)`. A NULL classroom never conflicts.
 - **Indexes:** `idx_class_schedules_teacher_id`, `ix_class_schedules_subject_id`.
 - **Overlap checks:** cohort, classroom and teacher overlaps are enforced in the routes, not by the DB.
 
@@ -376,7 +378,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

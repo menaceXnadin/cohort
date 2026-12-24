@@ -290,9 +290,23 @@ export interface SemesterConfig {
   is_current: boolean;
   is_active: boolean;
   state?: TermLifecycleState;
+  /** Active timetable slots, and whether this is the timetable in use (term list only). */
+  timetable_slots?: number;
+  timetable_in_use?: boolean;
   created_at?: string;
   updated_at?: string;
   created_by?: number | null;
+}
+
+export interface TimetableCopyResult {
+  from_term_id: number;
+  to_term_id: number;
+  found: number;
+  copied: number;
+  copied_without_teacher: number;
+  skipped: number;
+  /** At most 50. */
+  skipped_slots: { schedule_id: number; clash: 'class' | 'classroom' | 'teacher' }[];
 }
 
 export interface SemesterConfigInput {
@@ -1809,6 +1823,8 @@ export const api = {
       faculty_id?: number | string;
       semester?: number | string;
       day_of_week?: string;
+      /** Default: the timetable in use. */
+      term_id?: number;
       academic_year?: number | string;
       is_active?: boolean | string;
       skip?: number;
@@ -1818,6 +1834,7 @@ export const api = {
       if (filters.faculty_id !== undefined && filters.faculty_id !== 'all') params.append('faculty_id', String(filters.faculty_id));
       if (filters.semester !== undefined && filters.semester !== 'all') params.append('semester', String(filters.semester));
       if (filters.day_of_week && filters.day_of_week !== 'all') params.append('day_of_week', filters.day_of_week);
+      if (filters.term_id) params.append('term_id', String(filters.term_id));
       if (filters.academic_year) params.append('academic_year', String(filters.academic_year));
       if (filters.is_active !== undefined && filters.is_active !== 'all') params.append('is_active', String(filters.is_active));
       if (typeof filters.skip === 'number') params.append('skip', String(filters.skip));
@@ -1833,7 +1850,9 @@ export const api = {
       start_time: string;
       end_time: string;
       semester: number;
-      academic_year: number;
+      /** Default: the timetable in use. */
+      term_id?: number;
+      academic_year?: number;
       classroom?: string;
       instructor_name?: string;
       notes?: string;
@@ -1868,6 +1887,15 @@ export const api = {
         method: 'DELETE',
       });
     },
+
+    /** Copies a term's active slots into another term; clashing slots are skipped. */
+    copy: async (data: {
+      from_term_id: number;
+      to_term_id: number;
+      faculty_id?: number;
+      semester?: number;
+      include_teachers?: boolean;
+    }): Promise<TimetableCopyResult> => apiRequest('/schedules/copy', { method: 'POST', body: JSON.stringify(data) }),
 
     toggle: async (id: number) => {
       return apiRequest(`/schedules/${id}/toggle`, {

@@ -209,6 +209,8 @@ export interface Schedule {
   start_time: string;
   end_time: string;
   semester: number;
+  term_id: number;
+  term_name: string;
   academic_year: number;
   classroom?: string;
   instructor_name?: string;

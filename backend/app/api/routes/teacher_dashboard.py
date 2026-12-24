@@ -58,7 +58,7 @@ from app.services.class_sessions import (
     within_teacher_window,
 )
 from app.services.domain_errors import DomainError
-from app.services.term_service import get_term_context
+from app.services.term_service import get_term_context, get_timetable_term, teaching_term_ids
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -237,10 +237,11 @@ async def _owned_sessions(db: AsyncSession, teacher_id: int, sessions: Iterable[
 async def _teacher_cohorts(
     db: AsyncSession, teacher_id: int, subject_id: int, semester: Optional[int] = None
 ) -> List[tuple]:
-    """(faculty_id, semester) cohorts in which the teacher teaches ``subject_id``: from their
-    timetable rows plus sessions whose snapshot teacher is them (e.g. after a reassignment)."""
+    """(faculty_id, semester) cohorts in which the teacher teaches ``subject_id``: from the
+    timetable in use plus sessions whose snapshot teacher is them (e.g. after a reassignment)."""
     q1 = select(ClassSchedule.faculty_id, ClassSchedule.semester).where(
-        ClassSchedule.teacher_id == teacher_id, ClassSchedule.subject_id == subject_id
+        ClassSchedule.teacher_id == teacher_id, ClassSchedule.subject_id == subject_id,
+        ClassSchedule.term_id.in_(await teaching_term_ids(db)),
     )
     q2 = select(ClassSession.faculty_id, ClassSession.semester).where(
         ClassSession.teacher_id == teacher_id, ClassSession.subject_id == subject_id
@@ -407,9 +408,11 @@ async def get_teacher_dashboard(
     today = app_today()
     policy = await get_attendance_policy(db)
 
+    timetable = await get_timetable_term(db)
     schedules = (await db.execute(
         select(ClassSchedule)
         .where(ClassSchedule.teacher_id == me)
+        .where(ClassSchedule.term_id == (timetable.id if timetable else None))
         .where(ClassSchedule.is_active == True)
     )).scalars().all()
     cohorts = sorted({(s.faculty_id, s.semester) for s in schedules})
@@ -565,10 +568,12 @@ async def get_teacher_schedule(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Get teacher's class schedule, optionally filtered by day.
+    Get teacher's class schedule in the timetable in use, optionally filtered by day.
     """
+    timetable = await get_timetable_term(db)
     query = select(ClassSchedule).where(
         and_(
+            ClassSchedule.term_id == (timetable.id if timetable else None),
             ClassSchedule.teacher_id == current_teacher.id,
             ClassSchedule.is_active == True
         )
@@ -1087,6 +1092,7 @@ async def get_teacher_classes_for_attendance(
             selectinload(ClassSchedule.faculty)
         ).where(
             and_(
+                ClassSchedule.term_id.in_(await teaching_term_ids(db)),
                 ClassSchedule.teacher_id == current_teacher.id,
                 ClassSchedule.is_active == True
             )
@@ -1147,6 +1153,7 @@ async def get_teacher_calendar(
     schedules_result = await db.execute(
         select(ClassSchedule.subject_id).where(
             and_(
+                ClassSchedule.term_id.in_(await teaching_term_ids(db)),
                 ClassSchedule.teacher_id == current_teacher.id,
                 ClassSchedule.is_active == True
             )
@@ -1250,6 +1257,7 @@ async def send_teacher_notification(
                 ClassSchedule.teacher_id == current_teacher.id,
                 ClassSchedule.subject_id == notification_data.subject_id,
                 ClassSchedule.semester == notification_data.semester,
+                ClassSchedule.term_id.in_(await teaching_term_ids(db)),
                 ClassSchedule.is_active == True,
             )
         )

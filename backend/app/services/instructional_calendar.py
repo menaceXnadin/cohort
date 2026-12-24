@@ -167,6 +167,7 @@ class ScheduleInfo:
     end_time: time
     teacher_id: Optional[int] = None
     is_active: bool = True
+    term_id: Optional[int] = None
 
     @classmethod
     def from_model(cls, s: Any) -> "ScheduleInfo":
@@ -180,6 +181,7 @@ class ScheduleInfo:
             end_time=s.end_time,
             teacher_id=s.teacher_id,
             is_active=s.is_active is not False,
+            term_id=s.term_id,
         )
 
 
@@ -291,12 +293,13 @@ def compute_expected_sessions(
     events: Sequence[EventInfo],
     policy: AttendancePolicy,
 ) -> list[ExpectedSession]:
-    """Expected sessions on ``d`` for the given schedule rows (Rule §4, §13.6)."""
+    """Expected sessions on ``d`` for the given schedule rows (Rule §4, §13.6). A row only meets in
+    its own term (Rule §9)."""
     term = term_for_date(terms, d)
     weekday = d.weekday()
     out: list[ExpectedSession] = []
     for s in schedules:
-        if not s.is_active or s.weekday != weekday:
+        if term is None or s.term_id != term.id or not s.is_active or s.weekday != weekday:
             continue
         reason, event = slot_block_reason(
             d, faculty_id=s.faculty_id, subject_id=s.subject_id, start_time=s.start_time,
@@ -313,7 +316,7 @@ def compute_expected_sessions(
             start_time=s.start_time,
             end_time=s.end_time,
             teacher_id=s.teacher_id,
-            term_id=term.id if term else None,
+            term_id=term.id,
             cancelled_by_event_id=event.id if event is not None else None,
             cancellation_reason=f"Calendar event: {event.title}" if event is not None else None,
         ))
@@ -398,6 +401,7 @@ async def load_schedules(
     subject_id: Optional[int] = None,
     weekdays: Optional[Iterable[int]] = None,
     active_only: bool = True,
+    term_ids: Optional[Sequence[int]] = None,
 ) -> list[ScheduleInfo]:
     """Timetable rows as ``ScheduleInfo`` (``academic_year`` is never compared, Rule §3.2)."""
     from sqlalchemy import select
@@ -407,6 +411,8 @@ async def load_schedules(
     stmt = select(ClassSchedule)
     if active_only:
         stmt = stmt.where(ClassSchedule.is_active.isnot(False))
+    if term_ids is not None:
+        stmt = stmt.where(ClassSchedule.term_id.in_(term_ids))
     if faculty_id is not None:
         stmt = stmt.where(ClassSchedule.faculty_id == faculty_id)
     if semester is not None:
@@ -440,7 +446,10 @@ async def expected_sessions_for_range(
     terms = await load_terms(db)
     events = await load_events(db, start, end)
     weekdays = {d.weekday() for d in daterange(start, end)}
-    schedules = await load_schedules(db, faculty_id=faculty_id, semester=semester, subject_id=subject_id, weekdays=weekdays)
+    schedules = await load_schedules(
+        db, faculty_id=faculty_id, semester=semester, subject_id=subject_id, weekdays=weekdays,
+        term_ids=[t.id for t in terms if t.start_date <= end and t.end_date >= start],
+    )
     out: list[ExpectedSession] = []
     for d in daterange(start, end):
         out.extend(compute_expected_sessions(d, schedules, terms, events, policy))

@@ -1,6 +1,10 @@
 """Who may read what: personal data, system internals, class messages and staff notes."""
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import text
+
+from app.core.clock import app_today
 
 
 @pytest.fixture
@@ -14,7 +18,8 @@ async def school(factory):
     s.faculty, s.other_faculty = await factory.faculty(), await factory.faculty()
     s.teacher = await factory.teacher(faculty=s.faculty)
     s.subject = await factory.subject(faculty=s.faculty)
-    await factory.class_schedule(subject=s.subject, faculty=s.faculty, semester=1, teacher=s.teacher)
+    term = await factory.term(start_date=app_today() - timedelta(days=30), end_date=app_today() + timedelta(days=60))
+    await factory.class_schedule(subject=s.subject, faculty=s.faculty, semester=1, teacher=s.teacher, term=term)
     s.student = await factory.student(faculty=s.faculty, semester=1)
     s.other_semester = await factory.student(faculty=s.faculty, semester=2)
     s.outsider = await factory.student(faculty=s.other_faculty, semester=1)

@@ -63,14 +63,14 @@ The boundary between "warning" and "critical" always equals `minimum_percentage`
   - active terms must not overlap (checked under an advisory transaction lock);
   - the academic year must be between 2000 and 2100.
   Deleting a term deactivates it; terms are never hard-deleted.
-- **The academic year is a label only**, both on `class_schedules` and on `semester_configurations`. Never compare it with the calendar year. A timetable row applies to a date when the row is active and the date falls inside an active term's teaching window.
+- **The academic year is a label only**, both on `class_schedules` and on `semester_configurations`. Never compare it with the calendar year. A timetable row applies to a date when the row is active and the date falls inside the teaching window of the row's own term (§9).
 - The teaching window is the term minus the exam window `[exam_week_start, exam_week_end]`, when the exam window is set and `exam_days_suspend_classes` is on.
 - The legacy `AutomaticSemesterService` and `academic_calendar_config` override no longer decide the term. The override's write endpoints return 410.
 
 ## 3. Instructional days (`instructional_calendar`)
 A timetable row `S` produces an expected session on date `D` only when all of these hold:
 1. `S.is_active`, and `D`'s weekday equals `S.day_of_week`. The DB enum stores names like `'SUNDAY'`; use `weekday_to_day_of_week(date)`.
-2. `D` is inside an active term's teaching window.
+2. `D` is inside the teaching window of an active term, and `S.term_id` is that term.
 3. `D`'s weekday is not in `weekly_off_days`.
 4. No active HOLIDAY covers `D` for that cohort. "Covers" means `start_date ≤ D ≤ coalesce(end_date, start_date)`, the event's faculty is NULL or matches, and its subject is NULL or matches. A holiday with explicit start and end times suppresses only the slots that overlap those times. A half-day holiday without times counts as a full day.
 5. If `exam_days_suspend_classes` is on, no active EXAM event covers `D`, unless that event has `attendance_required = true`. The same scope and time-overlap rules apply.
@@ -195,7 +195,12 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - calendar events are soft-deleted (`is_active = false`).
 - **Timetable integrity:**
   - end time must be after start time (DB CHECK);
-  - no overlapping active slots for the same cohort, classroom or teacher on the same weekday, checked by `find_schedule_conflicts` in `routes/schedules.py`.
+  - no overlapping active slots for the same cohort, classroom or teacher on the same weekday of the same term, checked by `find_schedule_conflicts` in `routes/schedules.py`.
+- **Each term has its own timetable** (`class_schedules.term_id`, never changed after creation). A new term starts empty: until it gets a timetable it has no classes.
+  - The *timetable in use* (`get_timetable_term`) is the current term's, else the next term's, else the most recent one's. Lists and new slots default to it.
+  - Slots can't be added to a term that has ended.
+  - `services/timetable.py` copies a term's active slots into another term. Slots that clash with something already there (class, classroom or teacher) are skipped and reported, so copying twice adds nothing. A teacher whose account is deactivated is left off.
+  - Who teaches a class comes from the timetable of the term the date belongs to. A teacher sees the students of the cohorts they teach in the current term; between terms, of the term that just ended and the next one (`teaching_term_ids`). Older timetables give no access.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
 - **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal; what they can change depends on their permissions:

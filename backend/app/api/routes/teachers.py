@@ -10,7 +10,7 @@ from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from app.services import audit_log
 from sqlalchemy.orm import selectinload
-from typing import List
+from typing import List, Optional
 from app.core.clock import app_today
 from app.core.database import get_db
 from app.services.class_sessions import studying_on
@@ -21,21 +21,30 @@ from app.utils.teacher_id_generator import generate_teacher_id
 from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
 from app.core import permissions
 from app.api.routes.schedules import find_schedule_conflicts
+from app.services.term_service import get_timetable_term
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/teachers", tags=["Teachers"])
 
 
+async def _timetable_term_id(db: AsyncSession, term_id: Optional[int]) -> Optional[int]:
+    if term_id is not None:
+        return term_id
+    term = await get_timetable_term(db)
+    return term.id if term else None
+
+
 async def _teacher_schedule_conflict(db: AsyncSession, teacher_id: int, schedule: ClassSchedule):
-    """The first other active timetable row of ``teacher_id`` on the same weekday whose time range
-    overlaps ``schedule`` (Rule §9 teacher double-booking), as a conflict dict from the shared
+    """The first other active timetable row of ``teacher_id`` on the same weekday and in the same
+    term whose time range overlaps ``schedule`` (Rule §9 teacher double-booking), as a conflict dict from the shared
     ``schedules.find_schedule_conflicts`` helper, or None. Only active rows count, so an inactive
     ``schedule`` never conflicts (its re-activation is checked by the schedules routes)."""
     if schedule.is_active is False:
         return None
     conflicts = await find_schedule_conflicts(
         db,
+        term_id=schedule.term_id,
         day_of_week=schedule.day_of_week,
         start_time=schedule.start_time,
         end_time=schedule.end_time,
@@ -400,11 +409,12 @@ async def get_teacher_count(
 @router.get("/{teacher_id}/assignments", response_model=List[TeacherAssignmentResponse])
 async def get_teacher_assignments(
     teacher_id: int,
+    term_id: Optional[int] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin_role)
 ):
     """
-    Get all subject assignments for a teacher (Admin only).
+    Get a teacher's subject assignments in the timetable in use, or in ``term_id`` (Admin only).
     Returns ClassSchedule entries where this teacher is assigned.
     """
     result = await db.execute(
@@ -418,12 +428,14 @@ async def get_teacher_assignments(
             detail="Teacher not found"
         )
     
+    term_id = await _timetable_term_id(db, term_id)
     # Get all ClassSchedules assigned to this teacher
     schedules_query = select(ClassSchedule).options(
         selectinload(ClassSchedule.subject),
         selectinload(ClassSchedule.faculty)
     ).where(
-        ClassSchedule.teacher_id == teacher_id
+        ClassSchedule.teacher_id == teacher_id,
+        ClassSchedule.term_id == term_id
     ).order_by(
         ClassSchedule.day_of_week,
         ClassSchedule.start_time
@@ -615,17 +627,20 @@ async def remove_teacher_assignment(
 async def get_unassigned_schedules(
     faculty_id: int = None,
     semester: int = None,
+    term_id: Optional[int] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin_role)
 ):
     """
-    Get class schedules that don't have a teacher assigned yet (Admin only).
+    Get class schedules in the timetable in use (or ``term_id``) that don't have a teacher yet (Admin only).
     Useful for the "Add Assignment" dialog.
     """
+    term_id = await _timetable_term_id(db, term_id)
     query = select(ClassSchedule).options(
         selectinload(ClassSchedule.subject),
         selectinload(ClassSchedule.faculty)
     ).where(
+        ClassSchedule.term_id == term_id,
         ClassSchedule.teacher_id.is_(None),
         ClassSchedule.is_active == True
     )

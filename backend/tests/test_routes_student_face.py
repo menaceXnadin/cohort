@@ -226,8 +226,9 @@ async def test_student_today_empty_between_terms_and_on_holiday(client, db, fact
 
 
 async def test_student_today_ignores_academic_year_label(client, db, factory, world, auth_headers, frozen_now):
-    # Schedules are labelled 2025; a term in 2026 must still produce today's sessions (Rule §3.2).
-    await factory.term(start_date=date(2026, 1, 5), end_date=date(2026, 5, 29))
+    # Slots labelled 2025 in a 2026 term must still produce today's sessions (Rule §3.2).
+    term = await factory.term(start_date=date(2026, 1, 5), end_date=date(2026, 5, 29))
+    await db.execute(text("UPDATE class_schedules SET term_id = :t"), {"t": term.id})
     await db.commit()
     frozen_now(datetime(2026, 3, 2, 9, 5))  # Monday
     res = await client.get("/api/schedules/student/today", headers=auth_headers(world.student))
@@ -283,7 +284,8 @@ async def test_schedule_toggle_rejects_overlapping_activation(client, db, factor
     assert res.status_code == 200 and res.json()["is_active"] is True
 
 
-async def test_schedule_create_rejects_teacher_and_room_conflicts(client, db, world, auth_headers):
+async def test_schedule_create_rejects_teacher_and_room_conflicts(client, db, world, auth_headers, frozen_now):
+    frozen_now(datetime(2025, 3, 3, 9, 5))
     base = {"subject_id": world.gamma.id, "faculty_id": world.fac_g.id, "day_of_week": "monday",
             "start_time": "09:30", "end_time": "10:30", "semester": 7, "academic_year": 2025}
     res = await client.post("/api/schedules", json={**base, "teacher_id": world.teacher.id},
