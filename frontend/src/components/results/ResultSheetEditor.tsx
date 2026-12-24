@@ -37,6 +37,9 @@ const MarksRow = React.memo<RowProps>(({ student, marks, changed, internalMax, f
       <p className="text-caption text-text-muted">
         {student.student_number}
         {!student.in_class && ' · No longer in this class'}
+        {student.retake && ' · Retake'}
+        {student.earlier_internal &&
+          ` · Internal marks last time: ${student.earlier_internal.marks} of ${student.earlier_internal.max}`}
       </p>
     </TableCell>
     <TableCell>

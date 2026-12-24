@@ -183,13 +183,17 @@ A class is addressed by `term_id`, `faculty_id`, `semester`, `subject_id` (query
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | GET | /results/classes | staff | `term_id` (default: current, else last), `faculty_id`, `semester`, `status`, `skip`, `limit` (1–200). `{term_id, terms, total, classes: [{…class, names, teachers, status, note, students_entered}]}`. Teachers get their own classes |
-| GET | /results/sheet | staff | `{…class, names, teachers, status, note, rules, submitted_at, published_at, can_edit, can_publish, can_return, students: [{student_id, student_number, name, in_class, internal_marks, final_marks, final_absent, percentage, letter, grade_points, passed}]}`. Grades are null while marks are missing. 403 `not_your_class`, 404 `class_not_found`, 409 `term_not_started` |
+| GET | /results/sheet | staff | `{…class, names, teachers, status, note, rules, submitted_at, published_at, can_edit, can_publish, can_return, students: [{student_id, student_number, name, in_class, retake, earlier_internal: {marks, max} \| null, internal_marks, final_marks, final_absent, percentage, letter, grade_points, passed}]}`. Grades are null while marks are missing. 403 `not_your_class`, 404 `class_not_found`, 409 `term_not_started` |
 | PUT | /results/sheet | staff:manage_results | `{…class, entries: [{student_id, internal_marks?, final_marks?, final_absent}]}`, only changed students. All or nothing: 400 `invalid_entries` (`details.errors: [{student_id, message}]`), 409 `sheet_locked` |
 | POST | /results/sheet/submit | staff:manage_results | 409 `marks_missing`, `marks_too_high` (`details.count`), `no_students` |
 | POST | /results/sheet/publish | perm:manage_results | 409 `not_submitted` |
 | POST | /results/sheet/return | perm:manage_results | `reason` (3–500 characters). Submitted or published → draft |
-| GET | /results/me | student | `{terms: [{term_id, term_name, faculty_name, semester, gpa, credits, credits_earned, unpublished_subjects, subjects}]}`, newest first, published only |
+| GET | /results/me | student | `{student, issued_on, cgpa, credits, credits_earned, subjects_to_pass, retakes, terms: [{term_id, term_name, faculty_name, semester, gpa, credits, credits_earned, unpublished_subjects, subjects: [{…, retake, counted}]}]}`, newest first, published only. `counted` = the attempt in the CGPA; `retakes` = registered, not published yet |
 | GET | /results/students/{student_id} | admin | The same for any student |
+| GET | /results/retakes | admin | `faculty_id`, `registered`, `search`, `skip`, `limit` (1–200). `{total, items: [{student_id, student_number, name, subject_id, subject_name, subject_code, letter, term_name, retake \| null}]}`: subjects failed and not passed since |
+| GET | /results/retakes/classes | admin | `subject_id`. Classes it can be retaken with |
+| POST | /results/retakes | perm:manage_results | `{student_id, …class}` → `{id}`. 409 `retake_not_needed`, `already_in_class`, `sheet_locked`, `already_registered`; 404 `class_not_found` |
+| DELETE | /results/retakes/{retake_id} | perm:manage_results | 409 `has_marks` |
 | GET, PUT | /results/grading-rules | staff, perm:manage_results | `{internal_max, final_max, part_pass_percentage, scale: [{letter, min_percentage, points}]}`. 422 when the scale makes no sense |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`

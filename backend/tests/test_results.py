@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.models import AuditLog, ResultSheet
+from app.models import AuditLog, ResultSheet, Subject
 from app.services.grading import GradingRules, gpa, grade
 
 D = Decimal
@@ -126,11 +126,11 @@ async def test_from_entry_to_the_students_page(client, db, uni):
     saved = (await _save(client, uni, uni.full)).json()
     ana = next(s for s in saved["students"] if s["student_id"] == uni.ana.id)
     assert (saved["status"], ana["percentage"], ana["letter"], ana["grade_points"]) == ("draft", 92.5, "A", 4.0)
-    assert (await client.get("/api/results/me", headers=uni.student)).json() == {"terms": []}
+    assert (await client.get("/api/results/me", headers=uni.student)).json()["terms"] == []
 
     submitted = (await _step(client, uni, "submit", uni.teacher)).json()
     assert (submitted["status"], submitted["can_edit"], submitted["can_publish"]) == ("submitted", False, False)
-    assert (await client.get("/api/results/me", headers=uni.student)).json() == {"terms": []}
+    assert (await client.get("/api/results/me", headers=uni.student)).json()["terms"] == []
     assert (await _save(client, uni, uni.full)).json()["detail"]["code"] == "sheet_locked"
 
     assert (await _step(client, uni, "publish", uni.admin)).json()["status"] == "published"
@@ -147,7 +147,7 @@ async def test_sending_back_hides_the_results_and_needs_a_reason(client, uni):
     assert (await _step(client, uni, "return", uni.admin)).status_code == 422
     back = (await _step(client, uni, "return", uni.admin, reason="Check the second paper")).json()
     assert (back["status"], back["note"]) == ("draft", "Check the second paper")
-    assert (await client.get("/api/results/me", headers=uni.student)).json() == {"terms": []}
+    assert (await client.get("/api/results/me", headers=uni.student)).json()["terms"] == []
     assert (await _save(client, uni, [{"student_id": uni.ana.id, "internal_marks": 30, "final_marks": 40}])).status_code == 200
     assert (await _step(client, uni, "submit", uni.teacher)).json()["note"] is None
 
@@ -158,7 +158,7 @@ async def test_new_rules_and_credits_never_change_a_published_grade(client, db, 
     rules = {**RULES.to_json(), "internal_max": 50, "final_max": 50,
              "scale": [{"letter": "P", "min_percentage": 40, "points": 1}, {"letter": "N", "min_percentage": 0, "points": 0}]}
     assert (await client.put("/api/results/grading-rules", headers=uni.admin, json=rules)).status_code == 200
-    uni.subject.credits = 6
+    (await db.get(Subject, uni.subject.id)).credits = 6
     await db.commit()
 
     async def mine():

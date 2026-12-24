@@ -30,6 +30,7 @@ const ENTITY_LABELS: Record<string, string> = {
   event_session: 'Event sessions',
   result_sheet: 'Result sheets',
   student_result: 'Marks',
+  subject_retake: 'Retakes',
   setting: 'Settings',
   attendance_threshold: 'Attendance bands',
 };

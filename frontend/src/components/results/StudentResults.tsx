@@ -1,6 +1,9 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { DocumentText16Regular } from '@fluentui/react-icons';
 import { Badge } from '@/components/ui/badge';
+import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -43,7 +46,11 @@ const TermCard: React.FC<{ term: TermResults }> = ({ term }) => (
             <TableRow key={s.subject_id}>
               <TableCell>
                 <p className="text-body-strong text-text-primary">{s.subject_name}</p>
-                <p className="text-caption text-text-muted">{s.subject_code}</p>
+                <p className="text-caption text-text-muted">
+                  {s.subject_code}
+                  {s.retake && ' · Retake'}
+                  {!s.counted && ' · Not in the overall GPA (better result in another attempt)'}
+                </p>
               </TableCell>
               <TableCell className="text-right tabular-nums">{s.credits}</TableCell>
               <TableCell className="text-right tabular-nums">{s.internal_marks} / {s.internal_max}</TableCell>
@@ -71,12 +78,38 @@ const StudentResults: React.FC<{ studentId?: string }> = ({ studentId }) => {
     return <ErrorState title="Couldn't load the results" message={query.error.message} onRetry={() => void query.refetch()} />;
   }
   if (!query.data) return <Skeleton className="h-40 w-full" />;
-  if (query.data.terms.length === 0) {
+  const record = query.data;
+  if (record.terms.length === 0) {
     return <EmptyState title="No results yet" description="Results appear here once they are published." />;
   }
   return (
     <div className="space-y-4">
-      {query.data.terms.map((t) => <TermCard key={`${t.term_id}-${t.faculty_name}-${t.semester}`} term={t} />)}
+      <Card className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <dl className="flex flex-wrap gap-x-8 gap-y-2">
+          {[
+            ['Overall GPA (CGPA)', record.cgpa === null ? '—' : record.cgpa.toFixed(2)],
+            ['Credits earned', `${record.credits_earned} of ${record.credits}`],
+            ['Subjects still to pass', String(record.subjects_to_pass)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-caption text-text-muted">{label}</dt>
+              <dd className="text-subheading tabular-nums text-text-primary">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <Link
+          to={studentId ? `/app/students/${studentId}/transcript` : '/student/transcript'}
+          className={buttonVariants({ variant: 'outline' })}
+        >
+          <DocumentText16Regular aria-hidden /> Transcript
+        </Link>
+      </Card>
+      {record.retakes.map((r) => (
+        <p key={r.id} className="rounded-md bg-surface-subtle px-5 py-2 text-body text-text-secondary">
+          Retaking {r.subject_name} in {r.term_name}, with {r.faculty_name} semester {r.semester}.
+        </p>
+      ))}
+      {record.terms.map((t) => <TermCard key={`${t.term_id}-${t.faculty_name}-${t.semester}`} term={t} />)}
     </div>
   );
 };

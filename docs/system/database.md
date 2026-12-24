@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `b20261226_results` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `c20261227_retakes` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -24,7 +24,7 @@ Generated on 2026-10-18 from the live schema (read-only queries against `informa
 | `models/attendance_sessions.py` | `ClassSession`, `AttendanceAuditLog`, `JobRun`; StrEnums `SessionStatus`, `SessionKind`, `AttendanceSource`, `AuditAction`, `ExclusionReason`, `JobRunStatus`; `REAL_ATTENDANCE_SOURCES` |
 | `models/calendar.py` | `AcademicEvent`, `EventSession`, `SessionAttendance`, `EventAttendance`, `CalendarSetting`, `AcademicYear`, `SemesterConfiguration`, `AcademicCalendarConfig`, `ClassScheduleTemplate`; `EventType`, `HolidayType`, `EventAttendanceStatus` |
 | `models/schedule.py` | `ClassSchedule`, `DayOfWeek` |
-| `models/results.py` | `ResultSheet`, `StudentResult` |
+| `models/results.py` | `ResultSheet`, `StudentResult`, `SubjectRetake` |
 | `models/notifications.py` | `EnhancedNotification`, `NotificationReadReceipt`; `NotificationScope`, `NotificationPriority`, `NotificationType` |
 | `models/system_settings.py` | `SystemSetting`, `AttendanceThreshold` |
 
@@ -58,6 +58,7 @@ erDiagram
   subjects ||--o{ result_sheets : "RESTRICT"
   result_sheets ||--o{ student_results : "RESTRICT"
   students ||--o{ student_results : "RESTRICT"
+  students ||--o{ subject_retakes : "RESTRICT"
   faculties |o--o{ academic_events : "scope"
   subjects |o--o{ academic_events : "scope"
   users |o--o{ job_runs : "triggered_by SET NULL"
@@ -231,6 +232,9 @@ Written only by `services/results.py` (domain-rules.md §10).
 - **result_sheets:** `term_id`, `faculty_id`, `subject_id` (RESTRICT, NN), `semester` (NN); unique together (`uq_result_sheet_class`). `status` (NN, CHECK: draft, submitted, published), `note` (why it was sent back), `rules` (jsonb) and `credits` (both copied at the first publication; CHECK: a published sheet has them), `submitted_by`/`published_by` -> users (SET NULL), `submitted_at`/`published_at`, `created_at`. Index on `subject_id`.
 - **student_results:** `sheet_id`, `student_id` (RESTRICT, NN; unique together), `internal_marks`/`final_marks` (numeric(6,2) NULL, CHECK >= 0), `final_absent` (CHECK: no final marks when absent), `updated_by`, `updated_at`. `percentage`, `letter`, `grade_points` and `passed` are filled at publication and are only valid while the sheet is published. Index on `student_id`.
 
+### subject_retakes
+Written only by `services/retakes.py` (domain-rules.md §10a). `student_id`, `term_id`, `faculty_id`, `subject_id` (RESTRICT, NN), `semester` (NN): the class the subject is retaken with. `created_by` -> users (SET NULL), `created_at`. Unique `(student_id, term_id, subject_id)`; index on the class.
+
 ### Sign-in and staff notes
 
 - **user_sessions:** `id` (varchar(32) PK, uuid4 hex; the JWT's `sid`), `user_id` -> users (CASCADE), `created_at`, `expires_at` (absolute), `revoked_at` (NULL = live). Indexes on `user_id` and `expires_at`.
@@ -391,7 +395,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

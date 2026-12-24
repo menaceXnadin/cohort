@@ -12,8 +12,8 @@ from app.api.dependencies import (
 )
 from app.core import permissions
 from app.core.database import get_db
-from app.models import Student, User
-from app.services import grading, results
+from app.models import Student, SubjectRetake, User
+from app.services import grading, results, retakes
 from app.services.domain_errors import DomainError, not_found
 from app.services.results import ClassKey, Viewer
 
@@ -46,6 +46,10 @@ class MarksRequest(ClassRef):
 
 class ReturnRequest(ClassRef):
     reason: str = Field(min_length=3, max_length=500)
+
+
+class RetakeRequest(ClassRef):
+    student_id: int
 
 
 async def _viewer(db: AsyncSession, user: User) -> Viewer:
@@ -122,14 +126,61 @@ async def send_back(data: ReturnRequest, user: User = Depends(manage_results), d
 
 @router.get("/me")
 async def my_results(student: Student = Depends(get_current_student), db: AsyncSession = Depends(get_db)):
-    return {"terms": await results.student_results(db, student.id)}
+    """Published results, CGPA and the retakes still to come."""
+    return {**await results.transcript(db, student),
+            "retakes": await retakes.registrations(db, SubjectRetake.student_id == student.id)}
 
 
 @router.get("/students/{student_id}")
 async def results_of_student(student_id: int, _: User = Depends(require_admin_role), db: AsyncSession = Depends(get_db)):
-    if await db.get(Student, student_id) is None:
+    student = await db.get(Student, student_id)
+    if student is None:
         raise not_found("student").to_http_exception()
-    return {"terms": await results.student_results(db, student_id)}
+    return {**await results.transcript(db, student),
+            "retakes": await retakes.registrations(db, SubjectRetake.student_id == student.id)}
+
+
+@router.get("/retakes")
+async def list_retakes(
+    faculty_id: Optional[int] = None,
+    registered: Optional[bool] = None,
+    search: str = Query("", max_length=100),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    _: User = Depends(require_admin_role),
+    db: AsyncSession = Depends(get_db),
+):
+    """Subjects students failed and haven't passed since, with the retake they are registered for."""
+    return await retakes.list_unpassed(db, faculty_id=faculty_id, registered=registered, search=search.strip(),
+                                       skip=skip, limit=limit)
+
+
+@router.get("/retakes/classes")
+async def retake_classes(subject_id: int, _: User = Depends(require_admin_role), db: AsyncSession = Depends(get_db)):
+    """Classes a subject can be retaken with, in the current and upcoming terms."""
+    return await retakes.classes_for(db, subject_id)
+
+
+@router.post("/retakes")
+async def register_retake(data: RetakeRequest, user: User = Depends(manage_results), db: AsyncSession = Depends(get_db)):
+    try:
+        retake = await retakes.register(db, data.student_id, data.key(), actor_id=user.id)
+        await db.commit()
+    except DomainError as err:
+        await db.rollback()
+        raise err.to_http_exception()
+    return {"id": retake.id}
+
+
+@router.delete("/retakes/{retake_id}")
+async def cancel_retake(retake_id: int, _: User = Depends(manage_results), db: AsyncSession = Depends(get_db)):
+    try:
+        await retakes.cancel(db, retake_id)
+        await db.commit()
+    except DomainError as err:
+        await db.rollback()
+        raise err.to_http_exception()
+    return {"message": "Retake cancelled"}
 
 
 @router.get("/grading-rules")

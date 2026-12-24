@@ -16,6 +16,7 @@ Where the code implements each part:
 | Automatic absences (the finalizer) | `backend/app/services/auto_absent_service.py`, scheduled by `scheduler_service.py` |
 | Grading rules, GPA | `backend/app/services/grading.py` |
 | Result sheets (marks, publishing) | `backend/app/services/results.py` |
+| Retakes | `backend/app/services/retakes.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
 Routes must call these services. They must not re-implement any of these rules.
@@ -230,7 +231,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - The class's teachers in that term's timetable enter and submit marks, also after the term ended. An admin with `manage_results` can do the same, and publishes or sends back (with a reason). Other admins can only look.
   - Marks change only in `draft` (409 `sheet_locked` otherwise). Sending back a published sheet hides it from students until it is published again.
   - Submitting needs complete marks for every student of the class: internal marks, and final marks or "absent" (409 `marks_missing`). Terms that haven't started are refused.
-- **Who is on the sheet:** the class as it was on the last day of the term (today while it runs), plus anyone who already has marks. Promotion doesn't change it (§3a).
+- **Who is on the sheet:** the class as it was on the last day of the term (today while it runs), the students retaking the subject with it (§10a), plus anyone who already has marks. Promotion doesn't change it (§3a).
 - **Grading rules** (setting `grading_rules`): maximum internal and final marks, the share of *each* part needed to pass, and the scale. The defaults are a common 4.0 scale (40 internal + 60 final; 40% of each part; A 90, A- 80, B+ 70, B 60, B- 50, F), not an official one.
   - A scale has unique letters and falling percentages and points. Its last grade starts at 0%, earns 0 points and is the failing grade.
   - The letter is decided on the exact percentage; only the shown number is rounded. Below the share in either part, or absent from the final = the failing grade.
@@ -238,3 +239,13 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **GPA of a term** = Σ(points × credits) / Σ credits over the published subjects; failed subjects count as 0. It is provisional while `unpublished_subjects` > 0.
 - **Students** see only their own published results.
 - A subject or faculty with result sheets, or a student with marks, can't be hard-deleted.
+
+## 10a. Retakes, CGPA and transcripts (`retakes`, `results.student_record`)
+- **A failed subject stays "to pass"** until the student has a published passing result in it, in any term.
+- **A retake** (`subject_retakes`, `manage_results`) puts the student on the result sheet of another class that has the subject in the timetable of the current or an upcoming term. They need full new marks; the sheet shows their internal marks from last time as a hint.
+  - Refused when the subject isn't "to pass" (`retake_not_needed`), when the class is the student's own (`already_in_class`: repeaters are graded with their class anyway), when its marks were already submitted (`sheet_locked`), or twice in one term (`already_registered`). Graduates can retake.
+  - It can be cancelled until marks are entered (`has_marks`).
+  - **Attendance isn't required for a retake.** The student is not on that class's register, can't check in to it and gets no automatic absences there.
+- **CGPA** = Σ(points × credits) / Σ credits over the *best* attempt at each subject (the later one when equal). A subject never passed counts as 0. Credits earned use the same attempts.
+- A term's results and GPA never change because of a retake. A retake counts in the GPA of the term it was sat in, shown under the class the student was in then.
+- **Transcript:** every published attempt with the term GPAs and the CGPA. The student's own copy says "Unofficial copy".

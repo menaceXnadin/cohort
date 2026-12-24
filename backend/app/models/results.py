@@ -63,3 +63,23 @@ class StudentResult(Base):
         CheckConstraint("NOT (final_absent AND final_marks IS NOT NULL)", name="ck_student_result_absent"),
         Index("ix_student_results_student", "student_id"),
     )
+
+
+class SubjectRetake(Base):
+    """A student who failed a subject sits it again with this class, in this term. They are graded
+    on that class's sheet but aren't on its attendance register. Written by ``app.services.retakes``."""
+    __tablename__ = "subject_retakes"
+
+    id = Column(Integer, primary_key=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="RESTRICT"), nullable=False)
+    term_id = Column(Integer, ForeignKey("semester_configurations.id", ondelete="RESTRICT"), nullable=False)
+    faculty_id = Column(Integer, ForeignKey("faculties.id", ondelete="RESTRICT"), nullable=False)
+    semester = Column(Integer, nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id", ondelete="RESTRICT"), nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("student_id", "term_id", "subject_id", name="uq_subject_retake"),
+        Index("ix_subject_retakes_class", "term_id", "faculty_id", "semester", "subject_id"),
+    )

@@ -63,6 +63,7 @@ const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const StudentAttendancePage = lazy(() => import("./pages/StudentAttendancePage"));
 const StudentMarkAttendancePage = lazy(() => import("./pages/StudentMarkAttendancePage"));
 const StudentResultsPage = lazy(() => import("./pages/StudentResultsPage"));
+const TranscriptPage = lazy(() => import("./pages/TranscriptPage"));
 const StudentCalendar = lazy(() => import("./pages/StudentCalendar"));
 const StudentNotificationsPage = lazy(() => import("./pages/StudentNotificationsPage"));
 const StudentFaceRegistrationPage = lazy(() => import("./pages/StudentFaceRegistrationPage"));
@@ -158,6 +159,23 @@ const App = () => {
                     <ApiErrorBoundary>
                       <StudentResultsPage />
                     </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                <Route path="/student/transcript" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <TranscriptPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                {/* Outside the admin shell, so only the document is on the page when printing */}
+                <Route path="/app/students/:studentId/transcript" element={
+                  <ProtectedRoute>
+                    <AdminRoute>
+                      <ApiErrorBoundary>
+                        <TranscriptPage />
+                      </ApiErrorBoundary>
+                    </AdminRoute>
                   </ProtectedRoute>
                 } />
                 <Route path="/student/calendar" element={

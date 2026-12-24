@@ -7,6 +7,7 @@ published sheets only. Functions flush at most; the caller commits.
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from typing import Any, NamedTuple, Optional, Sequence
 
@@ -16,9 +17,11 @@ from sqlalchemy.orm import aliased
 
 from app.core.clock import app_today, utc_now
 from app.models import (
-    ClassSchedule, Faculty, ResultSheet, SemesterConfiguration, Student, StudentResult, Subject, Teacher, User,
+    ClassSchedule, Faculty, ResultSheet, SemesterConfiguration, Student, StudentResult, Subject, SubjectRetake,
+    Teacher, User,
 )
 from app.services.class_sessions import roster_conditions
+from app.services.cohort_history import load_stays
 from app.services.domain_errors import DomainError
 from app.services.grading import GradingRules, get_rules, gpa, grade
 from app.services.term_service import get_reporting_term, load_terms
@@ -91,14 +94,15 @@ async def _rules_for(db, sheet: Optional[ResultSheet]) -> GradingRules:
     return GradingRules.model_validate(sheet.rules) if sheet and sheet.rules else await get_rules(db)
 
 
-async def _students(db, cls: _Class) -> list[tuple[int, str, str, bool]]:
-    """(id, number, name, in the class) of the class as it was at the end of the term (or is today),
-    plus anyone who already has marks on the sheet."""
+async def _students(db, cls: _Class) -> list[tuple[int, str, str, bool, bool]]:
+    """(id, number, name, needs marks, retakes the subject) of the class as it was at the end of the term
+    (or is today) and the students retaking the subject with it, plus anyone who already has marks."""
     in_class = and_(*roster_conditions(cls.key.faculty_id, cls.key.semester, min(cls.term.end_date, app_today())))
+    retaking = Student.id.in_(select(SubjectRetake.student_id).where(*cls.key.matches(SubjectRetake)))
     marked = select(StudentResult.student_id).where(StudentResult.sheet_id == (cls.sheet.id if cls.sheet else None))
     rows = await db.execute(
-        select(Student.id, Student.student_id, User.full_name, in_class).join(User, User.id == Student.user_id)
-        .where(or_(in_class, Student.id.in_(marked))).order_by(User.full_name, Student.id))
+        select(Student.id, Student.student_id, User.full_name, or_(in_class, retaking), and_(retaking, ~in_class)).join(User, User.id == Student.user_id)
+        .where(or_(in_class, retaking, Student.id.in_(marked))).order_by(User.full_name, Student.id))
     return [tuple(r) for r in rows.all()]
 
 
@@ -113,16 +117,30 @@ def _number(value: Optional[Decimal]) -> Optional[float]:
     return None if value is None else float(value)
 
 
+async def _earlier_internal_marks(db, cls: _Class) -> dict[int, dict[str, float]]:
+    """What the students retaking the subject got for the internal part last time."""
+    r, s, k = StudentResult, ResultSheet, SubjectRetake
+    rows = await db.execute(
+        select(r.student_id, r.internal_marks, s.rules).join(s, s.id == r.sheet_id)
+        .join(SemesterConfiguration, SemesterConfiguration.id == s.term_id)
+        .join(k, and_(k.student_id == r.student_id, *cls.key.matches(k)))
+        .where(s.subject_id == cls.key.subject_id, s.term_id != cls.key.term_id, s.status == PUBLISHED)
+        .order_by(SemesterConfiguration.start_date))
+    return {sid: {"marks": float(marks), "max": rules["internal_max"]} for sid, marks, rules in rows if marks is not None}
+
+
 async def sheet_view(db, key: ClassKey, viewer: Viewer) -> dict[str, Any]:
     """Everything the marks screen needs. Unpublished grades are a preview."""
     cls = await _open_class(db, key, viewer)
     rules, marks = await _rules_for(db, cls.sheet), await _marks(db, cls)
+    earlier = await _earlier_internal_marks(db, cls)
     students = []
-    for sid, number, name, in_class in await _students(db, cls):
+    for sid, number, name, in_class, retake in await _students(db, cls):
         m = marks.get(sid)
         g = grade(rules, m.internal_marks, m.final_marks, m.final_absent) if m else None
         students.append({
             "student_id": sid, "student_number": number, "name": name, "in_class": in_class,
+            "retake": retake, "earlier_internal": earlier.get(sid),
             "internal_marks": _number(m.internal_marks) if m else None,
             "final_marks": _number(m.final_marks) if m else None, "final_absent": bool(m and m.final_absent),
             "percentage": _number(g.percentage) if g else None, "letter": g.letter if g else None,
@@ -158,7 +176,7 @@ async def save_marks(db, key: ClassKey, entries: Sequence[Any], viewer: Viewer) 
         raise _error("sheet_locked", "These marks were already submitted. Ask for them to be sent back to change them.")
 
     rules, marks = await _rules_for(db, cls.sheet), await _marks(db, cls)
-    known = {sid: (number, name) for sid, number, name, _ in await _students(db, cls)}
+    known = {sid: (number, name) for sid, number, name, *_ in await _students(db, cls)}
     errors, seen = [], set()
     for e in entries:
         problem = None
@@ -203,7 +221,7 @@ async def _checked_grades(db, cls: _Class, rules: GradingRules) -> list[tuple[St
     marks are above a maximum that was lowered since they were entered."""
     marks = await _marks(db, cls)
     graded, missing, too_high = [], [], []
-    for sid, _, name, in_class in await _students(db, cls):
+    for sid, _, name, in_class, _ in await _students(db, cls):
         m = marks.get(sid)
         g = grade(rules, m.internal_marks, m.final_marks, m.final_absent) if m else None
         if g is None:
@@ -304,43 +322,107 @@ async def list_classes(db, viewer: Viewer, *, term_id: Optional[int], faculty_id
             "classes": [dict(r) for r in rows]}
 
 
-async def student_results(db, student_id: int) -> list[dict[str, Any]]:
-    """Published results, newest term first, with a GPA per term. ``unpublished_subjects`` counts
-    the subjects of the same class that are still to come, so the GPA is provisional until 0."""
-    r, s = StudentResult, ResultSheet
+def _best(attempts: list) -> Any:
+    """The attempt that counts: the most points, the later one when equal (``attempts``: oldest first)."""
+    return max(reversed(attempts), key=lambda a: a[0].grade_points)
+
+
+async def student_record(db, student: Student) -> dict[str, Any]:
+    """Published results, newest term first, with a GPA per term and the CGPA.
+
+    A term's GPA covers everything sat in it, retakes included. ``unpublished_subjects`` counts the
+    student's subjects of that term still to come, so its GPA is provisional until 0. The CGPA and
+    the credits use the best attempt at each subject (``counted``)."""
+    r, s, k = StudentResult, ResultSheet, SubjectRetake
     rows = (await db.execute(
-        select(r, s, Subject.name, Subject.code, Faculty.name, SemesterConfiguration)
+        select(r, s, Subject.name, Subject.code, Faculty.name, SemesterConfiguration, k.id)
         .join(s, s.id == r.sheet_id).join(Subject, Subject.id == s.subject_id).join(Faculty, Faculty.id == s.faculty_id)
         .join(SemesterConfiguration, SemesterConfiguration.id == s.term_id)
-        .where(r.student_id == student_id, s.status == PUBLISHED, r.letter.isnot(None))
-        .order_by(SemesterConfiguration.start_date.desc(), s.semester, Subject.name)
+        .outerjoin(k, and_(k.student_id == r.student_id, k.term_id == s.term_id, k.subject_id == s.subject_id,
+                           k.faculty_id == s.faculty_id, k.semester == s.semester))
+        .where(r.student_id == student.id, s.status == PUBLISHED, r.letter.isnot(None))
+        .order_by(SemesterConfiguration.start_date, s.semester, Subject.name)
     )).all()
-    groups: dict[tuple, list] = defaultdict(list)
+
+    attempts: dict[int, list] = defaultdict(list)
+    own: dict[int, dict[tuple, list]] = defaultdict(dict)  # term -> own class -> rows
+    retaken: dict[int, list] = defaultdict(list)
     for row in rows:
-        groups[(row[1].term_id, row[1].faculty_id, row[1].semester)].append(row)
+        sheet = row[1]
+        attempts[sheet.subject_id].append(row)
+        if row[6] is None:
+            own[sheet.term_id].setdefault((sheet.faculty_id, sheet.semester, row[4]), []).append(row)
+        else:
+            retaken[sheet.term_id].append(row)
+    best = {id(_best(tries)[0]) for tries in attempts.values()}
+
+    today = app_today()
+    stays = (await load_stays(db, [student], Student.id == student.id, start=date.min, end=today))[student.id] if retaken else []
     out = []
-    for (term_id, faculty_id, semester), items in groups.items():
-        published = select(s.subject_id).where(s.term_id == term_id, s.faculty_id == faculty_id, s.semester == semester,
-                                               s.status == PUBLISHED)
-        waiting = (await db.execute(select(func.count(ClassSchedule.subject_id.distinct())).where(
-            ClassSchedule.term_id == term_id, ClassSchedule.faculty_id == faculty_id, ClassSchedule.semester == semester,
-            ClassSchedule.is_active.isnot(False), ClassSchedule.subject_id.notin_(published)))).scalar_one()
-        out.append({
-            "term_id": term_id, "term_name": items[0][5].semester_name, "faculty_name": items[0][4], "semester": semester,
-            "gpa": _number(gpa((m.grade_points, sheet.credits) for m, sheet, *_ in items)),
-            "credits": sum(sheet.credits for _, sheet, *_ in items),
-            "credits_earned": sum(sheet.credits for m, sheet, *_ in items if m.passed),
-            "unpublished_subjects": waiting,
-            "subjects": [{
-                "subject_id": sheet.subject_id, "subject_name": name, "subject_code": code, "credits": sheet.credits,
-                "internal_marks": _number(m.internal_marks), "internal_max": sheet.rules["internal_max"],
-                "final_marks": _number(m.final_marks), "final_max": sheet.rules["final_max"],
-                "final_absent": m.final_absent, "percentage": _number(m.percentage), "letter": m.letter,
-                "grade_points": _number(m.grade_points), "passed": m.passed,
-            } for m, sheet, name, code, *_ in items],
-        })
-    return out
+    for term_id, term in {row[1].term_id: row[5] for row in reversed(rows)}.items():
+        classes = own[term_id]
+        if not classes:  # only retakes are published so far
+            day = min(term.end_date, today)
+            stay = next((x for x in stays if x.covers(day)), None)
+            sheet, name = retaken[term_id][0][1], retaken[term_id][0][4]
+            if stay is not None:
+                name = (await db.get(Faculty, stay.faculty_id)).name
+                classes = {(stay.faculty_id, stay.semester, name): []}
+            else:
+                classes = {(None, sheet.semester, name): []}
+        for i, ((faculty_id, semester, faculty_name), items) in enumerate(classes.items()):
+            waiting = 0
+            if faculty_id is not None:
+                published = select(s.subject_id).where(s.term_id == term_id, s.faculty_id == faculty_id,
+                                                       s.semester == semester, s.status == PUBLISHED)
+                waiting = (await db.execute(select(func.count(ClassSchedule.subject_id.distinct())).where(
+                    ClassSchedule.term_id == term_id, ClassSchedule.faculty_id == faculty_id,
+                    ClassSchedule.semester == semester, ClassSchedule.is_active.isnot(False),
+                    ClassSchedule.subject_id.notin_(published)))).scalar_one()
+            if i == 0:  # retakes count towards the class the student was in
+                items = items + retaken[term_id]
+                waiting += (await db.execute(select(func.count(k.id)).where(
+                    k.student_id == student.id, k.term_id == term_id,
+                    ~select(s.id).where(s.term_id == k.term_id, s.faculty_id == k.faculty_id, s.semester == k.semester,
+                                        s.subject_id == k.subject_id, s.status == PUBLISHED).exists()))).scalar_one()
+            out.append({
+                "term_id": term_id, "term_name": term.semester_name, "faculty_name": faculty_name, "semester": semester,
+                "gpa": _number(gpa((row[0].grade_points, row[1].credits) for row in items)),
+                "credits": sum(row[1].credits for row in items),
+                "credits_earned": sum(row[1].credits for row in items if row[0].passed),
+                "unpublished_subjects": waiting,
+                "subjects": [{
+                    "subject_id": sheet.subject_id, "subject_name": name, "subject_code": code, "credits": sheet.credits,
+                    "internal_marks": _number(m.internal_marks), "internal_max": sheet.rules["internal_max"],
+                    "final_marks": _number(m.final_marks), "final_max": sheet.rules["final_max"],
+                    "final_absent": m.final_absent, "percentage": _number(m.percentage), "letter": m.letter,
+                    "grade_points": _number(m.grade_points), "passed": m.passed,
+                    "retake": retake_id is not None, "counted": id(m) in best,
+                } for m, sheet, name, code, _, _, retake_id in items],
+            })
+    counted = [(row[0], row[1]) for row in rows if id(row[0]) in best]
+    return {
+        "terms": out,
+        "cgpa": _number(gpa((m.grade_points, sheet.credits) for m, sheet in counted)),
+        "credits": sum(sheet.credits for _, sheet in counted),
+        "credits_earned": sum(sheet.credits for m, sheet in counted if m.passed),
+        "subjects_to_pass": sum(1 for m, _ in counted if not m.passed),
+    }
+
+
+async def transcript(db, student: Student) -> dict[str, Any]:
+    """The record of ``student_record`` with who it belongs to."""
+    faculty = await db.get(Faculty, student.faculty_id) if student.faculty_id else None
+    user = await db.get(User, student.user_id)
+    return {
+        "student": {
+            "id": student.id, "name": user.full_name, "student_number": student.student_id,
+            "faculty_name": faculty.name if faculty else None, "semester": student.semester,
+            "enrolled_on": student.enrolled_on, "graduated_on": student.graduated_on,
+        },
+        "issued_on": app_today(), **await student_record(db, student),
+    }
 
 
 __all__ = ["ClassKey", "STATUSES", "Viewer", "list_classes", "publish", "save_marks", "send_back", "sheet_view",
-           "student_results", "submit"]
+           "student_record", "submit", "transcript"]

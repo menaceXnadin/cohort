@@ -115,6 +115,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app/results` | `ResultsPage` | admin |
 | `/teacher/results` | `TeacherResultsPage` | teacher |
 | `/student/results` | `StudentResultsPage` | student |
+| `/student/transcript`, `/app/students/:studentId/transcript` | `TranscriptPage` (outside the shell, for printing) | student, admin |
 | `/app/schedules` | `components/ScheduleManagement` | admin |
 | `/app/calendar` | `AcademicCalendar embedded` | admin |
 | `/app/attendance` | `AttendancePage` | admin |
@@ -202,7 +203,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `attendance` | `recordSingle` (admin `POST /attendance`), `getStudentCalendar`, `getMyCalendar`, `getStudentSubjectBreakdown`, plus older list and summary calls |
 | `teacher` | Teacher portal: `getDashboard`, `getSchedule`, `getSubjectStudentsWithAttendance` (roster with `can_edit`, `edit_block_reason`, `session`), `bulkMarkAttendance` (`/teacher/attendance/bulk-mark`, takes the same `confirm_held` and `mark_remaining_absent` options), `cancelClass` and `uncancelClass`, and notifications (`getInbox`, `markRead`, `sendNotification`, ...) |
 | `studentAttendance` | Logged-in student's `/student-attendance/{summary,subject-breakdown,analytics,goals}` |
-| `results` | `getClasses`, `getSheet`, `saveMarks`, `submit`, `publish`, `sendBack`, `getMine`, `getForStudent`, `getGradingRules`, `updateGradingRules` |
+| `results` | `getClasses`, `getSheet`, `saveMarks`, `submit`, `publish`, `sendBack`, `getMine`, `getForStudent`, `getUnpassed`, `getRetakeClasses`, `registerRetake`, `cancelRetake`, `getGradingRules`, `updateGradingRules` |
 | `faceRecognition` | `getPolicy`, `createChallenge({purpose})`, `markAttendance(frames, {subjectId?, sessionId?, scheduleId?, challengeId?, presenceCode?})` (returns a `FaceCheckinResult` with `code`, `quality_issues`, `retry_after_seconds`), `getEnrollment`, `enroll(images, {consent, challengeId})`, `deleteMyFace`; legacy `verifyIdentity`, `registerFace*`, `verifyFace`, `detectFaces` |
 | face (staff) | `sessions.getPresenceCode`, `sessions.getFaceAttempts`, `students.getFace`, `students.resetFace`, `systemSettings.getFacePolicy` / `updateFacePolicy` |
 | `semesterConfig` | Typed terms API (`/admin/semester-config/`): `list`, `getCurrent`, `create`, `update`, `deactivate`. `semesterConfiguration` is the older untyped twin |
@@ -282,7 +283,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.
 - Administrators: `pages/AdminsPage.tsx` (key `['admins']`). Add, edit, permissions, deactivate and reactivate.
 - Class history: `components/StudentClassHistory.tsx` (key `['class-history', studentId]`) in the student edit form. When the faculty or semester changes, the form offers "This only corrects a mistake" (`correct_mistake`). For a graduate it offers "Undo graduation".
-- Results: `components/results/` (keys `['results', ...]`). `ResultClasses` (class list, and the sheet of the class in `?class=term-faculty-semester-subject`) serves both admins and teachers; `ResultSheetEditor` shows only the actions the server allows (`can_edit`, `can_publish`, `can_return`) and shows a grade only once the marks are saved. `StudentResults` serves the student's page and the admin's student form. Grading rules are the second tab of `/app/results`.
+- Results: `components/results/` (keys `['results', ...]`). `ResultClasses` (class list, and the sheet of the class in `?class=term-faculty-semester-subject`) serves both admins and teachers; `ResultSheetEditor` shows only the actions the server allows (`can_edit`, `can_publish`, `can_return`) and shows a grade only once the marks are saved. `StudentResults` serves the student's page and the admin's student form. `/app/results` has the tabs Classes, Retakes (`RetakesPanel`) and Grading rules. `TranscriptPage` prints in the light colours whatever the theme is.
 - Promotion: `pages/PromotionPage.tsx` (key `['promotion', facultyId, ...]`). Choose a faculty, set its length, tick who repeats per class, accept any warnings, then promote.
 - Change log: `pages/ChangeLogPage.tsx` (key `['audit-log', filters, q]`). Read-only list with search, area, action and date filters; "Details" shows old and new values (permissions by their label).
 - Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`: all students or one faculty; "Also send by email" appears only when the server can send email).

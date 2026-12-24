@@ -632,6 +632,10 @@ export interface ResultSheetStudent extends MarkEntry {
   student_number: string;
   name: string;
   in_class: boolean;
+  /** Sits this subject again with this class. */
+  retake: boolean;
+  /** Their internal marks last time, for a retake. */
+  earlier_internal: { marks: number; max: number } | null;
   percentage: number | null;
   letter: string | null;
   grade_points: number | null;
@@ -653,6 +657,48 @@ export interface ResultSheet extends ResultClassRef {
   can_publish: boolean;
   can_return: boolean;
   students: ResultSheetStudent[];
+}
+
+/** A retake with no published result yet. */
+export interface Retake extends ResultClassRef {
+  id: number;
+  student_id: number;
+  subject_name: string;
+  faculty_name: string;
+  term_name: string;
+}
+
+/** A subject a student failed and hasn't passed since. */
+export interface UnpassedSubject {
+  student_id: number;
+  student_number: string;
+  name: string;
+  subject_id: number;
+  subject_name: string;
+  subject_code: string;
+  letter: string;
+  term_name: string;
+  retake: Retake | null;
+}
+
+/** Everything published for one student. CGPA and credits use the best attempt at each subject. */
+export interface StudentRecord {
+  student: {
+    id: number;
+    name: string;
+    student_number: string;
+    faculty_name: string | null;
+    semester: number;
+    enrolled_on: string | null;
+    graduated_on: string | null;
+  };
+  issued_on: string;
+  terms: TermResults[];
+  cgpa: number | null;
+  credits: number;
+  credits_earned: number;
+  subjects_to_pass: number;
+  retakes: Retake[];
 }
 
 export interface TermResults {
@@ -679,6 +725,9 @@ export interface TermResults {
     letter: string;
     grade_points: number;
     passed: boolean;
+    retake: boolean;
+    /** Whether this attempt is the one in the CGPA. */
+    counted: boolean;
   }[];
 }
 
@@ -1909,9 +1958,21 @@ export const api = {
       apiRequest('/results/sheet/publish', { method: 'POST', body: JSON.stringify(target) }),
     sendBack: async (target: ResultClassRef, reason: string): Promise<ResultSheet> =>
       apiRequest('/results/sheet/return', { method: 'POST', body: JSON.stringify({ ...target, reason }) }),
-    getMine: async (): Promise<{ terms: TermResults[] }> => apiRequest('/results/me'),
-    getForStudent: async (studentId: number | string): Promise<{ terms: TermResults[] }> =>
+    getMine: async (): Promise<StudentRecord> => apiRequest('/results/me'),
+    getForStudent: async (studentId: number | string): Promise<StudentRecord> =>
       apiRequest(`/results/students/${studentId}`),
+    getUnpassed: async (
+      params: { search?: string; faculty_id?: string; registered?: boolean; skip?: number; limit?: number },
+    ): Promise<{ total: number; items: UnpassedSubject[] }> => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([name, value]) => value !== undefined && value !== '' && query.set(name, String(value)));
+      return apiRequest(`/results/retakes?${query}`);
+    },
+    getRetakeClasses: async (subjectId: number): Promise<(ResultClassRef & { term_name: string; faculty_name: string })[]> =>
+      apiRequest(`/results/retakes/classes?subject_id=${subjectId}`),
+    registerRetake: async (studentId: number, target: ResultClassRef): Promise<{ id: number }> =>
+      apiRequest('/results/retakes', { method: 'POST', body: JSON.stringify({ ...target, student_id: studentId }) }),
+    cancelRetake: async (retakeId: number): Promise<void> => apiRequest(`/results/retakes/${retakeId}`, { method: 'DELETE' }),
     getGradingRules: async (): Promise<GradingRules> => apiRequest('/results/grading-rules'),
     updateGradingRules: async (rules: GradingRules): Promise<GradingRules> =>
       apiRequest('/results/grading-rules', { method: 'PUT', body: JSON.stringify(rules) }),
