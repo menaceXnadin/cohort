@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import enum
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, Callable, Mapping, NamedTuple, Optional
 
 from sqlalchemy import delete, event, insert, inspect
@@ -20,8 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.models import (
-    AcademicEvent, Admin, AttendanceThreshold, ClassSchedule, Faculty, SemesterConfiguration,
-    Student, Subject, SystemSetting, Teacher, User,
+    AcademicEvent, Admin, AttendanceThreshold, ClassSchedule, Faculty, ResultSheet, SemesterConfiguration,
+    Student, StudentResult, Subject, SystemSetting, Teacher, User,
 )
 from app.models.audit import AuditLog
 from app.models.calendar import EventSession
@@ -32,7 +33,10 @@ _ACTOR_KEY = "audit_actor"
 
 # Bookkeeping columns, derived values, and data that must not be copied out of its own table.
 _IGNORED = {"id", "created_at", "updated_at", "updated_by", "created_by", "is_current", "face_encoding",
-            "face_enrollment_status", "face_registered_at", "face_model", "face_consent_at"}
+            "face_enrollment_status", "face_registered_at", "face_model", "face_consent_at", "audit_name",
+            # Results: calculated from the marks when a sheet is published
+            "percentage", "letter", "grade_points", "passed", "rules", "sheet_id",
+            "submitted_by", "submitted_at", "published_by", "published_at"}
 _PASSWORD = "hashed_password"
 
 
@@ -65,6 +69,9 @@ TRACKED: dict[type, Tracked] = {
     AcademicEvent: Tracked("academic_event", "calendar event", lambda r: r.get("title")),
     EventSession: Tracked("event_session", "event session", lambda r: r.get("title")),
     SystemSetting: Tracked("setting", "setting", lambda r: r.get("key")),
+    # Their rows only hold ids, so the service names them (`audit_name`).
+    ResultSheet: Tracked("result_sheet", "result sheet", lambda r: r.get("audit_name")),
+    StudentResult: Tracked("student_result", "marks of", lambda r: r.get("audit_name")),
     AttendanceThreshold: Tracked("attendance_threshold", "attendance band", lambda r: r.get("label") or r.get("name")),
 }
 ENTITY_TYPES = tuple(t.entity_type for t in TRACKED.values())
@@ -92,6 +99,8 @@ def _json(value: Any) -> Any:
         return value.isoformat()
     if value is None or isinstance(value, (bool, int, float, list, dict)):
         return value
+    if isinstance(value, Decimal):
+        return float(value)
     text = str(value)
     return text if len(text) <= MAX_VALUE_CHARS else text[:MAX_VALUE_CHARS] + "…"
 
@@ -112,7 +121,10 @@ def _whole_row(row: Mapping[str, Any], side: str) -> dict[str, Any]:
 
 def _loaded(state) -> dict[str, Any]:
     """Column values already in memory (reading others would start a query inside the flush)."""
-    return {a.key: state.dict[a.key] for a in state.mapper.column_attrs if a.key in state.dict}
+    row = {a.key: state.dict[a.key] for a in state.mapper.column_attrs if a.key in state.dict}
+    if "audit_name" in state.dict:
+        row["audit_name"] = state.dict["audit_name"]
+    return row
 
 
 def _update_entry(info: Mapping[str, Any], tracked: Tracked, state) -> Optional[dict[str, Any]]:

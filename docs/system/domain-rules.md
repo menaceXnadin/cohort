@@ -14,6 +14,8 @@ Where the code implements each part:
 | Writing attendance | `backend/app/services/attendance_recording.py` |
 | Percentages, eligibility, streaks, day statuses | `backend/app/services/attendance_metrics.py` |
 | Automatic absences (the finalizer) | `backend/app/services/auto_absent_service.py`, scheduled by `scheduler_service.py` |
+| Grading rules, GPA | `backend/app/services/grading.py` |
+| Result sheets (marks, publishing) | `backend/app/services/results.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
 Routes must call these services. They must not re-implement any of these rules.
@@ -211,6 +213,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_teachers` | Teachers, their class assignments, their password reset |
   | `manage_academics` | Faculties, subjects, timetables, terms, calendar events |
   | `manage_attendance` | Registers, corrections, exclusions, cancelling and make-ups, automatic absences |
+  | `manage_results` | Entering, publishing and sending back marks; grading rules |
   | `manage_settings` | Attendance policy and bands, face policy |
   | `send_notifications` | Sending and deleting notifications |
   | `view_audit_log` | Reading the change log |
@@ -220,3 +223,18 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Nobody can change their own permissions or deactivate themselves, so someone who can manage administrators always remains.
   - Teachers aren't affected: they still change only the classes they teach.
 - Never compare a `UserRole` enum with a string; use `has_role`.
+
+## 10. Results and grading (`grading`, `results`)
+- **One result sheet per class, subject and term.** A class that is in the term's timetable has a sheet; the row is created when the first marks are saved. `services/results.py` is the only writer.
+- **Steps:** `draft` → `submitted` → `published`. `not_started` means no row yet.
+  - The class's teachers in that term's timetable enter and submit marks, also after the term ended. An admin with `manage_results` can do the same, and publishes or sends back (with a reason). Other admins can only look.
+  - Marks change only in `draft` (409 `sheet_locked` otherwise). Sending back a published sheet hides it from students until it is published again.
+  - Submitting needs complete marks for every student of the class: internal marks, and final marks or "absent" (409 `marks_missing`). Terms that haven't started are refused.
+- **Who is on the sheet:** the class as it was on the last day of the term (today while it runs), plus anyone who already has marks. Promotion doesn't change it (§3a).
+- **Grading rules** (setting `grading_rules`): maximum internal and final marks, the share of *each* part needed to pass, and the scale. The defaults are a common 4.0 scale (40 internal + 60 final; 40% of each part; A 90, A- 80, B+ 70, B 60, B- 50, F), not an official one.
+  - A scale has unique letters and falling percentages and points. Its last grade starts at 0%, earns 0 points and is the failing grade.
+  - The letter is decided on the exact percentage; only the shown number is rounded. Below the share in either part, or absent from the final = the failing grade.
+  - **Published grades don't change.** The first publication copies the rules and the subject's credits onto the sheet, and later corrections of that sheet still use them. New rules apply to sheets never published. If a maximum was lowered below marks already entered, submitting is refused (`marks_too_high`).
+- **GPA of a term** = Σ(points × credits) / Σ credits over the published subjects; failed subjects count as 0. It is provisional while `unpublished_subjects` > 0.
+- **Students** see only their own published results.
+- A subject or faculty with result sheets, or a student with marks, can't be hard-deleted.

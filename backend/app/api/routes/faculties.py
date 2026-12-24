@@ -4,7 +4,7 @@ from sqlalchemy import func, select, or_
 from sqlalchemy.exc import IntegrityError
 from app.services import audit_log
 from app.core.database import get_db
-from app.models import Faculty, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession, StudentCohortPeriod
+from app.models import Faculty, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession, ResultSheet, StudentCohortPeriod
 from app.models.notifications import EnhancedNotification
 from app.schemas import FacultyCreate, FacultyOut, FacultyUpdate
 from app.api.dependencies import require_admin_role, require_permission
@@ -141,6 +141,11 @@ async def _faculty_references(db: AsyncSession, faculty_id: int) -> dict:
             )
         ),
         "attendance_records": await _attendance_reference_count(db, faculty_id),
+        "result_sheets": await scalar(
+            select(func.count(ResultSheet.id)).where(
+                or_(ResultSheet.faculty_id == faculty_id, ResultSheet.subject_id.in_(subject_ids))
+            )
+        ),
         "academic_events": await scalar(
             select(func.count(AcademicEvent.id)).where(
                 or_(
@@ -165,7 +170,7 @@ def _blocking(refs: dict, force: bool) -> dict:
     events to every faculty). With force=true, unused subjects and schedules are
     removed together with the empty faculty.
     """
-    hard = {k: refs[k] for k in ("students", "former_students", "attendance_records", "academic_events", "notifications") if refs[k]}
+    hard = {k: refs[k] for k in ("students", "former_students", "attendance_records", "result_sheets", "academic_events", "notifications") if refs[k]}
     if not force:
         hard.update({k: refs[k] for k in ("subjects", "class_schedules") if refs[k]})
     return hard

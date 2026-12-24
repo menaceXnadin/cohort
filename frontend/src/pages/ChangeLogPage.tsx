@@ -28,6 +28,8 @@ const ENTITY_LABELS: Record<string, string> = {
   term: 'Terms',
   academic_event: 'Calendar events',
   event_session: 'Event sessions',
+  result_sheet: 'Result sheets',
+  student_result: 'Marks',
   setting: 'Settings',
   attendance_threshold: 'Attendance bands',
 };

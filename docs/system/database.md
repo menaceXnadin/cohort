@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `a20261225_timetable_term` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `b20261226_results` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -24,6 +24,7 @@ Generated on 2026-10-18 from the live schema (read-only queries against `informa
 | `models/attendance_sessions.py` | `ClassSession`, `AttendanceAuditLog`, `JobRun`; StrEnums `SessionStatus`, `SessionKind`, `AttendanceSource`, `AuditAction`, `ExclusionReason`, `JobRunStatus`; `REAL_ATTENDANCE_SOURCES` |
 | `models/calendar.py` | `AcademicEvent`, `EventSession`, `SessionAttendance`, `EventAttendance`, `CalendarSetting`, `AcademicYear`, `SemesterConfiguration`, `AcademicCalendarConfig`, `ClassScheduleTemplate`; `EventType`, `HolidayType`, `EventAttendanceStatus` |
 | `models/schedule.py` | `ClassSchedule`, `DayOfWeek` |
+| `models/results.py` | `ResultSheet`, `StudentResult` |
 | `models/notifications.py` | `EnhancedNotification`, `NotificationReadReceipt`; `NotificationScope`, `NotificationPriority`, `NotificationType` |
 | `models/system_settings.py` | `SystemSetting`, `AttendanceThreshold` |
 
@@ -52,6 +53,11 @@ erDiagram
   users |o--o{ attendance_records : "marked_by"
   attendance_records |o--o{ attendance_audit_log : "SET NULL"
   class_sessions |o--o{ attendance_audit_log : "SET NULL"
+  semester_configurations ||--o{ result_sheets : "term_id RESTRICT"
+  faculties ||--o{ result_sheets : "RESTRICT"
+  subjects ||--o{ result_sheets : "RESTRICT"
+  result_sheets ||--o{ student_results : "RESTRICT"
+  students ||--o{ student_results : "RESTRICT"
   faculties |o--o{ academic_events : "scope"
   subjects |o--o{ academic_events : "scope"
   users |o--o{ job_runs : "triggered_by SET NULL"
@@ -220,6 +226,11 @@ Finished stays in a class; the current class is on `students` (domain-rules.md �
 - `student_id` -> students (CASCADE, NN), `faculty_id` -> faculties (RESTRICT, NN), `semester` (NN), `start_date`/`end_date` (NN, inclusive, CHECK `end_date >= start_date`), `reason` (NN, CHECK: moved, promoted), `changed_by` -> users (SET NULL), `created_at`.
 - Indexes: `(student_id, start_date)` and `(faculty_id, semester, end_date)`.
 
+### result_sheets and student_results
+Written only by `services/results.py` (domain-rules.md §10).
+- **result_sheets:** `term_id`, `faculty_id`, `subject_id` (RESTRICT, NN), `semester` (NN); unique together (`uq_result_sheet_class`). `status` (NN, CHECK: draft, submitted, published), `note` (why it was sent back), `rules` (jsonb) and `credits` (both copied at the first publication; CHECK: a published sheet has them), `submitted_by`/`published_by` -> users (SET NULL), `submitted_at`/`published_at`, `created_at`. Index on `subject_id`.
+- **student_results:** `sheet_id`, `student_id` (RESTRICT, NN; unique together), `internal_marks`/`final_marks` (numeric(6,2) NULL, CHECK >= 0), `final_absent` (CHECK: no final marks when absent), `updated_by`, `updated_at`. `percentage`, `letter`, `grade_points` and `passed` are filled at publication and are only valid while the sheet is published. Index on `student_id`.
+
 ### Sign-in and staff notes
 
 - **user_sessions:** `id` (varchar(32) PK, uuid4 hex; the JWT's `sid`), `user_id` -> users (CASCADE), `created_at`, `expires_at` (absolute), `revoked_at` (NULL = live). Indexes on `user_id` and `expires_at`.
@@ -267,6 +278,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 | `academic_calendar_type` | `{"type": "nepal", ...}` | Weekly off days. `nepal` means Saturday; `international` means Saturday and Sunday. An optional `weekly_off_days` list overrides both. |
 | `attendance_policy` | `checkin_opens_minutes_before` 10, `checkin_closes_after_minutes` 20, `late_after_minutes` 10, `finalize_grace_minutes` 15, `teacher_edit_window_days` 7, `late_counts_as_attended` true, `auto_absent_lookback_days` 7, `exam_days_suspend_classes` true, `low_turnout_review_percentage` (not stored; default 20), **`tracking_start_date` "2026-10-18"** | Session policy. `tracking_start_date` is locked: `PUT` on settings rejects any change to it (`routes/system_settings.py`). |
 | `face_verification` | Defaults in [face-verification.md §4](face-verification.md) | Face verification, liveness and presence-code policy (`services/face_policy.py`). `PUT` merges partial values and validates every key. |
+| `grading_rules` | Not stored until changed; defaults in domain-rules.md §10 | `internal_max`, `final_max`, `part_pass_percentage`, `scale` (`services/grading.py`). Changed through `PUT /results/grading-rules` only. |
 | `attendance_calculation_method` | `{"method": "accurate"}` | Legacy; nothing in the redesign reads it |
 | `enable_custom_thresholds` | `{"enabled": true}` | UI flag |
 
@@ -284,7 +296,8 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 |---|---|
 | `event_attendance`, `session_attendance`, `event_sessions` | Dormant, 0 rows. `status` uses `attendancestatus`. No UNIQUE(event_id, student_id). `event_sessions.parent_event_id` CASCADE. |
 | `academic_calendar_config` | **Deprecated** month/day term override, 0 rows. Its write endpoints return 410; terms are managed in `semester_configurations`. Partial unique index `idx_single_active_override`. |
-| `academic_years` (1 row), `class_schedule_templates`, `calendar_settings`, `marks`, `ai_insights` | Modelled; unused by the attendance domain |
+| `academic_years` (1 row), `class_schedule_templates`, `calendar_settings`, `ai_insights` | Modelled; unused by the attendance domain |
+| `marks` | Legacy, 0 rows, not tied to a term. Replaced by `result_sheets` and `student_results`; don't write to it. |
 | `password_reset_tokens` | Live feature. `token` holds a SHA-256, never the link's token. FK `password_reset_tokens_user_id_fkey` -> users (CASCADE). |
 | Removed by `q20261212_schema_cleanup` | Tables `classes`, `face_recognition_logs` and the three `students_backup_*`; the view `student_attendance_summary` (it counted excluded and unheld rows, so its numbers were wrong); the enum `attendancestatuscalendar`; 23 redundant indexes (copies of another index, or prefixes of a unique key/PK) and the duplicate FK/unique constraints. |
 | Functions | `update_updated_at_column()` (BEFORE UPDATE triggers on admins, ai_insights, attendance_records, class_sessions, classes, students, users) and `sync_student_name()` |
@@ -378,7 +391,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

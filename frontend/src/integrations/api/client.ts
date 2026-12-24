@@ -585,6 +585,103 @@ export interface PromotionPlan {
   warnings: { code: string; message: string }[];
 }
 
+/** One class (faculty + semester) in one subject and term. */
+export interface ResultClassRef {
+  term_id: number;
+  faculty_id: number;
+  semester: number;
+  subject_id: number;
+}
+
+export type ResultStatus = 'not_started' | 'draft' | 'submitted' | 'published';
+
+export interface ResultClass extends ResultClassRef {
+  faculty_name: string;
+  subject_name: string;
+  subject_code: string;
+  status: ResultStatus;
+  /** Why the marks were sent back. */
+  note: string | null;
+  students_entered: number;
+  teachers: string[];
+}
+
+export interface GradeStep {
+  letter: string;
+  min_percentage: number;
+  points: number;
+}
+
+/** Best grade first; the last one is the failing grade (0%, 0 points). */
+export interface GradingRules {
+  internal_max: number;
+  final_max: number;
+  part_pass_percentage: number;
+  scale: GradeStep[];
+}
+
+export interface MarkEntry {
+  student_id: number;
+  internal_marks: number | null;
+  final_marks: number | null;
+  final_absent: boolean;
+}
+
+/** Grades are null while marks are missing. */
+export interface ResultSheetStudent extends MarkEntry {
+  student_number: string;
+  name: string;
+  in_class: boolean;
+  percentage: number | null;
+  letter: string | null;
+  grade_points: number | null;
+  passed: boolean | null;
+}
+
+export interface ResultSheet extends ResultClassRef {
+  term_name: string;
+  faculty_name: string;
+  subject_name: string;
+  subject_code: string;
+  teachers: string[];
+  status: ResultStatus;
+  note: string | null;
+  rules: GradingRules;
+  submitted_at: string | null;
+  published_at: string | null;
+  can_edit: boolean;
+  can_publish: boolean;
+  can_return: boolean;
+  students: ResultSheetStudent[];
+}
+
+export interface TermResults {
+  term_id: number;
+  term_name: string;
+  faculty_name: string;
+  semester: number;
+  gpa: number | null;
+  credits: number;
+  credits_earned: number;
+  /** Subjects of the class still to come; the GPA is provisional until this is 0. */
+  unpublished_subjects: number;
+  subjects: {
+    subject_id: number;
+    subject_name: string;
+    subject_code: string;
+    credits: number;
+    internal_marks: number;
+    internal_max: number;
+    final_marks: number | null;
+    final_max: number;
+    final_absent: boolean;
+    percentage: number;
+    letter: string;
+    grade_points: number;
+    passed: boolean;
+  }[];
+}
+
 export interface PromotionStudent {
   id: number;
   student_id: string;
@@ -1791,6 +1888,33 @@ export const api = {
       body: { repeating_student_ids: number[]; expected_students: number; accepted_warnings: string[] },
     ): Promise<{ promoted: number; graduated: number; repeating: number }> =>
       apiRequest(`/promotions/${facultyId}`, { method: 'POST', body: JSON.stringify(body) }),
+  },
+
+  /** Marks, publishing and grades. Changes return the sheet as it is afterwards. */
+  results: {
+    getClasses: async (
+      params: Record<string, string | number | undefined>,
+    ): Promise<{ term_id: number | null; terms: { id: number; name: string }[]; total: number; classes: ResultClass[] }> => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([name, value]) => value !== undefined && query.set(name, String(value)));
+      return apiRequest(`/results/classes?${query}`);
+    },
+    getSheet: async ({ term_id, faculty_id, semester, subject_id }: ResultClassRef): Promise<ResultSheet> =>
+      apiRequest(`/results/sheet?term_id=${term_id}&faculty_id=${faculty_id}&semester=${semester}&subject_id=${subject_id}`),
+    saveMarks: async (target: ResultClassRef, entries: MarkEntry[]): Promise<ResultSheet> =>
+      apiRequest('/results/sheet', { method: 'PUT', body: JSON.stringify({ ...target, entries }) }),
+    submit: async (target: ResultClassRef): Promise<ResultSheet> =>
+      apiRequest('/results/sheet/submit', { method: 'POST', body: JSON.stringify(target) }),
+    publish: async (target: ResultClassRef): Promise<ResultSheet> =>
+      apiRequest('/results/sheet/publish', { method: 'POST', body: JSON.stringify(target) }),
+    sendBack: async (target: ResultClassRef, reason: string): Promise<ResultSheet> =>
+      apiRequest('/results/sheet/return', { method: 'POST', body: JSON.stringify({ ...target, reason }) }),
+    getMine: async (): Promise<{ terms: TermResults[] }> => apiRequest('/results/me'),
+    getForStudent: async (studentId: number | string): Promise<{ terms: TermResults[] }> =>
+      apiRequest(`/results/students/${studentId}`),
+    getGradingRules: async (): Promise<GradingRules> => apiRequest('/results/grading-rules'),
+    updateGradingRules: async (rules: GradingRules): Promise<GradingRules> =>
+      apiRequest('/results/grading-rules', { method: 'PUT', body: JSON.stringify(rules) }),
   },
 
   // Schedules methods

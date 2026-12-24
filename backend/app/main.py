@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from app.core.config import settings
-from app.api.routes import auth, face_recognition, promotions, students, classes, attendance, analytics, comprehensive
+from app.api.routes import auth, face_recognition, promotions, results, students, classes, attendance, analytics, comprehensive
 from app.api.routes.faculties import router as faculties_router
 from app.api.routes.subjects import router as subjects_router
 from app.api.routes.admins import router as admins_router
@@ -142,6 +142,7 @@ app.include_router(face_recognition.router, prefix="/api")
 app.include_router(face_enrollment_router, prefix="/api")
 app.include_router(students.router, prefix="/api")
 app.include_router(promotions.router, prefix="/api")
+app.include_router(results.router, prefix="/api")
 app.include_router(classes.router, prefix="/api")
 app.include_router(attendance.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")

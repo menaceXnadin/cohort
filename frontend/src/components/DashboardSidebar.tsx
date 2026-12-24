@@ -20,6 +20,8 @@ import {
   BuildingMultiple20Regular,
   BuildingMultiple20Filled,
   HatGraduation20Regular,
+  Certificate20Regular,
+  Certificate20Filled,
   HatGraduation20Filled,
   Clock20Regular,
   Clock20Filled,
@@ -74,6 +76,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     if (path.includes('/app/attendance')) return { title: 'Attendance', description: 'Track and analyze attendance data' };
     if (path.includes('/app/faculties')) return { title: 'Faculties', description: 'Manage faculties, semesters, and classes' };
     if (path.includes('/app/promotion')) return { title: 'Promotion', description: 'Move classes to the next semester' };
+    if (path.includes('/app/results')) return { title: 'Results', description: 'Marks, grades and publishing' };
     if (path.includes('/app/schedules')) return { title: 'Schedules', description: 'Class and exam scheduling management' };
     if (path.includes('/app/analytics')) return { title: 'Analytics', description: 'System-wide analytics and reporting' };
     if (path.includes('/app/monitoring')) return { title: 'System Monitor', description: 'Real-time monitoring, alerts, and system status' };
@@ -99,6 +102,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Attendance', to: '/app/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled },
         { label: 'Faculties', to: '/app/faculties', icon: BuildingMultiple20Regular, activeIcon: BuildingMultiple20Filled, badge: classes.length > 0 ? classes.length.toString() : undefined },
         { label: 'Promotion', to: '/app/promotion', icon: HatGraduation20Regular, activeIcon: HatGraduation20Filled },
+        { label: 'Results', to: '/app/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },
         { label: 'Schedules', to: '/app/schedules', icon: Clock20Regular, activeIcon: Clock20Filled },
       ]
     },

@@ -33,6 +33,7 @@ from .audit import AuditLog
 # Outgoing email queue
 from .email import EmailOutbox
 from .cohort import StudentCohortPeriod
+from .results import ResultSheet, StudentResult
 
 # Face verification (docs/system/face-verification.md)
 from .face import (

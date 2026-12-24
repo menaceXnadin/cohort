@@ -44,6 +44,7 @@ const AcademicCalendar = lazy(() => import("./pages/AcademicCalendar"));
 const AttendancePage = lazy(() => import("./pages/AttendancePage"));
 const FacultiesPage = lazy(() => import("./pages/FacultiesPage"));
 const PromotionPage = lazy(() => import("./pages/PromotionPage"));
+const ResultsPage = lazy(() => import("./pages/ResultsPage"));
 const ScheduleManagement = lazy(() => import("./components/ScheduleManagement"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AttendanceThresholdSettings = lazy(() => import("./pages/AttendanceThresholdSettings"));
@@ -61,6 +62,7 @@ const StudentDashboard = lazy(() => import("./pages/StudentDashboard"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const StudentAttendancePage = lazy(() => import("./pages/StudentAttendancePage"));
 const StudentMarkAttendancePage = lazy(() => import("./pages/StudentMarkAttendancePage"));
+const StudentResultsPage = lazy(() => import("./pages/StudentResultsPage"));
 const StudentCalendar = lazy(() => import("./pages/StudentCalendar"));
 const StudentNotificationsPage = lazy(() => import("./pages/StudentNotificationsPage"));
 const StudentFaceRegistrationPage = lazy(() => import("./pages/StudentFaceRegistrationPage"));
@@ -70,6 +72,7 @@ const TeacherDashboard = lazy(() => import("./pages/TeacherDashboard"));
 const TeacherSubjectStudents = lazy(() => import("./pages/TeacherSubjectStudents"));
 const TeacherSubjectAnalytics = lazy(() => import("./pages/TeacherSubjectAnalytics"));
 const TeacherAttendancePage = lazy(() => import("./pages/TeacherAttendancePage"));
+const TeacherResultsPage = lazy(() => import("./pages/TeacherResultsPage"));
 const TeacherNotificationsPage = lazy(() => import("./pages/TeacherNotificationsPage"));
 const TeacherSchedulePage = lazy(() => import("./pages/TeacherSchedulePage"));
 const TeacherProfilePage = lazy(() => import("./pages/TeacherProfilePage"));
@@ -129,7 +132,6 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
-                {/* My Marks route removed */}
                 <Route path="/student/profile" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -148,6 +150,13 @@ const App = () => {
                   <ProtectedRoute>
                     <ApiErrorBoundary>
                       <StudentMarkAttendancePage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                <Route path="/student/results" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <StudentResultsPage />
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
@@ -202,6 +211,13 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
+                <Route path="/teacher/results" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <TeacherResultsPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
                 <Route path="/teacher/notifications" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -242,6 +258,7 @@ const App = () => {
                   <Route path="attendance" element={adminPage(<AttendancePage />)} />
                   <Route path="faculties" element={adminPage(<FacultiesPage />)} />
                   <Route path="promotion" element={adminPage(<PromotionPage />)} />
+                  <Route path="results" element={adminPage(<ResultsPage />)} />
                   <Route path="schedules" element={adminPage(<ScheduleManagement />)} />
                   <Route path="settings" element={adminPage(<SettingsPage />)} />
                   <Route path="settings/attendance-thresholds" element={adminPage(<AttendanceThresholdSettings />)} />

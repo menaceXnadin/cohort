@@ -19,6 +19,7 @@ import {
 } from '@fluentui/react-icons';
 import { api } from '@/integrations/api/client';
 import StudentClassHistory from '@/components/StudentClassHistory';
+import StudentResults from '@/components/results/StudentResults';
 import type { Faculty } from '@/integrations/api/types';
 import { cn } from '@/lib/utils';
 import { Checkbox, NumberField, SelectField } from '@/components/fluent/fields';
@@ -391,6 +392,12 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                   </div>
                 )}
                 {initialData?.id && <StudentClassHistory studentId={initialData.id} />}
+                {initialData?.id && (
+                  <section className="space-y-1.5">
+                    <h4 className="text-body-strong font-semibold text-text-primary">Results</h4>
+                    <StudentResults studentId={initialData.id} />
+                  </section>
+                )}
               </FormSection>
 
               {/* Contact Information Section */}

@@ -34,7 +34,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
       <h3 className="text-subheading text-text-primary">{title}</h3>
       <p className="mt-1 max-w-sm text-body text-text-muted">{message}</p>
       {onRetry && (
-        <Button variant="outline" onClick={onRetry} className="mt-5">
+        <Button type="button" variant="outline" onClick={onRetry} className="mt-5">
           <ArrowClockwise16Regular aria-hidden="true" />
           Try Again
         </Button>

@@ -107,7 +107,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*` and `/audit-log`.
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*` and `/audit-log`.
 
 ## 2. Endpoints by router
 
@@ -177,6 +177,21 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | GET | /promotions/{faculty_id}/students | admin | `semester`, `search`, `skip`, `limit` (1–200). `{total, students: [{id, student_id, name}]}`, to choose who repeats |
 | POST | /promotions/{faculty_id} | admin (`manage_students`) | `{repeating_student_ids, expected_students, accepted_warnings}` → `{promoted, graduated, repeating}`. 409 `confirm_promotion` (`details.warnings`) or `students_changed`; 400 `unknown_students` (domain-rules.md §3b) |
 
+### 2.4b Results — `routes/results.py` — `api.results`
+A class is addressed by `term_id`, `faculty_id`, `semester`, `subject_id` (query on GET, body otherwise). Every change returns the sheet as it is afterwards. Rules: domain-rules.md §10.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /results/classes | staff | `term_id` (default: current, else last), `faculty_id`, `semester`, `status`, `skip`, `limit` (1–200). `{term_id, terms, total, classes: [{…class, names, teachers, status, note, students_entered}]}`. Teachers get their own classes |
+| GET | /results/sheet | staff | `{…class, names, teachers, status, note, rules, submitted_at, published_at, can_edit, can_publish, can_return, students: [{student_id, student_number, name, in_class, internal_marks, final_marks, final_absent, percentage, letter, grade_points, passed}]}`. Grades are null while marks are missing. 403 `not_your_class`, 404 `class_not_found`, 409 `term_not_started` |
+| PUT | /results/sheet | staff:manage_results | `{…class, entries: [{student_id, internal_marks?, final_marks?, final_absent}]}`, only changed students. All or nothing: 400 `invalid_entries` (`details.errors: [{student_id, message}]`), 409 `sheet_locked` |
+| POST | /results/sheet/submit | staff:manage_results | 409 `marks_missing`, `marks_too_high` (`details.count`), `no_students` |
+| POST | /results/sheet/publish | perm:manage_results | 409 `not_submitted` |
+| POST | /results/sheet/return | perm:manage_results | `reason` (3–500 characters). Submitted or published → draft |
+| GET | /results/me | student | `{terms: [{term_id, term_name, faculty_name, semester, gpa, credits, credits_earned, unpublished_subjects, subjects}]}`, newest first, published only |
+| GET | /results/students/{student_id} | admin | The same for any student |
+| GET, PUT | /results/grading-rules | staff, perm:manage_results | `{internal_max, final_max, part_pass_percentage, scale: [{letter, min_percentage, points}]}`. 422 when the scale makes no sense |
+
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
@@ -184,7 +199,7 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | POST | /faculties/ | admin | Create faculty |
 | GET | /faculties/{faculty_id}/cascade-preview | admin | What a delete would remove or block |
 | PATCH | /faculties/{faculty_id} | admin (`manage_academics`) | `{duration_semesters}` (1–8) |
-| DELETE | /faculties/{faculty_id} | admin | 409 if students, attendance, events or targeted notifications reference it. `?force=true` also removes unused subjects and schedules |
+| DELETE | /faculties/{faculty_id} | admin | 409 if students, attendance, result sheets, events or targeted notifications reference it. `?force=true` also removes unused subjects and schedules |
 
 ### 2.6 Subjects and legacy classes — `routes/subjects.py`, `routes/classes.py` — `api.subjects`, `api.classes`
 | Method | Path | Guard | Purpose |

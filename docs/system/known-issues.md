@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-24, after timetables became per term (`a20261225_timetable_term`).
+Last updated 2026-12-24, after results were added (`b20261226_results`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -12,6 +12,8 @@ Last updated 2026-12-24, after timetables became per term (`a20261225_timetable_
 - **Model drift.** Models outside the redesigned tables don't match the live DB exactly; `compare_metadata` reported 94 differences on 2026-10-18, none in the redesigned tables. The reconciled tables are `attendance_records`, `students`, `class_schedules`, `semester_configurations` and the new tables. Never run `alembic revision --autogenerate` without reviewing every operation, because it would propose destructive changes.
 - **Alembic alone can't build an empty database.** The chain has 4 root migrations that assume existing tables. `python -m app.cli setup-db` works around it by starting from a baseline dump. Squashing the chain would be cleaner.
 - **Class moves before `y20261224_cohort_history` were not recorded.** Later ones are in `student_cohort_periods`.
+- **Results are per term only.** There is no CGPA, transcript or retake yet, students aren't notified when results are published, and each sheet is published on its own.
+- **The table `marks` is dead.** `result_sheets` and `student_results` replace it; a few legacy routes still read it.
 - **A promotion can't be undone as a whole.** Correct students one by one, or restore a backup.
 - **Legacy tables kept.** `academic_years`, `class_schedule_templates`, `academic_calendar_config` (deprecated; writes return 410) and `event_attendance`. `event_sessions`/`session_attendance` are used by the admin academic-calendar page. `classes`, `face_recognition_logs`, the `students_backup_*` tables and the view `student_attendance_summary` were dropped by `q20261212_schema_cleanup`, along with the duplicate indexes and constraints.
 - **Subjects without a faculty.** 120 local subjects have `faculty_id` NULL. The API allows it, so the column stays nullable; they never appear in a faculty's timetable or roster.
