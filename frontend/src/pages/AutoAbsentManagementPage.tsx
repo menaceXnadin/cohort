@@ -36,6 +36,7 @@ import { LoadingState } from '@/components/feedback/LoadingState';
 import TermStateBanner from '@/components/layout/TermStateBanner';
 import UnrecordedSessionsPanel from '@/components/attendance-admin/UnrecordedSessionsPanel';
 import { MessageBar, formatDateTime } from '@/components/attendance-admin/shared';
+import { DateField } from '@/components/fluent/fields';
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -252,11 +253,10 @@ const AutoAbsentManagementPage: React.FC = () => {
               <label htmlFor="auto-absent-date" className="text-body-strong text-text-primary">
                 Materialize sessions for date <span className="font-normal text-text-muted">(optional)</span>
               </label>
-              <Input
+              <DateField
                 id="auto-absent-date"
-                type="date"
                 value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
+                onChange={(v) => setTargetDate(v)}
                 className="sm:w-56"
               />
               <p className="text-caption text-text-muted">Within the active term, up to 30 days back. Leave empty for today.</p>

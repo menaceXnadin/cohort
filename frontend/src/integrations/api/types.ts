@@ -17,6 +17,8 @@ export interface AuthResponse {
 export interface Faculty {
   id: number;
   name: string;
+  /** How many semesters it lasts; the class after the last one graduates. */
+  duration_semesters?: number;
   description?: string;
   created_at?: string;
 }
@@ -30,6 +32,8 @@ export interface Student {
   email: string;
   faculty?: string;
   faculty_id?: number;       // Add faculty_id field for filtering
+  /** Set once the student has graduated. */
+  graduated_on?: string | null;
   semester?: number;
   year?: number;
   batch?: number;

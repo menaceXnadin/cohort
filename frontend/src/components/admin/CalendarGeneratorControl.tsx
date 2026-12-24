@@ -14,6 +14,7 @@ import {
 } from '@fluentui/react-icons';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/integrations/api/client';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 interface CalendarGeneratorStats {
   total_days: number;
@@ -106,7 +107,7 @@ const CalendarGeneratorControl = () => {
   };
 
   const handleGenerateSemester = async () => {
-    if (!confirm('This will generate events for the entire semester. Continue?')) {
+    if (!(await confirmDialog({ title: 'Generate events for the entire semester?', action: 'Generate' }))) {
       return;
     }
 
@@ -145,7 +146,7 @@ const CalendarGeneratorControl = () => {
   };
 
   const handleCleanup = async () => {
-    if (!confirm('This will remove events older than 90 days. Continue?')) {
+    if (!(await confirmDialog({ title: 'Remove events older than 90 days?', action: 'Remove', destructive: true }))) {
       return;
     }
 

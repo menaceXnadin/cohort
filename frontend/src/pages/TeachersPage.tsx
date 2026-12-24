@@ -68,6 +68,7 @@ import { useToast } from '@/hooks/use-toast';
 import { api } from '@/integrations/api/client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { Checkbox } from '@/components/fluent/fields';
 
 /** Two-letter initials for Teams-style avatars. */
 const getInitials = (name?: string) => {
@@ -807,17 +808,16 @@ const TeachersPage: React.FC = () => {
                     checked ? 'bg-brand-subtle' : 'hover:bg-surface-hover'
                   )}
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    aria-label={subject.name}
                     checked={checked}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setSelectedSubjectIds([...selectedSubjectIds, subject.id]);
-                      } else {
-                        setSelectedSubjectIds(selectedSubjectIds.filter((id) => id !== subject.id));
-                      }
-                    }}
-                    className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-brand"
+                    onChange={(_, data) =>
+                      setSelectedSubjectIds(
+                        data.checked
+                          ? [...selectedSubjectIds, subject.id]
+                          : selectedSubjectIds.filter((id) => id !== subject.id)
+                      )
+                    }
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-body text-text-primary">

@@ -36,6 +36,7 @@ import { api, parseApiError, type FacePolicySettings } from '@/integrations/api/
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { FACE_POLICY_DEFAULTS } from './faceLabels';
+import { NumberField } from '@/components/fluent/fields';
 
 /* -------------------------------------------------------------------------- */
 /* Field definitions (docs/system/face-verification.md §4)                     */
@@ -442,15 +443,13 @@ const FacePolicySettingsCard: React.FC<{ className?: string }> = ({ className })
           {field.label}
         </label>
         <div className="flex items-center gap-2">
-          <Input
+          <NumberField
             id={id}
-            type="number"
-            inputMode={field.integer ? 'numeric' : 'decimal'}
             min={field.min}
             max={field.max}
             step={field.step}
             value={String(draft[field.key])}
-            onChange={(e) => setField(field.key, e.target.value)}
+            onChange={(n) => setField(field.key, n === null ? '' : String(n))}
             aria-invalid={!!error}
             aria-describedby={`${id}-help`}
             className="w-32 tabular-nums"

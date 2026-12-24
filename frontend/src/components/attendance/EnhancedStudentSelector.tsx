@@ -13,6 +13,7 @@ import {
   Checkmark12Filled,
   PersonSwap16Regular,
 } from '@fluentui/react-icons';
+import { SelectField } from '@/components/fluent/fields';
 
 interface Student {
   id: number;
@@ -39,8 +40,6 @@ const getInitials = (name: string) =>
     .map((part) => part.charAt(0).toUpperCase())
     .join('') || '?';
 
-const selectClassName =
-  'h-9 w-full cursor-pointer rounded-md border border-border-default bg-surface-default px-2.5 text-body text-text-primary transition-colors duration-150 ease-fluent-standard hover:border-border-strong focus:border-brand-stroke focus:outline-none';
 
 const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
   students,
@@ -222,33 +221,23 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
               {/* Faculty Filter */}
               <div className="flex flex-col gap-1">
                 <label htmlFor="student-picker-faculty" className="text-caption-strong text-text-secondary">Faculty</label>
-                <select
+                <SelectField
                   id="student-picker-faculty"
-                  className={selectClassName}
                   value={selectedFaculty}
-                  onChange={(e) => setSelectedFaculty(e.target.value)}
-                >
-                  <option value="">All Faculties</option>
-                  {uniqueFaculties.map(faculty => (
-                    <option key={faculty} value={faculty}>{faculty}</option>
-                  ))}
-                </select>
+                  onChange={setSelectedFaculty}
+                  options={[{ value: '', label: 'All Faculties' }, ...uniqueFaculties.map((f) => ({ value: f, label: f }))]}
+                />
               </div>
 
               {/* Semester Filter */}
               <div className="flex flex-col gap-1">
                 <label htmlFor="student-picker-semester" className="text-caption-strong text-text-secondary">Semester</label>
-                <select
+                <SelectField
                   id="student-picker-semester"
-                  className={selectClassName}
                   value={selectedSemester}
-                  onChange={(e) => setSelectedSemester(e.target.value)}
-                >
-                  <option value="">All Semesters</option>
-                  {uniqueSemesters.map(semester => (
-                    <option key={semester} value={semester}>Semester {semester}</option>
-                  ))}
-                </select>
+                  onChange={setSelectedSemester}
+                  options={[{ value: '', label: 'All Semesters' }, ...uniqueSemesters.map((s) => ({ value: s, label: `Semester ${s}` }))]}
+                />
               </div>
             </div>
           )}

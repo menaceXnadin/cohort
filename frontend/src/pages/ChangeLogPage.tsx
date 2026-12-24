@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { api, type AuditEntry } from '@/integrations/api/client';
 import { PERMISSIONS } from '@/lib/permissions';
+import { DateField } from '@/components/fluent/fields';
 
 const ALL = 'all';
 
@@ -226,22 +227,20 @@ const ChangeLogPage: React.FC = () => {
         />
         <div className="space-y-1.5">
           <Label htmlFor="log-from">From</Label>
-          <Input
+          <DateField
             id="log-from"
-            type="date"
             max={filters.to || undefined}
             value={filters.from}
-            onChange={(e) => set({ from: e.target.value })}
+            onChange={(v) => set({ from: v })}
           />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="log-to">To</Label>
-          <Input
+          <DateField
             id="log-to"
-            type="date"
             min={filters.from || undefined}
             value={filters.to}
-            onChange={(e) => set({ to: e.target.value })}
+            onChange={(v) => set({ to: v })}
           />
         </div>
       </Card>

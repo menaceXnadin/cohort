@@ -3,6 +3,7 @@ import {
   Attendance,
   AttendanceFilters,
   AttendanceSummary,
+  Faculty,
   Student,
   StudentCreateData,
   Subject,
@@ -555,8 +556,25 @@ export interface ClassPeriod {
   semester: number;
   start_date: string | null;
   end_date: string | null;
-  reason: 'moved' | 'promoted' | null;
+  reason: 'moved' | 'promoted' | 'graduated' | null;
   changed_by: string | null;
+}
+
+/** What promoting a faculty today would do (`to_semester: null` = the class graduates). */
+export interface PromotionPlan {
+  faculty_id: number;
+  faculty_name: string;
+  duration_semesters: number;
+  classes: { semester: number; to_semester: number | null; students: number }[];
+  total_students: number;
+  /** Each `code` must be sent back in `accepted_warnings`. */
+  warnings: { code: string; message: string }[];
+}
+
+export interface PromotionStudent {
+  id: number;
+  student_id: string;
+  name: string;
 }
 
 /** `GET /students/{id}/notes` (staff only). */
@@ -1059,6 +1077,7 @@ export const api = {
           face_encoding: null,
           face_registered: !!student.face_registered,
           face_registered_at: (student.face_registered_at as string | null | undefined) ?? null,
+          graduated_on: (student.graduated_on as string | null | undefined) ?? null,
           face_enrollment_status: (student.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
         } as Student;
       });
@@ -1082,6 +1101,7 @@ export const api = {
         face_encoding: null,
         face_registered: !!response.face_registered,
         face_registered_at: response.face_registered_at ?? null,
+        graduated_on: (response.graduated_on as string | null | undefined) ?? null,
         face_enrollment_status: (response.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
       } as Student;
     },
@@ -1729,10 +1749,34 @@ export const api = {
     getAll: async () => apiRequest('/faculties/'),
     create: async (facultyData: { name: string; code: string; description?: string }) =>
       apiRequest('/faculties/', { method: 'POST', body: JSON.stringify(facultyData) }),
+    update: async (facultyId: number, changes: { duration_semesters: number }): Promise<Faculty> =>
+      apiRequest(`/faculties/${facultyId}`, { method: 'PATCH', body: JSON.stringify(changes) }),
     getCascadePreview: async (facultyId: number) => 
       apiRequest(`/faculties/${facultyId}/cascade-preview`),
     delete: async (facultyId: number, force: boolean = false) => 
       apiRequest(`/faculties/${facultyId}?force=${force}`, { method: 'DELETE' }),
+  },
+
+  /** Moving a faculty's classes up a semester; the last one graduates. */
+  promotions: {
+    getPlan: async (facultyId: number): Promise<PromotionPlan> => apiRequest(`/promotions/${facultyId}`),
+    getStudents: async (
+      facultyId: number,
+      params: { semester: number; search?: string; skip?: number; limit?: number },
+    ): Promise<{ total: number; students: PromotionStudent[] }> => {
+      const query = new URLSearchParams({
+        semester: String(params.semester),
+        skip: String(params.skip ?? 0),
+        limit: String(params.limit ?? 50),
+      });
+      if (params.search) query.set('search', params.search);
+      return apiRequest(`/promotions/${facultyId}/students?${query}`);
+    },
+    promote: async (
+      facultyId: number,
+      body: { repeating_student_ids: number[]; expected_students: number; accepted_warnings: string[] },
+    ): Promise<{ promoted: number; graduated: number; repeating: number }> =>
+      apiRequest(`/promotions/${facultyId}`, { method: 'POST', body: JSON.stringify(body) }),
   },
 
   // Schedules methods

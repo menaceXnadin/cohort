@@ -49,6 +49,7 @@ import {
 import { errorField } from '@/components/attendance-admin/errors';
 import { MessageBar, formatDateLabel } from '@/components/attendance-admin/shared';
 import AcademicCalendarSettings from './AcademicCalendarSettings';
+import { DateField, NumberField } from '@/components/fluent/fields';
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                     */
@@ -279,12 +280,10 @@ const TermDialog: React.FC<{
           {field(
             'academic_year',
             'Academic year label',
-            <Input
+            <NumberField
               id="term-academic_year"
-              type="number"
-              inputMode="numeric"
               value={form.academic_year}
-              onChange={(e) => set('academic_year', e.target.value)}
+              onChange={(n) => set('academic_year', n === null ? '' : String(n))}
               placeholder="Optional, e.g. 2026"
               aria-invalid={Boolean(fieldErrors.academic_year)}
             />,
@@ -293,13 +292,12 @@ const TermDialog: React.FC<{
           {field(
             'semester_number',
             'Semester number',
-            <Input
+            <NumberField
               id="term-semester_number"
-              type="number"
               min={1}
               max={8}
               value={form.semester_number}
-              onChange={(e) => set('semester_number', e.target.value)}
+              onChange={(n) => set('semester_number', n === null ? '' : String(n))}
               placeholder="Optional"
               aria-invalid={Boolean(fieldErrors.semester_number)}
             />,
@@ -308,11 +306,10 @@ const TermDialog: React.FC<{
           {field(
             'start_date',
             'Start date',
-            <Input
+            <DateField
               id="term-start_date"
-              type="date"
               value={form.start_date}
-              onChange={(e) => set('start_date', e.target.value)}
+              onChange={(v) => set('start_date', v)}
               aria-invalid={Boolean(fieldErrors.start_date)}
             />,
             undefined,
@@ -321,11 +318,10 @@ const TermDialog: React.FC<{
           {field(
             'end_date',
             'End date',
-            <Input
+            <DateField
               id="term-end_date"
-              type="date"
               value={form.end_date}
-              onChange={(e) => set('end_date', e.target.value)}
+              onChange={(v) => set('end_date', v)}
               aria-invalid={Boolean(fieldErrors.end_date)}
             />,
             undefined,
@@ -334,11 +330,10 @@ const TermDialog: React.FC<{
           {field(
             'exam_week_start',
             'Exam window start',
-            <Input
+            <DateField
               id="term-exam_week_start"
-              type="date"
               value={form.exam_week_start}
-              onChange={(e) => set('exam_week_start', e.target.value)}
+              onChange={(v) => set('exam_week_start', v)}
               aria-invalid={Boolean(fieldErrors.exam_week_start)}
             />,
             'Optional. Must fall inside the term.'
@@ -346,11 +341,10 @@ const TermDialog: React.FC<{
           {field(
             'exam_week_end',
             'Exam window end',
-            <Input
+            <DateField
               id="term-exam_week_end"
-              type="date"
               value={form.exam_week_end}
-              onChange={(e) => set('exam_week_end', e.target.value)}
+              onChange={(v) => set('exam_week_end', v)}
               aria-invalid={Boolean(fieldErrors.exam_week_end)}
             />,
             'Regular classes are suspended during the exam window.'
@@ -358,13 +352,12 @@ const TermDialog: React.FC<{
           {field(
             'total_weeks',
             'Duration (weeks)',
-            <Input
+            <NumberField
               id="term-total_weeks"
-              type="number"
               min={1}
               max={52}
               value={form.total_weeks}
-              onChange={(e) => set('total_weeks', e.target.value)}
+              onChange={(n) => set('total_weeks', n === null ? '' : String(n))}
               placeholder="Optional"
               aria-invalid={Boolean(fieldErrors.total_weeks)}
             />,

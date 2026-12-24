@@ -7,6 +7,7 @@ import {
   ChevronLeft16Regular,
   ChevronRight16Regular,
 } from '@fluentui/react-icons';
+import { SelectField } from '@/components/fluent/fields';
 
 interface AttendanceRecord {
   id: string;
@@ -157,17 +158,13 @@ const AttendanceTable: React.FC<AttendanceTableProps> = ({
           <div className="flex flex-wrap items-center gap-4 text-body text-text-secondary">
             <div className="flex items-center gap-2">
               <label htmlFor="attendance-page-size" className="text-caption text-text-muted">Show</label>
-              <select
+              <SelectField
                 id="attendance-page-size"
+                className="w-20"
                 value={pageSize}
-                onChange={(e) => onPageSizeChange?.(Number(e.target.value))}
-                className="h-8 cursor-pointer rounded-md border border-border-default bg-surface-default px-2 text-body text-text-primary transition-colors duration-150 ease-fluent-standard hover:border-border-strong focus:border-brand-stroke focus:outline-none"
-              >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
+                onChange={(v) => onPageSizeChange?.(Number(v))}
+                options={[10, 25, 50, 100].map((n) => ({ value: n, label: String(n) }))}
+              />
               <span className="text-caption text-text-muted">entries</span>
             </div>
 

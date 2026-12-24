@@ -18,7 +18,6 @@ import {
   CalendarLtr20Regular,
   CalendarToday20Regular,
   CheckmarkCircle20Regular,
-  ChevronDown16Regular,
   ChevronLeft20Regular,
   ChevronRight20Regular,
   Clock16Regular,
@@ -43,6 +42,8 @@ import {
   type FluentIcon
 } from '@fluentui/react-icons';
 import { getAuthToken } from '@/lib/authToken';
+import { Checkbox, ColorField, DateField, SelectField, TimeField } from '@/components/fluent/fields';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 const localizer = momentLocalizer(moment);
 
@@ -90,24 +91,6 @@ const SNACKBAR_TONES: Record<'success' | 'error' | 'warning' | 'info', { box: st
 };
 
 const fieldLabelClass = 'mb-1.5 block text-body-strong text-text-primary';
-
-const checkboxClass = 'h-4 w-4 shrink-0 cursor-pointer rounded-sm border-border-strong accent-[var(--brand)]';
-
-const selectClass =
-  'h-9 w-full cursor-pointer appearance-none rounded-md border border-border-default border-b-border-strong bg-surface-default pl-3 pr-9 text-body text-text-primary transition-colors duration-150 ease-fluent-standard hover:border-border-strong focus:border-b-brand focus:shadow-[inset_0_-1px_0_0_var(--brand)] focus:outline-none';
-
-// Fluent-styled native <select> (keeps the native onChange contract)
-const NativeSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({ className = '', children, ...props }) => (
-  <div className="relative">
-    <select className={`${selectClass} ${className}`} {...props}>
-      {children}
-    </select>
-    <ChevronDown16Regular
-      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-muted"
-      aria-hidden
-    />
-  </div>
-);
 
 interface DialogShellProps {
   title: React.ReactNode;
@@ -260,6 +243,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [weekStart, setWeekStart] = useState('Sunday');
   const [showSessionModal, setShowSessionModal] = useState(false);
   const [showEditSessionModal, setShowEditSessionModal] = useState(false);
   const [showCreateSessionModal, setShowCreateSessionModal] = useState(false);
@@ -887,7 +871,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
       }
     } else {
       console.error("CRITICAL: Event resource is missing or invalid.", event);
-      alert("Could not open event details due to a data issue.");
+      setSnackbar({ open: true, message: 'Could not open event details due to a data issue.', severity: 'error' });
     }
   };
 
@@ -979,7 +963,7 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
   const handleDeleteEvent = async () => {
     if (!selectedEvent) return;
     
-    if (window.confirm('Are you sure you want to delete this event?')) {
+    if (await confirmDialog({ title: 'Delete this event?', action: 'Delete', destructive: true })) {
       try {
         const token = getAuthToken();
         const response = await fetch(`/api/calendar/events/${selectedEvent.id}`, {
@@ -1346,72 +1330,65 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
       <div>
         <label htmlFor={`${idPrefix}-type`} className={fieldLabelClass}>Event Type</label>
-        <NativeSelect
+        <SelectField
           id={`${idPrefix}-type`}
           value={eventForm.event_type}
-          onChange={(e) => handleFormChange('event_type', e.target.value)}
-        >
-          <option value="class">Class</option>
-          <option value="exam">Exam</option>
-          <option value="holiday">Holiday</option>
-          <option value="special_event">Special Event</option>
-        </NativeSelect>
+          onChange={(v) => handleFormChange('event_type', v)}
+          options={[
+            { value: 'class', label: 'Class' },
+            { value: 'exam', label: 'Exam' },
+            { value: 'holiday', label: 'Holiday' },
+            { value: 'special_event', label: 'Special Event' },
+          ]}
+        />
         <p className="mt-1 text-caption text-text-muted">Color will be automatically assigned based on event type</p>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <label htmlFor={`${idPrefix}-start-date`} className={fieldLabelClass}>Start Date</label>
-          <Input
+          <DateField
             id={`${idPrefix}-start-date`}
-            type="date"
             value={eventForm.start_date}
-            onChange={(e) => handleFormChange('start_date', e.target.value)}
+            onChange={(v) => handleFormChange('start_date', v)}
             required
           />
         </div>
         <div>
           <label htmlFor={`${idPrefix}-end-date`} className={fieldLabelClass}>End Date</label>
-          <Input
+          <DateField
             id={`${idPrefix}-end-date`}
-            type="date"
             value={eventForm.end_date}
-            onChange={(e) => handleFormChange('end_date', e.target.value)}
+            onChange={(v) => handleFormChange('end_date', v)}
           />
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        <input
-          type="checkbox"
+        <Checkbox
           id={idPrefix === 'create' ? 'allDay' : 'editAllDay'}
+          label="All Day Event"
           checked={eventForm.is_all_day}
-          onChange={(e) => handleFormChange('is_all_day', e.target.checked)}
-          className={checkboxClass}
+          onChange={(_, data) => handleFormChange('is_all_day', data.checked === true)}
         />
-        <label htmlFor={idPrefix === 'create' ? 'allDay' : 'editAllDay'} className="cursor-pointer text-body text-text-primary">
-          All Day Event
-        </label>
       </div>
 
       {!eventForm.is_all_day && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label htmlFor={`${idPrefix}-start-time`} className={fieldLabelClass}>Start Time</label>
-            <Input
+            <TimeField
               id={`${idPrefix}-start-time`}
-              type="time"
               value={eventForm.start_time}
-              onChange={(e) => handleFormChange('start_time', e.target.value)}
+              onChange={(v) => handleFormChange('start_time', v)}
             />
           </div>
           <div>
             <label htmlFor={`${idPrefix}-end-time`} className={fieldLabelClass}>End Time</label>
-            <Input
+            <TimeField
               id={`${idPrefix}-end-time`}
-              type="time"
               value={eventForm.end_time}
-              onChange={(e) => handleFormChange('end_time', e.target.value)}
+              onChange={(v) => handleFormChange('end_time', v)}
             />
           </div>
         </div>
@@ -1567,17 +1544,12 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
 
               {/* Compact filter (side panel holds the full filter list on wide screens) */}
               <div className="w-48 xl:hidden">
-                <NativeSelect
+                <SelectField
                   value={filterType}
-                  onChange={(e) => setFilterType(e.target.value)}
+                  onChange={setFilterType}
                   aria-label="Filter event types"
-                  className="h-8"
-                >
-                  <option value="all">All Event Types</option>
-                  {EVENT_TYPE_FILTERS.map(opt => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </NativeSelect>
+                  options={[{ value: 'all', label: 'All Event Types' }, ...EVENT_TYPE_FILTERS]}
+                />
               </div>
 
               {/* View switcher (segmented) */}
@@ -2352,19 +2324,22 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
           <div className="space-y-4">
             <div>
               <label htmlFor="settings-default-view" className={fieldLabelClass}>Default View</label>
-              <NativeSelect id="settings-default-view">
-                <option>Month</option>
-                <option>Week</option>
-                <option>Day</option>
-              </NativeSelect>
+              <SelectField
+                id="settings-default-view"
+                value={settingsForm.default_view}
+                onChange={(v) => setSettingsForm({ ...settingsForm, default_view: v })}
+                options={['Month', 'Week', 'Day'].map((label) => ({ value: label.toLowerCase(), label }))}
+              />
             </div>
 
             <div>
               <label htmlFor="settings-week-start" className={fieldLabelClass}>Week Starts On</label>
-              <NativeSelect id="settings-week-start">
-                <option>Sunday</option>
-                <option>Monday</option>
-              </NativeSelect>
+              <SelectField
+                id="settings-week-start"
+                value={weekStart}
+                onChange={setWeekStart}
+                options={['Sunday', 'Monday'].map((v) => ({ value: v, label: v }))}
+              />
             </div>
 
             <div className="divide-y divide-border-subtle rounded-md border border-border-subtle">
@@ -2392,8 +2367,8 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               <Button
                 variant="destructive"
                 className="mr-auto"
-                onClick={() => {
-                  if (selectedSession && window.confirm('Are you sure you want to delete this session?')) {
+                onClick={async () => {
+                  if (selectedSession && (await confirmDialog({ title: 'Delete this session?', action: 'Delete', destructive: true }))) {
                     handleDeleteSession(selectedSession.id);
                     setShowEditSessionModal(false);
                   }
@@ -2437,20 +2412,18 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label htmlFor="edit-session-start" className={fieldLabelClass}>Start Time</label>
-                <Input
+                <TimeField
                   id="edit-session-start"
-                  type="time"
                   value={selectedSession.start_time}
-                  onChange={(e) => setSelectedSession({...selectedSession, start_time: e.target.value})}
+                  onChange={(v) => setSelectedSession({...selectedSession, start_time: v})}
                 />
               </div>
               <div>
                 <label htmlFor="edit-session-end" className={fieldLabelClass}>End Time</label>
-                <Input
+                <TimeField
                   id="edit-session-end"
-                  type="time"
                   value={selectedSession.end_time}
-                  onChange={(e) => setSelectedSession({...selectedSession, end_time: e.target.value})}
+                  onChange={(v) => setSelectedSession({...selectedSession, end_time: v})}
                 />
               </div>
             </div>
@@ -2490,28 +2463,22 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
                 />
               </div>
               <div>
-                <label htmlFor="edit-session-color" className={fieldLabelClass}>Color</label>
-                <input
-                  id="edit-session-color"
-                  type="color"
+                <span className={fieldLabelClass}>Color</span>
+                <ColorField
+                  aria-label="Color"
                   value={selectedSession.color_code || '#3B82F6'}
-                  onChange={(e) => setSelectedSession({...selectedSession, color_code: e.target.value})}
-                  className="h-9 w-full cursor-pointer rounded-md border border-border-default bg-surface-default p-1 transition-colors duration-150 hover:border-border-strong"
+                  onChange={(v) => setSelectedSession({...selectedSession, color_code: v})}
                 />
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 id="attendance_required"
+                label="Attendance Required"
                 checked={selectedSession.attendance_required}
-                onChange={(e) => setSelectedSession({...selectedSession, attendance_required: e.target.checked})}
-                className={checkboxClass}
+                onChange={(_, data) => setSelectedSession({...selectedSession, attendance_required: data.checked === true})}
               />
-              <label htmlFor="attendance_required" className="cursor-pointer text-body text-text-primary">
-                Attendance Required
-              </label>
             </div>
           </div>
         </DialogShell>
@@ -2569,20 +2536,18 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               </div>
               <div>
                 <label htmlFor="manage-session-start" className={fieldLabelClass}>Start Time</label>
-                <Input
+                <TimeField
                   id="manage-session-start"
-                  type="time"
                   value={sessionForm.start_time}
-                  onChange={(e) => setSessionForm({...sessionForm, start_time: e.target.value})}
+                  onChange={(v) => setSessionForm({...sessionForm, start_time: v})}
                 />
               </div>
               <div>
                 <label htmlFor="manage-session-end" className={fieldLabelClass}>End Time</label>
-                <Input
+                <TimeField
                   id="manage-session-end"
-                  type="time"
                   value={sessionForm.end_time}
-                  onChange={(e) => setSessionForm({...sessionForm, end_time: e.target.value})}
+                  onChange={(v) => setSessionForm({...sessionForm, end_time: v})}
                 />
               </div>
               <div className="md:col-span-2">
@@ -2691,38 +2656,30 @@ const AcademicCalendar: React.FC<AcademicCalendarProps> = ({ embedded = false })
               </div>
               <div>
                 <label htmlFor="create-session-type" className={fieldLabelClass}>Session Type</label>
-                <NativeSelect
+                <SelectField
                   id="create-session-type"
                   value={sessionForm.session_type}
-                  onChange={(e) => setSessionForm({...sessionForm, session_type: e.target.value})}
-                >
-                  <option value="lecture">Lecture</option>
-                  <option value="practical">Practical</option>
-                  <option value="tutorial">Tutorial</option>
-                  <option value="lab">Lab</option>
-                  <option value="workshop">Workshop</option>
-                  <option value="seminar">Seminar</option>
-                </NativeSelect>
+                  onChange={(v) => setSessionForm({...sessionForm, session_type: v})}
+                  options={['Lecture', 'Practical', 'Tutorial', 'Lab', 'Workshop', 'Seminar'].map((label) => ({ value: label.toLowerCase(), label }))}
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
                 <label htmlFor="create-session-start" className={fieldLabelClass}>Start Time *</label>
-                <Input
+                <TimeField
                   id="create-session-start"
-                  type="time"
                   value={sessionForm.start_time}
-                  onChange={(e) => setSessionForm({...sessionForm, start_time: e.target.value})}
+                  onChange={(v) => setSessionForm({...sessionForm, start_time: v})}
                 />
               </div>
               <div>
                 <label htmlFor="create-session-end" className={fieldLabelClass}>End Time *</label>
-                <Input
+                <TimeField
                   id="create-session-end"
-                  type="time"
                   value={sessionForm.end_time}
-                  onChange={(e) => setSessionForm({...sessionForm, end_time: e.target.value})}
+                  onChange={(v) => setSessionForm({...sessionForm, end_time: v})}
                 />
               </div>
             </div>

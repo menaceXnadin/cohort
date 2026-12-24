@@ -1,6 +1,9 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button } from '@/components/ui/button';
+import { useToast } from '@/hooks/use-toast';
 import { api, type ClassPeriod } from '@/integrations/api/client';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 const day = (iso: string | null) =>
   iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -12,6 +15,17 @@ const dates = (p: ClassPeriod) => {
 
 /** The classes (faculty + semester) a student has been in, newest first. */
 const StudentClassHistory: React.FC<{ studentId: string }> = ({ studentId }) => {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const undo = useMutation({
+    mutationFn: () => api.students.update(studentId, { graduated_on: null }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['class-history', studentId] });
+      void queryClient.invalidateQueries({ queryKey: ['students'] });
+      toast({ title: 'Graduation undone', description: 'The student is back in their last class.' });
+    },
+    onError: (error) => toast({ title: 'Nothing was changed', description: error.message, variant: 'destructive' }),
+  });
   const { data, isError } = useQuery({
     queryKey: ['class-history', studentId],
     queryFn: () => api.students.classHistory(studentId),
@@ -29,6 +43,26 @@ const StudentClassHistory: React.FC<{ studentId: string }> = ({ studentId }) => 
           </li>
         ))}
       </ol>
+      {data[0]?.reason === 'graduated' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-body text-text-secondary">
+          This student has graduated.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={undo.isPending}
+            onClick={async () => {
+              if (await confirmDialog({
+                title: 'Undo this graduation?',
+                description: 'The student returns to their last class and appears on its registers again.',
+                action: 'Undo graduation',
+              })) undo.mutate();
+            }}
+          >
+            Undo graduation
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

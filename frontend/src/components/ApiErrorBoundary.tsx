@@ -9,6 +9,7 @@ import {
 } from '@fluentui/react-icons';
 import { useNavigate } from 'react-router-dom';
 import { clearAuthToken } from '@/lib/authToken';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 
 interface ApiErrorBoundaryProps {
   children: React.ReactNode;
@@ -135,14 +136,16 @@ const DefaultErrorFallback: React.FC<DefaultErrorFallbackProps> = ({
         </div>
           
         {process.env.NODE_ENV === 'development' && error && (
-          <details className="mt-6 text-left">
-            <summary className="cursor-pointer text-caption text-text-muted hover:text-text-secondary">
+          <Collapsible className="mt-6 text-left">
+            <CollapsibleTrigger className="text-caption text-text-muted hover:text-text-secondary">
               Error Details (Development)
-            </summary>
-            <pre className="mt-2 max-h-60 overflow-auto rounded-md border border-border-subtle bg-surface-subtle p-3 font-mono text-caption text-text-secondary">
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-2 max-h-60 overflow-auto rounded-md border border-border-subtle bg-surface-subtle p-3 font-mono text-caption text-text-secondary">
               {error.stack || error.message}
             </pre>
-          </details>
+            </CollapsibleContent>
+          </Collapsible>
         )}
       </div>
     </div>

@@ -325,6 +325,28 @@
 }
 
 /* Fluent-style overlay scrollbar */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-default) transparent;
+  }
+}
+
+/* No browser-drawn buttons inside text fields */
+input::-webkit-search-cancel-button,
+input::-webkit-inner-spin-button,
+input::-webkit-outer-spin-button {
+  display: none;
+}
+input::-ms-reveal {
+  display: none;
+}
+
+/* Fluent popups opened from a Radix dialog, which turns off clicks on the rest of the page */
+[data-portal-node] {
+  pointer-events: auto;
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;

@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { api } from '../integrations/api/client';
 import { Schedule, Subject, Faculty, DayOfWeek } from '../integrations/api/types';
+import { NumberField, TimeField } from '@/components/fluent/fields';
 
 interface ScheduleFormData {
   subject_id: number | null;
@@ -603,14 +604,12 @@ const ScheduleManagement: React.FC = () => {
 
             <div className="space-y-1.5">
               <Label htmlFor="filter-year" className="text-caption-strong text-text-secondary">Academic Year</Label>
-              <Input
+              <NumberField
                 id="filter-year"
-                type="number"
                 value={filters.academic_year}
-                onChange={(e) => setFilters(prev => ({ ...prev, academic_year: e.target.value }))}
-                min="2020"
-                max="2030"
-                className="tabular-nums"
+                onChange={(n) => setFilters(prev => ({ ...prev, academic_year: n === null ? '' : String(n) }))}
+                min={2020}
+                max={2030}
               />
             </div>
           </div>
@@ -1006,13 +1005,11 @@ const ScheduleForm: React.FC<ScheduleFormProps> = ({
             <Label htmlFor="start-time" className={formLabelClass}>
               Start Time <RequiredMark />
             </Label>
-            <Input
+            <TimeField
               id="start-time"
-              type="time"
               value={formData.start_time}
-              onChange={(e) => setFormData(prev => ({ ...prev, start_time: e.target.value }))}
+              onChange={(v) => setFormData(prev => ({ ...prev, start_time: v }))}
               disabled={isLoading}
-              className="tabular-nums"
             />
           </div>
 
@@ -1020,13 +1017,11 @@ const ScheduleForm: React.FC<ScheduleFormProps> = ({
             <Label htmlFor="end-time" className={formLabelClass}>
               End Time <RequiredMark />
             </Label>
-            <Input
+            <TimeField
               id="end-time"
-              type="time"
               value={formData.end_time}
-              onChange={(e) => setFormData(prev => ({ ...prev, end_time: e.target.value }))}
+              onChange={(v) => setFormData(prev => ({ ...prev, end_time: v }))}
               disabled={isLoading}
-              className="tabular-nums"
             />
           </div>
         </div>
@@ -1039,18 +1034,16 @@ const ScheduleForm: React.FC<ScheduleFormProps> = ({
             <Label htmlFor="academic-year" className={formLabelClass}>
               Academic Year <RequiredMark />
             </Label>
-            <Input
+            <NumberField
               id="academic-year"
-              type="number"
               value={formData.academic_year}
-              onChange={(e) => setFormData(prev => ({
+              onChange={(n) => setFormData(prev => ({
                 ...prev,
-                academic_year: parseInt(e.target.value) || new Date().getFullYear()
+                academic_year: n ?? new Date().getFullYear()
               }))}
-              min="2020"
-              max="2030"
+              min={2020}
+              max={2030}
               disabled={isLoading}
-              className="tabular-nums"
             />
           </div>
 

@@ -46,6 +46,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `src/components/layout/` | `AppShell`, `ShellNav`, `ShellCommandPalette`, `ShellAccountMenu`, `shell-types.ts`, `FullPageLoader`, `TermStateBanner` |
 | `src/components/brand/` | `CohortMark`, the logo mark (seven circles forming a "C") as inline SVG in `currentColor` |
 | `src/components/ui/` | shadcn/Radix primitives restyled to Fluent (button, badge, alert, dialog, table, tabs, select, command, chart, ...) |
+| `src/components/fluent/` | Fluent UI React controls: `FluentRoot` (theme), `fields.tsx`, `ConfirmDialogHost`, `TitleTooltips` |
 | `src/components/feedback/` | `EmptyState`, `ErrorState`, `LoadingState` (plus `Spinner`) |
 | `src/components/attendance-admin/` | Contract-v1 attendance tooling: session register, unrecorded panel, dialogs, `errors.ts`, `metrics.ts`, `shared.tsx` |
 | `src/components/attendance/` | Admin attendance page pieces (`EnhancedAttendanceManagement`, `IndividualStudentAnalysis`, table, filters) |
@@ -110,6 +111,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app` (index) | `Dashboard` | admin |
 | `/app/students`, `/app/students/:studentId/calendar` | `StudentsPage`, `StudentAttendanceCalendar` | admin |
 | `/app/teachers`, `/app/faculties` | `TeachersPage`, `FacultiesPage` | admin |
+| `/app/promotion` | `PromotionPage` | admin |
 | `/app/schedules` | `components/ScheduleManagement` | admin |
 | `/app/calendar` | `AcademicCalendar embedded` | admin |
 | `/app/attendance` | `AttendancePage` | admin |
@@ -170,6 +172,14 @@ The design system has two layers. `src/index.css` defines CSS variables in `:roo
 - Toasts: use `useToast()` from `@/hooks/use-toast` (37 files). Sonner is mounted but almost unused.
 - `attendance-admin/shared.tsx` provides `RecordStatusBadge`, `SessionStatusBadge`, `MessageBar` (the Fluent inline message bar), `formatTime`, `formatTimeRange`, `formatDateLabel`, `formatDateTime`, `localToday`, `getInitials` and `sourceLabel`.
 
+**No browser-native controls.** Look in Fluent UI React (`@fluentui/react-components` and its date and time picker packages) first; write a custom control only when Fluent has none.
+- `components/fluent/fields.tsx`: `SelectField`, `DateField` (`YYYY-MM-DD`), `TimeField` (`HH:MM`), `NumberField` (`onChange` runs when the entry is committed; `null` = empty), `ColorField`, and Fluent's `Checkbox` and `Tooltip`. In react-hook-form use them through `Controller`.
+- `await confirmDialog({title, description?, action, destructive?})` from `@/lib/confirmDialog` replaces `window.confirm`; use a toast instead of `alert`.
+- `title="…"` is fine inside the portals: `TitleTooltips` shows it as a Fluent tooltip. On public pages use `ui/tooltip`.
+- `FluentRoot` (mounted by `AppShell`) provides the Teams light/dark theme. It also puts the theme variables on `<body>` and keeps popup events away from Radix dialogs, so Fluent fields work inside `ui/dialog`. Fluent fields don't work on public pages, which have no `FluentRoot`; that keeps Fluent out of the landing page's download.
+- Scrollbars and the buttons browsers draw inside text fields are styled or hidden in `index.css` (Fluent has no scrollbar component).
+- Existing Radix `Select` and `Checkbox` from `components/ui/` are styled to match and may stay.
+
 **Feedback:** `EmptyState({title, description?, icon?, isFiltered?, actionLabel?, onAction?})`, `ErrorState({title?, message?, onRetry?})`, `LoadingState({variant: 'skeleton'|'spinner', rows?, columns?, label?})` and `Spinner`. Every query-driven view should cover loading, error, empty and data.
 
 **Charts (Recharts):** color with CSS variables, never hex. Series use `var(--chart-1..8)`. Grid and axis lines use `var(--border-subtle)`, tick text `var(--text-muted)`, threshold and reference lines `var(--status-error|warning|success)`, and active dot strokes `var(--surface-default)`. Tooltip: `contentStyle={{background:'var(--surface-raised)', border:'1px solid var(--border-subtle)', borderRadius:8, boxShadow:'var(--shadow-16)', color:'var(--text-primary)', fontSize:12}}` (`CHART_TOOLTIP_STYLE` in `IndividualStudentAnalysis.tsx`). `ui/chart.tsx` (`ChartContainer`) already restyles the default Recharts chrome with tokens. `TONE_CSS_VAR` in `metricsDisplay.ts` maps a metric tone to a status variable.
@@ -182,7 +192,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | Namespace | Purpose (main methods) |
 |---|---|
 | `auth` | `login`, `getUser` (`/auth/me`), `refreshToken`, `logout` (ends the session on the server), `changePassword` |
-| `students`, `teachers`, `faculties`, `subjects`, `classes` | CRUD. `teachers.*Assignment`, `getUnassignedSchedules`; `faculties.getCascadePreview`; `students.getNotes`, `students.addNote` |
+| `students`, `teachers`, `faculties`, `subjects`, `classes` | CRUD. `teachers.*Assignment`, `getUnassignedSchedules`; `faculties.getCascadePreview`, `faculties.update`; `promotions.getPlan`, `getStudents`, `promote`; `students.getNotes`, `students.addNote` |
 | `schedules` | `getStudentToday()` and **`getStudentTodayContext()`** (`/schedules/student/today?envelope=true`, which returns `{classes, term_state, day_status, date}`), plus timetable CRUD and `toggle` |
 | `sessions` | Contract v1 `/attendance/sessions*`: `list(filters)`, `getRegister(id)`, `submitRegister(id, {entries, reason?, confirm_held?, mark_remaining_absent?})`, `cancel` and `uncancel(id, reason)`, `clearReview`, `createMakeup`, `listUnrecorded({from,to,limit,offset})` |
 | `records` | `setMetricsExclusion(recordId, excluded, reason)`, `getAudit(recordId)` |
@@ -267,7 +277,8 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Notification bell: `components/NotificationCenter.tsx`, the admin's own inbox. Dismiss hides a notification for this user only. Links are opened only if `safeActionUrl` accepts them.
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.
 - Administrators: `pages/AdminsPage.tsx` (key `['admins']`). Add, edit, permissions, deactivate and reactivate.
-- Class history: `components/StudentClassHistory.tsx` (key `['class-history', studentId]`) in the student edit form. When the faculty or semester changes, the form offers "This only corrects a mistake" (`correct_mistake`).
+- Class history: `components/StudentClassHistory.tsx` (key `['class-history', studentId]`) in the student edit form. When the faculty or semester changes, the form offers "This only corrects a mistake" (`correct_mistake`). For a graduate it offers "Undo graduation".
+- Promotion: `pages/PromotionPage.tsx` (key `['promotion', facultyId, ...]`). Choose a faculty, set its length, tick who repeats per class, accept any warnings, then promote.
 - Change log: `pages/ChangeLogPage.tsx` (key `['audit-log', filters, q]`). Read-only list with search, area, action and date filters; "Details" shows old and new values (permissions by their label).
 - Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`: all students or one faculty; "Also send by email" appears only when the server can send email).
 

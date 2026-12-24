@@ -1,5 +1,5 @@
 import React from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,7 @@ import { api } from '@/integrations/api/client';
 import StudentClassHistory from '@/components/StudentClassHistory';
 import type { Faculty } from '@/integrations/api/types';
 import { cn } from '@/lib/utils';
+import { Checkbox, NumberField, SelectField } from '@/components/fluent/fields';
 
 interface StudentFormProps {
   onSubmit: (data: StudentFormData) => void;
@@ -44,10 +45,6 @@ export interface StudentFormData {
   /** The old faculty or semester was never true: fix it without recording a move. */
   correct_mistake?: boolean;
 }
-
-// Fluent-style native dropdown to match ui/input
-const selectClass =
-  'flex h-9 w-full rounded-md border border-border-default border-b-border-strong bg-surface-default px-3 text-body text-text-primary transition-colors duration-150 ease-fluent-standard hover:border-border-strong focus:border-b-brand focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
 
 const readOnlyClass = 'bg-surface-subtle text-text-secondary cursor-not-allowed';
 
@@ -109,7 +106,7 @@ const FormSection = ({ icon, title, description, optional, children }: SectionPr
 );
 
 const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormProps) => {
-  const { register, handleSubmit, formState: { errors }, reset, watch, setValue } = useForm<StudentFormData>({
+  const { register, handleSubmit, formState: { errors }, reset, watch, setValue, control } = useForm<StudentFormData>({
     defaultValues: initialData || {
       full_name: '',
       student_id: '',
@@ -271,37 +268,32 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                   </Field>
 
                   <Field id="faculty_id" label="Faculty" required error={errors.faculty_id?.message}>
-                    <select
-                      id="faculty_id"
-                      {...register('faculty_id', {
-                        required: "Faculty is required",
-                        valueAsNumber: true,
-                        validate: value => value > 0 || "Please select a faculty"
-                      })}
-                      className={selectClass}
-                      disabled={isLoading}
-                      aria-invalid={!!errors.faculty_id}
-                    >
-                      <option value="">Select Faculty</option>
-                      {faculties.map((faculty: { id: number; name: string }) => (
-                        <option key={faculty.id} value={faculty.id}>
-                          {faculty.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Controller
+                      name="faculty_id"
+                      control={control}
+                      rules={{ validate: value => value > 0 || "Please select a faculty" }}
+                      render={({ field }) => (
+                        <SelectField
+                          id="faculty_id"
+                          placeholder="Select Faculty"
+                          value={field.value}
+                          onChange={(v) => field.onChange(Number(v))}
+                          options={faculties.map((f: { id: number; name: string }) => ({ value: f.id, label: f.name }))}
+                          disabled={isLoading}
+                          aria-invalid={!!errors.faculty_id}
+                        />
+                      )}
+                    />
                   </Field>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <Field id="semester" label="Semester" required error={errors.semester?.message}>
-                    <Input
-                      id="semester"
-                      type="number"
-                      min="1"
-                      max="8"
-                      {...register('semester', {
+                    <Controller
+                      name="semester"
+                      control={control}
+                      rules={{
                         required: "Semester is required",
-                        valueAsNumber: true,
                         min: {
                           value: 1,
                           message: "Semester must be at least 1"
@@ -310,19 +302,25 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                           value: 8,
                           message: "Semester cannot be more than 8"
                         }
-                      })}
-                      placeholder="1"
-                      disabled={isLoading}
-                      aria-invalid={!!errors.semester}
+                      }}
+                      render={({ field }) => (
+                        <NumberField
+                          id="semester"
+                          min={1}
+                          max={8}
+                          value={field.value}
+                          onChange={(n) => field.onChange(n ?? undefined)}
+                          placeholder="1"
+                          disabled={isLoading}
+                          aria-invalid={!!errors.semester}
+                        />
+                      )}
                     />
                   </Field>
 
                   <Field id="year" label="Academic Year" hint="Set automatically from semester" error={errors.year?.message}>
                     <Input
                       id="year"
-                      type="number"
-                      min="1"
-                      max="4"
                       {...register('year', {
                         required: "Academic year is required",
                         valueAsNumber: true,
@@ -343,14 +341,11 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                   </Field>
 
                   <Field id="batch" label="Batch Year" required error={errors.batch?.message}>
-                    <Input
-                      id="batch"
-                      type="number"
-                      min="2020"
-                      max={new Date().getFullYear() + 1}
-                      {...register('batch', {
+                    <Controller
+                      name="batch"
+                      control={control}
+                      rules={{
                         required: "Batch year is required",
-                        valueAsNumber: true,
                         min: {
                           value: 2020,
                           message: "Batch year must be at least 2020"
@@ -359,10 +354,19 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                           value: new Date().getFullYear() + 1,
                           message: `Batch year cannot be more than ${new Date().getFullYear() + 1}`
                         }
-                      })}
-                      placeholder={new Date().getFullYear().toString()}
-                      disabled={isLoading}
-                      aria-invalid={!!errors.batch}
+                      }}
+                      render={({ field }) => (
+                        <NumberField
+                          id="batch"
+                          min={2020}
+                          max={new Date().getFullYear() + 1}
+                          value={field.value}
+                          onChange={(n) => field.onChange(n ?? undefined)}
+                          placeholder={new Date().getFullYear().toString()}
+                          disabled={isLoading}
+                          aria-invalid={!!errors.batch}
+                        />
+                      )}
                     />
                   </Field>
                 </div>
@@ -372,10 +376,18 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                     <p className="text-body text-text-primary">
                       The student changes class today. Attendance in the old class stays on their record.
                     </p>
-                    <label className="mt-2 flex items-center gap-2 text-body text-text-secondary">
-                      <input type="checkbox" className="accent-brand" {...register('correct_mistake')} disabled={isLoading} />
-                      This only corrects a mistake: they were never in the old class
-                    </label>
+                    <Controller
+                      name="correct_mistake"
+                      control={control}
+                      render={({ field }) => (
+                        <Checkbox
+                          label="This only corrects a mistake: they were never in the old class"
+                          checked={field.value ?? false}
+                          onChange={(_, data) => field.onChange(data.checked === true)}
+                          disabled={isLoading}
+                        />
+                      )}
+                    />
                   </div>
                 )}
                 {initialData?.id && <StudentClassHistory studentId={initialData.id} />}

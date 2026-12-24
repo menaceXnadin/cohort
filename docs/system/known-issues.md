@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-24, after class history was added (`y20261224_cohort_history`).
+Last updated 2026-12-24, after promotion was added (`z20261224_promotion`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -11,7 +11,8 @@ Last updated 2026-12-24, after class history was added (`y20261224_cohort_histor
 ## Data model and schema
 - **Model drift.** Models outside the redesigned tables don't match the live DB exactly; `compare_metadata` reported 94 differences on 2026-10-18, none in the redesigned tables. The reconciled tables are `attendance_records`, `students`, `class_schedules`, `semester_configurations` and the new tables. Never run `alembic revision --autogenerate` without reviewing every operation, because it would propose destructive changes.
 - **Alembic alone can't build an empty database.** The chain has 4 root migrations that assume existing tables. `python -m app.cli setup-db` works around it by starting from a baseline dump. Squashing the chain would be cleaner.
-- **No promotion workflow.** Moving a class to the next semester is a manual edit per student. Each move is kept in `student_cohort_periods`; moves made before `y20261224_cohort_history` were not recorded.
+- **Class moves before `y20261224_cohort_history` were not recorded.** Later ones are in `student_cohort_periods`.
+- **A promotion can't be undone as a whole.** Correct students one by one, or restore a backup.
 - **Legacy tables kept.** `academic_years`, `class_schedule_templates`, `academic_calendar_config` (deprecated; writes return 410) and `event_attendance`. `event_sessions`/`session_attendance` are used by the admin academic-calendar page. `classes`, `face_recognition_logs`, the `students_backup_*` tables and the view `student_attendance_summary` were dropped by `q20261212_schema_cleanup`, along with the duplicate indexes and constraints.
 - **Subjects without a faculty.** 120 local subjects have `faculty_id` NULL. The API allows it, so the column stays nullable; they never appear in a faculty's timetable or roster.
 - **Student users without a profile.** 41 local users with role `student` have no `students` row. They can log in but every student endpoint returns 404. This is a data problem, not fixed by a migration.
@@ -19,6 +20,7 @@ Last updated 2026-12-24, after class history was added (`y20261224_cohort_histor
 ## Backend
 - **The Docker files are out of date.** `backend/docker-compose.yml` lacks the required `SECRET_KEY` and `ALLOWED_ORIGINS`, starts an unused Redis and an older PostgreSQL, and never sets up the database. There is no `.dockerignore`, so an image built locally would contain `backend/.env`.
 - **Email is off and never tested against a real mail provider.** The queue and worker are tested with a fake server. Before turning it on, set the SMTP settings and `FRONTEND_BASE_URL`, then try "Forgot password" with your own account. Teachers' class messages are not emailed.
+- **The calendar's "Calendar Settings" dialog saves nothing.** "Save Settings" only closes it, and the week start and switches have no effect.
 - **The student list stops at 1,000.** `GET /students` caps `limit` at 1,000 and the UI doesn't page or search on the server, so larger universities would see a cut-off list.
 - **Inactive timetable rows still count** when deciding which cohorts a teacher can see.
 - **Public read endpoints.** `/schedules/today` now requires login; the remaining unauthenticated reads are listed below.

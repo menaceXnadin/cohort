@@ -17,6 +17,8 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/integrations/api/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { NumberField } from '@/components/fluent/fields';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 interface AttendanceThreshold {
   id: number;
@@ -118,7 +120,12 @@ const AttendanceThresholdSettings: React.FC = () => {
   };
 
   const resetToDefaults = async () => {
-    if (!confirm('Are you sure you want to reset all thresholds to default values? This action cannot be undone.')) {
+    if (!(await confirmDialog({
+      title: 'Reset all thresholds to the defaults?',
+      description: 'This cannot be undone.',
+      action: 'Reset',
+      destructive: true,
+    }))) {
       return;
     }
 
@@ -290,31 +297,27 @@ const AttendanceThresholdSettings: React.FC = () => {
                     <Label htmlFor={`min-${threshold.id}`} className="text-body-strong text-text-primary">
                       Minimum %
                     </Label>
-                    <Input
+                    <NumberField
                       id={`min-${threshold.id}`}
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.1"
+                      min={0}
+                      max={100}
+                      step={0.1}
                       value={threshold.min_percentage}
-                      onChange={(e) => handleThresholdChange(threshold.id, 'min_percentage', parseFloat(e.target.value))}
-                      className="tabular-nums"
+                      onChange={(n) => handleThresholdChange(threshold.id, 'min_percentage', n ?? 0)}
                     />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor={`max-${threshold.id}`} className="text-body-strong text-text-primary">
                       Maximum % {threshold.max_percentage === null && <span className="font-normal text-text-muted">(No limit)</span>}
                     </Label>
-                    <Input
+                    <NumberField
                       id={`max-${threshold.id}`}
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.1"
+                      min={0}
+                      max={100}
+                      step={0.1}
                       value={threshold.max_percentage ?? ''}
-                      onChange={(e) => handleThresholdChange(threshold.id, 'max_percentage', e.target.value ? parseFloat(e.target.value) : null)}
+                      onChange={(n) => handleThresholdChange(threshold.id, 'max_percentage', n)}
                       placeholder="No upper limit"
-                      className="tabular-nums"
                     />
                   </div>
                 </div>

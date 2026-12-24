@@ -42,6 +42,8 @@ import { LoadingState } from '@/components/feedback/LoadingState';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/integrations/api/client';
 import { cn } from '@/lib/utils';
+import { NumberField } from '@/components/fluent/fields';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 /* ---------------------------------------------------------------------------
  * Teams "teams & channels" presentation helpers
@@ -353,8 +355,8 @@ const FacultiesPage: React.FC = () => {
     });
   };
 
-  const handleDeleteClass = (subjectId: number, className: string) => {
-    const confirmed = window.confirm(`Are you sure you want to delete course "${className}"?`);
+  const handleDeleteClass = async (subjectId: number, className: string) => {
+    const confirmed = await confirmDialog({ title: `Delete course "${className}"?`, action: 'Delete', destructive: true });
     if (confirmed) {
       deleteSubjectMutation.mutate(subjectId);
     }
@@ -860,14 +862,12 @@ const FacultiesPage: React.FC = () => {
                       </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="courseCredits" className={fieldLabelClass}>Credit Hours</Label>
-                        <Input
+                        <NumberField
                           id="courseCredits"
-                          type="number"
                           min={1}
                           max={6}
                           value={newClass.credits}
-                          onChange={(e) => setNewClass({ ...newClass, credits: parseInt(e.target.value, 10) || 3 })}
-                          className="tabular-nums"
+                          onChange={(n) => setNewClass({ ...newClass, credits: n ?? 3 })}
                         />
                         <p className="text-caption text-text-muted">Between 1 and 6 hours.</p>
                       </div>

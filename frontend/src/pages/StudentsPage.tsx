@@ -42,10 +42,10 @@ import { StudentCreateData } from '@/integrations/api/types';
 import { useAuth } from '@/contexts/useAuth';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from '@/lib/authToken';
+import { SelectField } from '@/components/fluent/fields';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // Fluent-style native dropdown (neutral stroke with accessible bottom border)
-const selectClass =
-  'h-8 rounded-md border border-border-default border-b-border-strong bg-surface-default pl-2.5 pr-7 text-body text-text-primary transition-colors duration-150 ease-fluent-standard hover:border-border-strong focus:border-b-brand focus:outline-none disabled:opacity-50';
 
 const FilterTag = ({ label, onRemove, ariaLabel }: { label: React.ReactNode; onRemove: () => void; ariaLabel: string }) => (
   <span className="inline-flex h-6 items-center gap-1 rounded-md border border-border-subtle bg-surface-default pl-2 pr-1 text-caption text-text-primary">
@@ -83,6 +83,7 @@ type StudentRow = StudentFormData & {
   face_registered: boolean;
   face_enrollment_status: FaceStatusKey;
   face_registered_at: string | null;
+  graduated_on: string | null;
 };
 
 type SortField = 'name' | 'batch' | 'semester' | 'year';
@@ -269,7 +270,7 @@ const StudentTable = ({
                       </Badge>
                     </TableCell>
                     <TableCell className="px-4 py-2.5 text-body tabular-nums text-text-secondary">
-                      Sem {student.semester}
+                      {student.graduated_on ? 'Graduated' : `Sem ${student.semester}`}
                     </TableCell>
                     <TableCell className="px-4 py-2.5 text-body tabular-nums text-text-secondary">
                       Year {student.year}
@@ -411,6 +412,7 @@ const StudentsPage = () => {
           face_registered: !!student.face_registered,
           face_enrollment_status: resolveFaceStatus(student.face_enrollment_status, student.face_registered),
           face_registered_at: student.face_registered_at ?? null,
+          graduated_on: student.graduated_on ?? null,
         };
         
         return mapped;
@@ -690,7 +692,7 @@ const StudentsPage = () => {
     setActiveTab('form');
   };
 
-  const handleDeleteStudent = (studentId: string) => {
+  const handleDeleteStudent = async (studentId: string) => {
 
     // Enhanced validation
     if (!studentId || studentId === 'undefined' || studentId === 'null' || studentId.trim() === '') {
@@ -715,7 +717,12 @@ const StudentsPage = () => {
       return;
     }
 
-    const confirmed = window.confirm('Remove this student? They will no longer be able to sign in. Their attendance records are kept.');
+    const confirmed = await confirmDialog({
+      title: 'Remove this student?',
+      description: 'They will no longer be able to sign in. Their attendance records are kept.',
+      action: 'Remove',
+      destructive: true,
+    });
 
     if (confirmed) {
       deleteStudentMutation.mutate(studentId);
@@ -839,56 +846,50 @@ const StudentsPage = () => {
               {/* Dropdown filters */}
               <div className="flex flex-wrap items-center gap-2">
                 <label className="sr-only" htmlFor="filter-faculty">Faculty</label>
-                <select
+                <SelectField
                   id="filter-faculty"
-                  className={selectClass}
+                  className="w-48"
                   value={selectedFaculty}
-                  onChange={e => { setSelectedFaculty(e.target.value); }}
-                >
-                  <option value="">All Faculties</option>
-                  {faculties.map(faculty => (
-                    <option key={faculty.id} value={faculty.id}>{faculty.name}</option>
-                  ))}
-                </select>
+                  onChange={setSelectedFaculty}
+                  options={[{ value: '', label: 'All Faculties' }, ...faculties.map((f) => ({ value: f.id, label: f.name }))]}
+                />
 
                 <label className="sr-only" htmlFor="filter-batch">Batch</label>
-                <select
+                <SelectField
                   id="filter-batch"
-                  className={selectClass}
+                  className="w-32"
                   value={selectedBatch}
-                  onChange={(e) => setSelectedBatch(e.target.value)}
-                >
-                  <option value="">All Batches</option>
-                  {batchOptions.map(b => (
-                    <option key={b} value={b}>{b}</option>
-                  ))}
-                </select>
+                  onChange={setSelectedBatch}
+                  options={[{ value: '', label: 'All Batches' }, ...batchOptions.map((b) => ({ value: b, label: String(b) }))]}
+                />
 
                 <label className="sr-only" htmlFor="filter-email">Email Status</label>
-                <select
+                <SelectField
                   id="filter-email"
-                  className={selectClass}
+                  className="w-44"
                   value={hasEmail}
-                  onChange={(e) => setHasEmail(e.target.value as 'any' | 'yes' | 'no')}
-                >
-                  <option value="any">Any email status</option>
-                  <option value="yes">Has Email</option>
-                  <option value="no">Missing Email</option>
-                </select>
+                  onChange={(v) => setHasEmail(v as 'any' | 'yes' | 'no')}
+                  options={[
+                    { value: 'any', label: 'Any email status' },
+                    { value: 'yes', label: 'Has Email' },
+                    { value: 'no', label: 'Missing Email' },
+                  ]}
+                />
 
                 <label className="sr-only" htmlFor="filter-face">Face registration</label>
-                <select
+                <SelectField
                   id="filter-face"
-                  className={selectClass}
+                  className="w-52"
                   value={faceFilter}
-                  onChange={(e) => setFaceFilter(e.target.value as FaceFilter)}
-                >
-                  <option value="any">Any face status</option>
-                  <option value="registered">Face registered</option>
-                  <option value="not_registered">No registered face</option>
-                  <option value="reset">Reset — awaiting re-enrolment</option>
-                  <option value="deleted">Deleted by student</option>
-                </select>
+                  onChange={(v) => setFaceFilter(v as FaceFilter)}
+                  options={[
+                    { value: 'any', label: 'Any face status' },
+                    { value: 'registered', label: 'Face registered' },
+                    { value: 'not_registered', label: 'No registered face' },
+                    { value: 'reset', label: 'Reset — awaiting re-enrolment' },
+                    { value: 'deleted', label: 'Deleted by student' },
+                  ]}
+                />
 
                 <Button
                   type="button"

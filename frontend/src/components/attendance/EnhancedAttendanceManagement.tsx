@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import DateSessionRegister from '@/components/attendance-admin/DateSessionRegister';
 import StudentDayAttendance from '@/components/attendance-admin/StudentDayAttendance';
 import { getInitials, localToday } from '@/components/attendance-admin/shared';
+import { DateField } from '@/components/fluent/fields';
 
 interface Faculty {
   id: number;
@@ -426,12 +427,11 @@ const EnhancedAttendanceManagement = () => {
               <label htmlFor="eam-attendance-date" className="text-caption-strong text-text-secondary">
                 Attendance Date
               </label>
-              <Input
+              <DateField
                 id="eam-attendance-date"
-                type="date"
                 value={selectedDate}
-                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                className="h-9 [color-scheme:light] dark:[color-scheme:dark]"
+                onChange={setSelectedDate}
+                required
               />
             </div>
           </div>

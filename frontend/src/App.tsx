@@ -43,6 +43,7 @@ const TeachersPage = lazy(() => import("./pages/TeachersPage"));
 const AcademicCalendar = lazy(() => import("./pages/AcademicCalendar"));
 const AttendancePage = lazy(() => import("./pages/AttendancePage"));
 const FacultiesPage = lazy(() => import("./pages/FacultiesPage"));
+const PromotionPage = lazy(() => import("./pages/PromotionPage"));
 const ScheduleManagement = lazy(() => import("./components/ScheduleManagement"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const AttendanceThresholdSettings = lazy(() => import("./pages/AttendanceThresholdSettings"));
@@ -240,6 +241,7 @@ const App = () => {
                   <Route path="calendar" element={adminPage(<AcademicCalendar embedded />)} />
                   <Route path="attendance" element={adminPage(<AttendancePage />)} />
                   <Route path="faculties" element={adminPage(<FacultiesPage />)} />
+                  <Route path="promotion" element={adminPage(<PromotionPage />)} />
                   <Route path="schedules" element={adminPage(<ScheduleManagement />)} />
                   <Route path="settings" element={adminPage(<SettingsPage />)} />
                   <Route path="settings/attendance-thresholds" element={adminPage(<AttendanceThresholdSettings />)} />

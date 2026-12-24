@@ -61,6 +61,7 @@ import {
   toneClasses,
   useAttendancePolicy,
 } from '@/components/attendance-admin/metrics';
+import { DateField } from '@/components/fluent/fields';
 
 interface Student {
   id: number;
@@ -1240,10 +1241,9 @@ const IndividualStudentAnalysis: React.FC = () => {
                           <label className="text-body-strong text-text-primary">
                             Due Date
                           </label>
-                          <Input
-                            type="date"
+                          <DateField
                             value={newActionItem.due_date}
-                            onChange={(e) => setNewActionItem(prev => ({ ...prev, due_date: e.target.value }))}
+                            onChange={(v) => setNewActionItem(prev => ({ ...prev, due_date: v }))}
                             className="bg-surface-default sm:max-w-xs"
                           />
                         </div>

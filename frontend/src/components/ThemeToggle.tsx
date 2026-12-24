@@ -3,6 +3,7 @@ import { WeatherMoon20Regular, WeatherSunny20Regular } from '@fluentui/react-ico
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 export interface ThemeToggleProps {
   className?: string;
@@ -24,6 +25,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   const isDark = resolvedTheme === 'dark';
 
   return (
+    <Tooltip>
+      <TooltipTrigger asChild>
     <Button
       type="button"
       variant={variant}
@@ -31,7 +34,6 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
       onClick={toggleTheme}
       className={cn("relative", className)}
       aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
-      title={`Switch to ${isDark ? 'light' : 'dark'} mode`}
     >
       {isDark ? (
         <WeatherSunny20Regular className="size-5" aria-hidden="true" />
@@ -40,6 +42,9 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
       )}
       <span className="sr-only">Toggle theme</span>
     </Button>
+      </TooltipTrigger>
+      <TooltipContent>{`Switch to ${isDark ? 'light' : 'dark'} mode`}</TooltipContent>
+    </Tooltip>
   );
 };
 

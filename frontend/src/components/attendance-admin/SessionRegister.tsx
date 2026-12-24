@@ -18,6 +18,7 @@ import {
   Search16Regular,
   ShieldCheckmark16Regular,
   Warning16Regular,
+  type FluentIcon,
 } from '@fluentui/react-icons';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -64,7 +65,7 @@ import {
 const MARK_OPTIONS: Array<{
   status: RecordStatus;
   label: string;
-  Icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+  Icon: FluentIcon;
   selected: string;
 }> = [
   { status: 'present', label: 'Present', Icon: CheckmarkCircle16Regular, selected: 'bg-status-success-subtle text-status-success' },

@@ -15,6 +15,7 @@ import type { NavGroup, ShellUser } from './shell-types';
 import { ShellNav } from './ShellNav';
 import { ShellCommandPalette, ShellSearchBox } from './ShellCommandPalette';
 import { ShellAccountMenu, ShellAvatar } from './ShellAccountMenu';
+import FluentRoot from '@/components/fluent/FluentRoot';
 
 export type { NavGroup, NavItem, NavIcon, ShellUser } from './shell-types';
 
@@ -144,6 +145,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   return (
+    <FluentRoot>
     <div className="flex h-dvh flex-col overflow-hidden bg-titlebar text-text-primary antialiased">
       <a
         href="#app-main"
@@ -318,6 +320,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onSignOut={onSignOut}
       />
     </div>
+    </FluentRoot>
   );
 };
 

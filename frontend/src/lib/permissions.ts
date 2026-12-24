@@ -28,6 +28,7 @@ interface PageRule {
 /** Admin pages by path prefix. Pages that change nothing (dashboard, analytics, monitor) aren't listed. */
 const PAGE_RULES: PageRule[] = [
   { path: '/app/students', anyOf: ['manage_students'] },
+  { path: '/app/promotion', anyOf: ['manage_students'] },
   { path: '/app/teachers', anyOf: ['manage_teachers'] },
   { path: '/app/faculties', anyOf: ['manage_academics'] },
   { path: '/app/schedules', anyOf: ['manage_academics'] },
