@@ -45,6 +45,7 @@ from app.models import (
 from app.services import face_attempts, face_math, face_store, presence_code
 from app.services.attendance_policy import get_attendance_policy
 from app.services.attendance_recording import find_checkin_session, student_self_checkin
+from app.services.campus_network import is_on_campus
 from app.services.domain_errors import DomainError
 from app.services.face_challenges import consume_challenge
 from app.services.face_policy import FacePolicy, get_face_policy
@@ -61,6 +62,7 @@ MESSAGES: dict[str, str] = {
     "too_many_attempts": "Too many failed face check-in attempts. Please wait before trying again.",
     "no_registered_face": "No registered face found. Please register your face first.",
     "subject_not_found": "That subject does not exist.",
+    "off_campus_network": "Connect to the campus Wi-Fi to check in.",
     "presence_code_required": "Enter the check-in code shown in your classroom.",
     "presence_code_invalid": "That check-in code is not valid. Use the code currently shown in your classroom.",
     "challenge_required": "Start the camera again to get a new liveness challenge.",
@@ -482,6 +484,10 @@ async def run_face_checkin(
             # Persist on-demand materialization now (as GET /attendance/sessions does), so a
             # later rejection's rollback keeps the session and the attempt can reference it.
             await db.commit()
+
+            # 3a. campus network (before the code, so an attempt from home never tests codes)
+            if policy.require_campus_network and not is_on_campus(ip_address, policy.campus_networks):
+                raise _reject("off_campus_network", session_id=resolved_session_id)
 
             # 4. proof of presence
             if policy.require_presence_code:

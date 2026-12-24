@@ -9,7 +9,7 @@ This document is the spec for face enrolment, face check-in, liveness and proof 
   - **Quality gate:** reject unusable frames before matching.
   - **Identity:** cosine similarity against the student's templates.
   - **Liveness:** passive anti-spoofing (MiniFASNet) plus an active random head turn.
-  - **Proof of presence:** a rotating session code shown in the classroom.
+  - **Proof of presence:** a rotating session code shown in the classroom, and optionally the campus network.
   - **Rate limit and audit:** every attempt is logged and repeated failures lock check-in temporarily.
 - **No face images are stored.** Only embeddings (templates) and numeric measurements are kept.
 - **Students never see similarity scores on failure.** The legacy `confidence_score` field is `0.0` unless the result is a match.
@@ -98,6 +98,7 @@ Pure helpers live in **`app/services/face_math.py`** (no model, importable every
 | `services/face_enrollment.py` | Enrolment, deletion and admin reset (§8) |
 | `services/face_verification.py` | Check-in orchestration (§7) |
 | `services/presence_code.py` | Rotating session codes (§9) |
+| `services/campus_network.py` | Which internet addresses are on campus (§9a) |
 | `api/routes/face_recognition.py` | Check-in, challenge, policy, verify and diagnostics endpoints |
 | `api/routes/face_enrollment.py` | Enrolment endpoints (same `/face-recognition` prefix) |
 
@@ -125,6 +126,8 @@ Loaded by `app/services/face_policy.py` → frozen `FacePolicy` (`get_face_polic
 | `frames_min` / `frames_max` | 3 / 8 | Burst size when a head turn is required (1 / 8 otherwise) |
 | `require_presence_code` | true | Check-in needs the current session code |
 | `presence_code_period_seconds` | 30 | Code rotation period |
+| `require_campus_network` | false | Check-in only from an address in `campus_networks` (§9a) |
+| `campus_networks` | `[]` | Addresses and ranges (IPv4 or IPv6), at most 50 |
 | `max_failed_attempts` | 5 | Failures allowed per window before lock-out |
 | `failed_attempt_window_minutes` | 10 | Rolling window for the lock-out |
 | `min_detection_score` | 0.60 | Check-in frames |
@@ -134,7 +137,7 @@ Loaded by `app/services/face_policy.py` → frozen `FacePolicy` (`get_face_polic
 | `min_brightness` / `max_brightness` | 40 / 220 | Face-crop mean grey level |
 | `enrolment_min_images` | 3 | Valid frames needed to enrol |
 
-`FacePolicy.public_dict()` (served by `GET /api/face-recognition/policy` to any logged-in user) exposes only `require_liveness`, `require_head_turn`, `require_presence_code`, `frames_min`, `frames_max`, `challenge_ttl_seconds`, `presence_code_period_seconds`, `enrolment_min_images`.
+`FacePolicy.public_dict()` (served by `GET /api/face-recognition/policy` to any logged-in user) exposes only `require_liveness`, `require_head_turn`, `require_presence_code`, `require_campus_network`, `frames_min`, `frames_max`, `challenge_ttl_seconds`, `presence_code_period_seconds`, `enrolment_min_images`. The endpoint adds `on_campus_network`: whether this request comes from the campus network (`null` when the check is off).
 
 The thresholds are defaults, not calibrated values. `backend/scripts/calibrate_face_threshold.py` computes genuine and impostor score distributions from a labelled folder (`<person>/<image>.jpg`) and prints FAR/FRR per threshold with a recommendation for a target FAR.
 
@@ -197,6 +200,7 @@ Order of checks (the first failure wins):
 1. **Lock-out:** count `counts_as_failure` attempts in the last `failed_attempt_window_minutes`. If the count is ≥ `max_failed_attempts` → `too_many_attempts` (with `retry_after_seconds` until the oldest counted failure leaves the window). Logged, but doesn't count as a failure.
 2. **`no_registered_face`** if the student has no composite template.
 3. **Session:** `find_checkin_session` (existing rules: `between_terms`, `no_session_today`, `not_enrolled`, `session_cancelled`, `window_closed`).
+   - **Campus network**, if required: the request's address isn't in `campus_networks` → `off_campus_network` (not a failure). It comes before the code, so codes can't be tested from outside.
 4. **Presence code**, if required: missing → `presence_code_required`; wrong → `presence_code_invalid` (**failure**).
 5. **Challenge**, if a head turn is required: missing → `challenge_required`; invalid → `challenge_invalid` (**failure**). It's consumed now, and committed before the frames are analysed.
 6. **Frames:** fewer than `frames_min` or more than `frames_max` → `invalid_frames`. Run `aprocess_frames(with_liveness=require_liveness)`.
@@ -292,12 +296,23 @@ Used by the duplicate check and staff live recognition.
 - **`GET /api/attendance/sessions/{session_id}/face-attempts`** (same guard): `{session_id, attempts: [{id, student_id, student_name, roll_number, outcome, counts_as_failure, similarity, liveness_score, created_at}], summary: {total, successes, failures, by_outcome}}`, newest first, at most 200.
 - **`GET /api/attendance/sessions/{session_id}/checkin-count`** (same guard): `{session_id, roster_size, checked_in, late, on_leave}`. `checked_in` = students of the class recorded present or late, by themselves or by staff. Numbers only, so it is safe on a projector.
 
+## 9a. Campus network
+Off by default. It stops a student at home from using a code a friend in class sent them. `services/campus_network.py` (pure) decides it from the request's address.
+- **Who is checked:** check-in only. Enrolment, staff registers and everything else work from anywhere.
+- **Entries:** one address or a range; saved in standard form without repeats. Ranges wider than `/8` (IPv4) or `/16` (IPv6) are refused. An IPv4 address written as IPv6 counts as IPv4.
+- **Never open by accident:** the settings endpoint refuses to require the check with an empty list, and a stored list with no usable entry lets nobody in.
+- **`GET /api/system-settings/my-network`** (admin): `{address, suggested_network, is_private}` for the admin's own connection. For IPv6 the suggestion is the `/64` around it, because every device has its own address.
+- **Limits:** it proves the campus, not the room, and a VPN or remote access into the campus gets past it. Students on mobile data must switch to Wi-Fi. If the site can be reached over IPv6, list the campus's IPv6 range too.
+- **Needs the real address.** Behind a proxy that doesn't pass it on, every visitor has the proxy's address ([deployment.md](deployment.md#security)). Through the Vite dev server everyone is `127.0.0.1`.
+
 ## 10. Frontend
 - **Check-in** (`components/FaceRecognition.tsx`):
   1. Get the policy and a challenge.
   2. Show the mirrored preview with a prompt ("Look at the camera" → "Turn your head left/right").
   3. Capture a burst of `frames_min`–`frames_max` **unmirrored** JPEG frames (longest side ≤ 640, quality 0.85) across the prompt.
   4. Send one `mark-attendance` call with `frames`, `challenge_id` and `presence_code`.
+
+  When the policy says the device is off campus, the start screen says so, offers "Check again" and keeps "Start camera" disabled. It also checks again when the student comes back to the page.
 
   The presence code comes from the `?code=` URL parameter (a QR scan) or a 6-digit input. Every rejection code has a friendly message. `too_many_attempts` shows `retry_after_seconds`.
 

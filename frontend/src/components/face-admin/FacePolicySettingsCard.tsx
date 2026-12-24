@@ -14,10 +14,12 @@ import {
   ScanPerson20Regular,
   ShieldCheckmark20Regular,
   Warning16Regular,
+  Wifi120Regular,
 } from '@fluentui/react-icons';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
@@ -66,7 +68,14 @@ interface ToggleField {
   offWarning?: string;
 }
 
-type FieldDef = NumberField | ToggleField;
+interface NetworksField {
+  kind: 'networks';
+  key: 'campus_networks';
+  label: string;
+  help: string;
+}
+
+type FieldDef = NumberField | ToggleField | NetworksField;
 
 interface GroupDef {
   id: string;
@@ -170,6 +179,26 @@ const GROUPS: GroupDef[] = [
     ],
   },
   {
+    id: 'campus-network',
+    title: 'Campus network',
+    description: "Students can only check in while connected to the university's internet.",
+    icon: <Wifi120Regular />,
+    fields: [
+      {
+        kind: 'toggle',
+        key: 'require_campus_network',
+        label: 'Require the campus network',
+        help: 'Stops a student at home from using a code a friend sent them. Turn it on only if the Wi-Fi reaches every classroom.',
+      },
+      {
+        kind: 'networks',
+        key: 'campus_networks',
+        label: 'Campus internet addresses',
+        help: 'One per line: an address (203.0.113.7) or a range (203.0.113.0/24). Your IT department knows them.',
+      },
+    ],
+  },
+  {
     id: 'matching',
     title: 'Matching',
     description: "How closely the captured face must match the student's registered face.",
@@ -255,11 +284,12 @@ const ADVANCED_GROUP: GroupDef = {
 };
 
 const ALL_FIELDS: FieldDef[] = [...GROUPS, ADVANCED_GROUP].flatMap((g) => g.fields);
-const SECURITY_TOGGLES: BoolKey[] = ['require_liveness', 'require_head_turn', 'require_presence_code'];
+const SECURITY_TOGGLES: BoolKey[] = ['require_liveness', 'require_head_turn', 'require_presence_code', 'require_campus_network'];
 const TOGGLE_LABEL: Record<BoolKey, string> = {
   require_liveness: 'Liveness check',
   require_head_turn: 'Head turn',
   require_presence_code: 'Classroom code',
+  require_campus_network: 'Campus network check',
 };
 
 /* -------------------------------------------------------------------------- */
@@ -268,9 +298,18 @@ const TOGGLE_LABEL: Record<BoolKey, string> = {
 
 type Draft = Record<PolicyKey, string | boolean>;
 
+const parseNetworks = (raw: string | boolean): string[] =>
+  String(raw)
+    .split(/[\n,]/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
 const toDraft = (policy: FacePolicySettings): Draft =>
   Object.fromEntries(
-    ALL_FIELDS.map((f) => [f.key, f.kind === 'toggle' ? Boolean(policy[f.key]) : String(policy[f.key])])
+    ALL_FIELDS.map((f) => [
+      f.key,
+      f.kind === 'toggle' ? Boolean(policy[f.key]) : f.kind === 'networks' ? policy[f.key].join('\n') : String(policy[f.key]),
+    ])
   ) as Draft;
 
 const parseNumber = (field: NumberField, raw: string | boolean): { value?: number; error?: string } => {
@@ -284,6 +323,7 @@ const parseNumber = (field: NumberField, raw: string | boolean): { value?: numbe
 };
 
 const formatDefault = (field: FieldDef) => {
+  if (field.kind === 'networks') return 'none';
   const v = FACE_POLICY_DEFAULTS[field.key];
   if (typeof v === 'boolean') return v ? 'On' : 'Off';
   return `${v}${field.kind === 'number' && field.unit ? ` ${field.unit}` : ''}`;
@@ -310,6 +350,12 @@ const FacePolicySettingsCard: React.FC<{ className?: string }> = ({ className })
   const query = useQuery({
     queryKey: FACE_POLICY_QUERY_KEY,
     queryFn: () => api.systemSettings.getFacePolicy(),
+    staleTime: 0,
+  });
+
+  const myNetwork = useQuery({
+    queryKey: ['system-settings', 'my-network'],
+    queryFn: () => api.systemSettings.getMyNetwork(),
     staleTime: 0,
   });
 
@@ -342,14 +388,20 @@ const FacePolicySettingsCard: React.FC<{ className?: string }> = ({ className })
     if (!errors.frontal_max_yaw && !errors.head_turn_min_yaw && num('frontal_max_yaw') >= num('head_turn_min_yaw')) {
       errors.frontal_max_yaw = 'Must be lower than the minimum turn.';
     }
+    if (draft.require_campus_network === true && parseNetworks(draft.campus_networks).length === 0) {
+      errors.campus_networks = 'Add at least one address, or nobody can check in.';
+    }
     return errors;
   }, [draft]);
 
   const changes = useMemo<Partial<FacePolicySettings>>(() => {
-    const out: Partial<Record<PolicyKey, number | boolean>> = {};
+    const out: Partial<Record<PolicyKey, number | boolean | string[]>> = {};
     ALL_FIELDS.forEach((f) => {
       if (f.kind === 'toggle') {
         if (draft[f.key] !== baseline[f.key]) out[f.key] = draft[f.key] as boolean;
+      } else if (f.kind === 'networks') {
+        const networks = parseNetworks(draft[f.key]);
+        if (networks.join() !== baseline[f.key].join()) out[f.key] = networks;
       } else {
         const { value } = parseNumber(f, draft[f.key]);
         if (value !== undefined && value !== baseline[f.key]) out[f.key] = value;
@@ -433,6 +485,52 @@ const FacePolicySettingsCard: React.FC<{ className?: string }> = ({ className })
               {field.offWarning}
             </MessageBar>
           )}
+        </div>
+      );
+    }
+
+    if (field.kind === 'networks') {
+      const mine = myNetwork.data;
+      const suggestion = mine?.suggested_network;
+      const listed = !!suggestion && parseNetworks(draft[field.key]).includes(suggestion);
+      return (
+        <div key={field.key} className="flex min-w-0 flex-col gap-1 sm:col-span-2">
+          <label htmlFor={id} className="text-body-strong text-text-primary">
+            {field.label}
+          </label>
+          <Textarea
+            id={id}
+            rows={3}
+            spellCheck={false}
+            value={String(draft[field.key])}
+            onChange={(e) => setField(field.key, e.target.value)}
+            aria-invalid={!!error}
+            aria-describedby={`${id}-help`}
+            className="max-w-md tabular-nums"
+          />
+          <p id={`${id}-help`} className={cn('text-caption', error ? 'text-status-error' : 'text-text-muted')}>
+            {error ?? field.help}
+          </p>
+          {suggestion && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="break-all text-caption text-text-secondary">You are connected from {mine.address}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={listed}
+                onClick={() => setField(field.key, [...parseNetworks(draft[field.key]), suggestion].join('\n'))}
+              >
+                {listed ? 'Already in the list' : 'Add this network'}
+              </Button>
+            </div>
+          )}
+          {mine?.is_private && (
+            <MessageBar tone="info" icon={<Warning16Regular />}>
+              This is a private address. That is right only if Cohort runs on a server inside the campus. Otherwise the
+              server isn't seeing visitors' real addresses, and this check won't work until that is fixed.
+            </MessageBar>
+          )}
+          {meta}
         </div>
       );
     }
@@ -564,7 +662,10 @@ const FacePolicySettingsCard: React.FC<{ className?: string }> = ({ className })
                 <Button
                   variant="subtle"
                   size="sm"
-                  onClick={() => setDraft(toDraft(FACE_POLICY_DEFAULTS))}
+                  onClick={() =>
+                    // The campus's own addresses have no recommended value, so keep them.
+                    setDraft((d) => ({ ...toDraft(FACE_POLICY_DEFAULTS), campus_networks: d.campus_networks }))
+                  }
                   disabled={mutation.isPending}
                   title="Fill in the recommended defaults (not saved until you click Save)"
                 >

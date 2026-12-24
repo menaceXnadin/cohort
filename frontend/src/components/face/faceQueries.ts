@@ -10,7 +10,8 @@ export const useFacePolicy = (enabled = true) =>
   useQuery({
     queryKey: FACE_POLICY_QUERY_KEY,
     queryFn: () => api.faceRecognition.getPolicy(),
-    staleTime: 5 * 60 * 1000,
+    // With the campus network check on, ask again when the student returns from their Wi-Fi settings.
+    staleTime: (query) => (query.state.data?.require_campus_network ? 0 : 5 * 60 * 1000),
     retry: 1,
     enabled,
   });

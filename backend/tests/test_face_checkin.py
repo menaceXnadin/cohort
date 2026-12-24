@@ -659,7 +659,8 @@ async def test_policy_is_the_public_subset(client, world, auth_headers, face_pol
     assert res.status_code == 200, res.text
     assert set(res.json()) == {"require_liveness", "require_head_turn", "require_presence_code", "frames_min",
                                "frames_max", "challenge_ttl_seconds", "presence_code_period_seconds",
-                               "enrolment_min_images"}
+                               "enrolment_min_images", "require_campus_network", "on_campus_network"}
+    assert res.json()["require_campus_network"] is False and res.json()["on_campus_network"] is None
     assert res.json()["frames_min"] == 3
     await face_policy(require_head_turn=False, frames_max=5, match_threshold=0.5)
     body = (await client.get("/api/face-recognition/policy", headers=auth_headers(world.teacher))).json()
@@ -812,3 +813,75 @@ async def test_too_far_frames_never_count_as_the_turn(client, db, world, auth_he
     body = await _post(client, auth_headers, world.student, challenge_id=ch["challenge_id"],
                        presence_code=_code(sid, world.clock.now))
     _rejected(body, "liveness_failed")  # wrong direction, so not "too far": a real failure
+
+
+# ============================================================================ campus network (§9a)
+# The test client's address is 127.0.0.1.
+
+SETTING_URL = "/api/system-settings/settings/face_verification"
+
+
+async def test_off_campus_checkin_is_rejected_without_counting_as_a_failure(
+        client, db, world, auth_headers, fake_face, face_policy):
+    await face_policy(require_campus_network=True, campus_networks=["203.0.113.0/24"])
+    sid, ch = await _ready(client, auth_headers, fake_face, db, world)
+    # A wrong code from outside is never tested, so it can't be used to guess codes or lock anyone out.
+    body = await _post(client, auth_headers, world.student, session_id=sid, challenge_id=ch["challenge_id"],
+                       presence_code=_wrong_code(sid, world.clock.now))
+    _rejected(body, "off_campus_network")
+    att = (await _attempts(db, world.student.id))[-1]
+    assert att["outcome"] == "off_campus_network" and att["counts_as_failure"] is False
+    assert att["session_id"] == sid and att["ip_address"] == "127.0.0.1"
+    assert not await _challenge_used(db, ch["challenge_id"])
+    assert await _records(db, world.student.id) == []
+
+
+async def test_on_campus_checkin_works_and_still_needs_the_code(
+        client, db, world, auth_headers, fake_face, face_policy):
+    await face_policy(require_campus_network=True, campus_networks=["203.0.113.0/24", "127.0.0.1"])
+    sid, ch = await _ready(client, auth_headers, fake_face, db, world)
+    _rejected(await _post(client, auth_headers, world.student, session_id=sid, challenge_id=ch["challenge_id"]),
+              "presence_code_required")
+    body = await _post(client, auth_headers, world.student, session_id=sid, challenge_id=ch["challenge_id"],
+                       presence_code=_code(sid, world.clock.now))
+    assert body["success"] is True, body
+
+
+async def test_required_with_no_usable_network_lets_nobody_in(client, db, world, auth_headers, fake_face, face_policy):
+    await face_policy(require_campus_network=True, campus_networks=["typo"])
+    sid, ch = await _ready(client, auth_headers, fake_face, db, world)
+    _rejected(await _post(client, auth_headers, world.student, session_id=sid, challenge_id=ch["challenge_id"],
+                          presence_code=_code(sid, world.clock.now)), "off_campus_network")
+
+
+async def test_policy_says_whether_the_student_is_on_campus(client, world, auth_headers, face_policy):
+    for networks, expected in ((["203.0.113.0/24"], False), (["127.0.0.0/8"], True)):
+        await face_policy(require_campus_network=True, campus_networks=networks)
+        body = (await client.get("/api/face-recognition/policy", headers=auth_headers(world.student))).json()
+        assert body["require_campus_network"] is True and body["on_campus_network"] is expected
+        assert "campus_networks" not in body
+
+
+async def test_admin_saves_campus_networks(client, world, auth_headers):
+    headers = auth_headers(world.admin)
+    res = await client.put(SETTING_URL, json={"value": {"require_campus_network": True}}, headers=headers)
+    assert res.status_code == 400 and "at least one campus network" in res.text
+    res = await client.put(SETTING_URL, json={"value": {"campus_networks": ["campus wifi"]}}, headers=headers)
+    assert res.status_code == 400 and "campus wifi" in res.text
+    res = await client.put(SETTING_URL, json={"value": {
+        "require_campus_network": True, "campus_networks": ["203.0.113.9/24", "203.0.113.0/24"]}}, headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["value"]["campus_networks"] == ["203.0.113.0/24"]
+    # The list can't be emptied while the check is on.
+    res = await client.put(SETTING_URL, json={"value": {"campus_networks": []}}, headers=headers)
+    assert res.status_code == 400
+    res = await client.put(SETTING_URL, json={"value": {"campus_networks": [], "require_campus_network": False}},
+                           headers=headers)
+    assert res.status_code == 200, res.text
+
+
+async def test_my_network_is_for_admins(client, world, auth_headers):
+    url = "/api/system-settings/my-network"
+    assert (await client.get(url, headers=auth_headers(world.admin))).json() == {
+        "address": "127.0.0.1", "suggested_network": "127.0.0.1", "is_private": True}
+    assert (await client.get(url, headers=auth_headers(world.student))).status_code == 403

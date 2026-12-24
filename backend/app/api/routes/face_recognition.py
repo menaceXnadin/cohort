@@ -24,6 +24,7 @@ from app.core.database import get_db
 from app.models import AttendanceRecord, ChallengePurpose, ClassSession, Student, User
 from app.schemas import AttendanceRecord as AttendanceRecordSchema
 from app.schemas import FaceRecognitionResponse
+from app.services.campus_network import is_on_campus
 from app.services import face_gallery, face_math, face_queue
 from app.services.domain_errors import DomainError, not_found
 from app.services.face_challenges import challenge_payload, create_challenge
@@ -189,7 +190,7 @@ async def mark_attendance_with_face(
     current_student: Student = Depends(get_current_student),
 ):
     """Student self check-in with face verification (face-verification.md §7; DOMAIN_RULES
-    §13.9). Order: lock-out, registered face, session, presence code, challenge, frames,
+    §13.9). Order: lock-out, registered face, session, campus network, presence code, challenge, frames,
     quality, identity, head turn, passive liveness, record. Business-rule rejections are HTTP
     200 with ``success: false`` and a ``code``."""
     try:
@@ -258,11 +259,16 @@ async def create_face_challenge(
 
 @router.get("/policy")
 async def get_public_face_policy(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Public subset of the face verification policy (what the UI must collect)."""
-    return (await get_face_policy(db)).public_dict()
+    """Public subset of the face verification policy (what the UI must collect), plus
+    ``on_campus_network``: whether this request passes the campus network check (``null`` when
+    the check is off). The address list itself is only for admins."""
+    policy = await get_face_policy(db)
+    on_campus = is_on_campus(_client_ip(request), policy.campus_networks) if policy.require_campus_network else None
+    return {**policy.public_dict(), "on_campus_network": on_campus}
 
 
 @router.post("/verify-identity", dependencies=[Depends(require_face_engine)])

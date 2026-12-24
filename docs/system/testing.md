@@ -58,7 +58,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_checkin_live.py` | The line for the face engine (order, estimate, `checkin-progress`) and the class count (`checkin-count`) |
 | `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, lock-out, attempts log, challenges, presence-code and attempts endpoints |
 | `tests/test_face_enrollment.py` | Enrolment, deletion, admin reset, duplicate and spoof blocking, student payload privacy |
-| `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py` | Pure face helpers, rotating codes, policy parsing and validation |
+| `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py`, `test_campus_network.py` | Pure face helpers, rotating codes, policy parsing and validation, campus addresses |
 | `tests/test_metrics_consumers.py` | Every percentage endpoint reports the same numbers |
 | `tests/test_route_guards.py` | Fails if any write endpoint lacks auth (allowlist: login, forgot/reset password) |
 | `tests/test_student_import.py` | Importing students: problems by line, all or nothing, repeating a file, set-up links, a full file of 5,000 |

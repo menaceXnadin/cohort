@@ -24,6 +24,8 @@ SPEC_DEFAULTS = {
     "frames_min": 3,
     "frames_max": 8,
     "require_presence_code": True,
+    "require_campus_network": False,
+    "campus_networks": (),
     "presence_code_period_seconds": 30,
     "max_failed_attempts": 5,
     "failed_attempt_window_minutes": 10,
@@ -155,6 +157,7 @@ class TestDerived:
         pub = DEFAULT_FACE_POLICY.public_dict()
         assert pub == {
             "require_liveness": True, "require_head_turn": True, "require_presence_code": True,
+            "require_campus_network": False,
             "frames_min": 3, "frames_max": 8, "challenge_ttl_seconds": 90,
             "presence_code_period_seconds": 30, "enrolment_min_images": 3,
         }
@@ -205,3 +208,21 @@ def test_max_turn_yaw_default_and_pair_fallback():
     p = build({"head_turn_min_yaw": 0.5, "max_turn_yaw": 0.4})  # min >= max: both fall back
     assert (p.head_turn_min_yaw, p.max_turn_yaw) == (0.18, 1.0)
     assert build({"max_turn_yaw": 0.8}).max_turn_yaw == 0.8
+
+
+class TestCampusNetworkFields:
+    def test_off_unless_really_true(self):
+        for value in ("true", 1, None, []):
+            assert build_face_policy({"require_campus_network": value}).require_campus_network is False
+        assert build_face_policy({"require_campus_network": True}).require_campus_network is True
+
+    def test_unreadable_entries_are_left_out_and_never_open_the_check(self):
+        p = build_face_policy({"require_campus_network": True, "campus_networks": ["nonsense", "203.0.113.9/24"]})
+        assert p.campus_networks == ("203.0.113.0/24",)
+        p = build_face_policy({"require_campus_network": True, "campus_networks": "203.0.113.0/24"})
+        assert p.require_campus_network is True and p.campus_networks == ()
+
+    def test_validation(self):
+        assert validation_errors({"campus_networks": ["203.0.113.7", "2001:db8::/48"]}) == []
+        assert "campus wifi" in validation_errors({"campus_networks": ["campus wifi"]})[0]
+        assert validation_errors({"campus_networks": "203.0.113.7"}) == ["'campus_networks' must be a list of addresses"]

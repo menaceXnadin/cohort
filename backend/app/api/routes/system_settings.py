@@ -15,7 +15,7 @@ DOMAIN_RULES §2, §13.12:
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +28,7 @@ from app.models import User
 from app.models.system_settings import AttendanceThreshold, SystemSetting
 from app.services import audit_log, term_service
 from app.services.attendance_policy import get_attendance_policy
+from app.services.campus_network import describe_address, parse_networks
 from app.services.face_policy import DEFAULT_FACE_POLICY, validation_errors as face_policy_validation_errors
 
 router = APIRouter()
@@ -445,6 +446,13 @@ async def get_system_setting(
     return setting
 
 
+@router.get("/my-network")
+async def get_my_network(request: Request, current_user: User = Depends(require_admin_role)):
+    """The internet address this admin's request came from, to add it as a campus network:
+    ``{address, suggested_network, is_private}`` (docs/system/face-verification.md §9a)."""
+    return describe_address(request.client.host if request.client else None)
+
+
 def _parse_minimum(value: Dict[str, Any]) -> float:
     raw = value.get("percentage")
     if raw is None or isinstance(raw, bool):
@@ -492,6 +500,8 @@ async def update_system_setting(
         errors = face_policy_validation_errors(value)
         if errors:
             raise _bad_request("; ".join(errors))
+        if "campus_networks" in value:
+            value["campus_networks"] = list(parse_networks(value["campus_networks"])[0])
         stored = dict(setting.value or {}) if setting is not None else {}
         value = {**stored, **value}
         defaults = DEFAULT_FACE_POLICY.to_dict()
@@ -505,6 +515,8 @@ async def update_system_setting(
                 raise _bad_request("frontal_max_yaw must be below head_turn_min_yaw")
             if eff["max_brightness"] <= eff["min_brightness"]:
                 raise _bad_request("max_brightness must be above min_brightness")
+            if eff["require_campus_network"] is True and not parse_networks(eff["campus_networks"])[0]:
+                raise _bad_request("Add at least one campus network before requiring it, or nobody can check in")
         except TypeError:
             raise _bad_request("Stored face verification settings are invalid; send a full value")
     if key == "attendance_minimum":

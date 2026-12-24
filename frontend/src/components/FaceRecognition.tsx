@@ -83,6 +83,7 @@ const TERMINAL_TITLES: Record<string, string> = {
   session_cancelled: 'Class cancelled',
   no_registered_face: 'Face not registered',
   liveness_unavailable: 'Face check-in unavailable',
+  off_campus_network: 'Connect to the campus Wi-Fi',
 };
 
 const ALIGN_HOLD_MS = 600;
@@ -152,8 +153,10 @@ const FaceRecognition = ({
 }: FaceRecognitionProps) => {
   const policyQuery = useFacePolicy();
   const policy = policyQuery.data;
+  const refetchPolicy = policyQuery.refetch;
   const requireTurn = policy?.require_head_turn ?? true;
   const requireCode = policy?.require_presence_code ?? false;
+  const offCampus = policy?.on_campus_network === false;
 
   const camera = useCameraStream();
   const [phase, setPhase] = useState<Phase>('intro');
@@ -317,6 +320,9 @@ const FaceRecognition = ({
         return;
       }
       const c = result.code ?? null;
+      if (c === 'off_campus_network') {
+        void refetchPolicy(); // so "Try again" knows whether the device is on campus by then
+      }
       if (c === 'presence_code_invalid' || c === 'presence_code_required') {
         backToCode(checkinRejectionMessage(c));
         return;
@@ -329,7 +335,7 @@ const FaceRecognition = ({
         result.retry_after_seconds
       );
     },
-    [backToCode, rejection, showOutcome]
+    [backToCode, refetchPolicy, rejection, showOutcome]
   );
 
   /** Burst capture → submit. Runs once the face is aligned (or after the timed fallback). */
@@ -519,6 +525,12 @@ const FaceRecognition = ({
 
   const begin = async () => {
     if (!policy || disabled) return;
+    if (offCampus) {
+      // Back to the start screen, which explains it and offers "Check again".
+      setOutcome(null);
+      setPhase('intro');
+      return;
+    }
     if (requireCode && !isCompletePresenceCode(code)) {
       setCodeError('Enter the 6-digit code shown in class.');
       codeInputRef.current?.focus();
@@ -688,6 +700,20 @@ const FaceRecognition = ({
           </FaceMessage>
         ) : phase === 'intro' ? (
           <div className="space-y-5">
+            {offCampus && (
+              <FaceMessage
+                tone="warning"
+                title="Connect to the campus Wi-Fi"
+                actions={
+                  <Button size="sm" variant="outline" disabled={policyQuery.isFetching} onClick={() => void policyQuery.refetch()}>
+                    <ArrowClockwise20Regular aria-hidden />
+                    {policyQuery.isFetching ? 'Checking…' : 'Check again'}
+                  </Button>
+                }
+              >
+                Check-in only works on the campus network. Turn off mobile data or any VPN, connect, then check again.
+              </FaceMessage>
+            )}
             {requireCode && (
               <PresenceCodeInput
                 ref={codeInputRef}
@@ -738,7 +764,7 @@ const FaceRecognition = ({
                   Cancel
                 </Button>
               )}
-              <Button ref={startButtonRef} onClick={() => void begin()} disabled={disabled} className="sm:min-w-[160px]">
+              <Button ref={startButtonRef} onClick={() => void begin()} disabled={disabled || offCampus} className="sm:min-w-[160px]">
                 <Video20Regular aria-hidden />
                 Start camera
               </Button>

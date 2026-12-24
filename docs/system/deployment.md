@@ -70,6 +70,9 @@ Also let the monitor warn about the certificate's expiry, and watch the free dis
 - The backend runs without root rights. Only `backup` runs as root, so that its files are private.
 - The login limit counts attempts per visitor address, which Caddy passes on. If you put another proxy (such as Cloudflare) in front, set Caddy's `trusted_proxies`, or everyone shares one address.
 
+## Campus network check (optional)
+Settings → Face verification → Campus network lets students check in only from the university's internet. Ask the IT department for the campus's public addresses (IPv6 too, if they use it), or open the page on the campus Wi-Fi and press "Add this network". Then check in once from the Wi-Fi and once from mobile data. If the page shows a private address although the server is outside the campus, visitors' real addresses aren't arriving: fix the proxy first (see Security).
+
 ## Before real students use it
 - **Face model licence:** `buffalo_l` is for non-commercial research only ([known-issues.md](known-issues.md#face-verification)).
 - **Email:** test it with a real provider, or students must ask an admin for every forgotten password.

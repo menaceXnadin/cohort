@@ -305,7 +305,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 | `attendance_minimum` | `{"percentage": 75.0}` | Eligibility threshold; also the at-risk/critical band boundary |
 | `academic_calendar_type` | `{"type": "nepal", ...}` | Weekly off days. `nepal` means Saturday; `international` means Saturday and Sunday. An optional `weekly_off_days` list overrides both. |
 | `attendance_policy` | `checkin_opens_minutes_before` 10, `checkin_closes_after_minutes` 20, `late_after_minutes` 10, `finalize_grace_minutes` 15, `teacher_edit_window_days` 7, `late_counts_as_attended` true, `auto_absent_lookback_days` 7, `exam_days_suspend_classes` true, `low_turnout_review_percentage` (not stored; default 20), **`tracking_start_date` "2026-10-18"** | Session policy. `tracking_start_date` is locked: `PUT` on settings rejects any change to it (`routes/system_settings.py`). |
-| `face_verification` | Defaults in [face-verification.md §4](face-verification.md) | Face verification, liveness and presence-code policy (`services/face_policy.py`). `PUT` merges partial values and validates every key. |
+| `face_verification` | Defaults in [face-verification.md §4](face-verification.md) | Face verification, liveness, presence-code and campus network policy (`services/face_policy.py`). `PUT` merges partial values and validates every key. |
 | `grading_rules` | Not stored until changed; defaults in domain-rules.md §10 | `internal_max`, `final_max`, `part_pass_percentage`, `scale` (`services/grading.py`). Changed through `PUT /results/grading-rules` only. |
 | `attendance_calculation_method` | `{"method": "accurate"}` | Legacy; nothing in the redesign reads it |
 | `enable_custom_thresholds` | `{"enabled": true}` | UI flag |

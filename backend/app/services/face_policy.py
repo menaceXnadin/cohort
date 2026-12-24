@@ -15,6 +15,8 @@ from typing import Any, Mapping, Optional
 
 from sqlalchemy import select
 
+from app.services.campus_network import parse_networks
+
 logger = logging.getLogger(__name__)
 
 SETTING_KEY = "face_verification"
@@ -38,6 +40,9 @@ class FacePolicy:
     frames_max: int = 8
     require_presence_code: bool = True
     presence_code_period_seconds: int = 30
+    # Off by default: it needs the campus's own addresses. On with no valid entry lets nobody in.
+    require_campus_network: bool = False
+    campus_networks: tuple[str, ...] = ()
     max_failed_attempts: int = 5
     failed_attempt_window_minutes: int = 10
     min_detection_score: float = 0.60
@@ -63,6 +68,7 @@ class FacePolicy:
             "require_liveness": self.require_liveness,
             "require_head_turn": self.require_head_turn,
             "require_presence_code": self.require_presence_code,
+            "require_campus_network": self.require_campus_network,
             "frames_min": self.effective_frames_min,
             "frames_max": self.frames_max,
             "challenge_ttl_seconds": self.challenge_ttl_seconds,
@@ -101,6 +107,8 @@ _BOUNDS: dict[str, tuple[float, float]] = {
 def _coerce(name: str, default: Any, raw: Any) -> Any:
     if isinstance(default, bool):
         return raw if isinstance(raw, bool) else default
+    if isinstance(default, tuple):
+        return parse_networks(raw)[0]  # unreadable entries are left out
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return default
     if isinstance(raw, float) and not math.isfinite(raw):  # json accepts Infinity/NaN
@@ -141,6 +149,9 @@ def validation_errors(raw: Mapping[str, Any]) -> list[str]:
             errors.append(f"Unknown face verification setting '{key}'")
             continue
         default = getattr(DEFAULT_FACE_POLICY, key)
+        if isinstance(default, tuple):
+            errors.extend(parse_networks(value)[1])
+            continue
         if _coerce(key, default, value) != value or (isinstance(default, bool) != isinstance(value, bool)):
             lo, hi = _BOUNDS.get(key, (None, None))
             kind = "true/false" if isinstance(default, bool) else (f"a number between {lo:g} and {hi:g}" if lo is not None else "a number")

@@ -448,6 +448,7 @@ export type CheckinRejectionCode =
   | 'subject_not_found'
   | 'too_many_attempts'
   | 'no_registered_face'
+  | 'off_campus_network'
   | 'presence_code_required'
   | 'presence_code_invalid'
   | 'challenge_required'
@@ -468,6 +469,9 @@ export interface FacePublicPolicy {
   require_liveness: boolean;
   require_head_turn: boolean;
   require_presence_code: boolean;
+  require_campus_network: boolean;
+  /** Whether this device is on the campus network now; null when the check is off. */
+  on_campus_network: boolean | null;
   frames_min: number;
   frames_max: number;
   challenge_ttl_seconds: number;
@@ -491,6 +495,8 @@ export interface FacePolicySettings {
   frames_max: number;
   require_presence_code: boolean;
   presence_code_period_seconds: number;
+  require_campus_network: boolean;
+  campus_networks: string[];
   max_failed_attempts: number;
   failed_attempt_window_minutes: number;
   min_detection_score: number;
@@ -500,6 +506,13 @@ export interface FacePolicySettings {
   min_brightness: number;
   max_brightness: number;
   enrolment_min_images: number;
+}
+
+/** `GET /system-settings/my-network`: the internet address this admin is using now. */
+export interface MyNetwork {
+  address: string | null;
+  suggested_network: string | null;
+  is_private: boolean;
 }
 
 export type FaceChallengeAction = 'turn_left' | 'turn_right' | 'front_left_right';
@@ -2866,6 +2879,8 @@ export const api = {
     },
 
     /** Admin: the full face verification policy (`face_verification` setting). */
+    getMyNetwork: async (): Promise<MyNetwork> => apiRequest('/system-settings/my-network'),
+
     getFacePolicy: async (): Promise<Partial<FacePolicySettings>> => {
       try {
         const res = await apiRequest('/system-settings/settings/face_verification');

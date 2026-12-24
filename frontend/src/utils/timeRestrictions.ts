@@ -209,6 +209,7 @@ const REJECTION_MESSAGES: Record<CheckinRejectionCode, string> = {
   subject_not_found: "This class couldn't be found. Refresh the page and try again.",
   too_many_attempts: 'Too many unsuccessful attempts. Face check-in is paused for a few minutes.',
   no_registered_face: "You haven't registered your face yet. Register it first, then check in.",
+  off_campus_network: "You're not on the campus network. Connect to the campus Wi-Fi and try again.",
   presence_code_required: 'Enter the 6-digit check-in code shown in class.',
   presence_code_invalid:
     "That check-in code didn't work. The code changes regularly — enter the one currently shown in class.",
@@ -248,6 +249,7 @@ const RETRYABLE_CHECKIN_CODES: ReadonlySet<string> = new Set([
   'challenge_required',
   'challenge_invalid',
   'invalid_frames',
+  'off_campus_network',
   'presence_code_required',
   'presence_code_invalid',
 ]);

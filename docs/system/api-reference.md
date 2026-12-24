@@ -336,7 +336,7 @@ The rules are in [face-verification.md](face-verification.md). Model work always
 
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /face-recognition/policy | auth | Public face policy subset (what the UI must collect) |
+| GET | /face-recognition/policy | auth | Public face policy subset (what the UI must collect), plus `on_campus_network` (`null` when the campus network check is off) |
 | POST | /face-recognition/challenge | student | Single-use liveness challenge `{purpose: checkin|enrolment, session_id?, subject_id?, schedule_id?}` → §6 payload. 400 `invalid_purpose`, 409 `no_registered_face` (check-in), 404 `session_not_found` |
 | POST | /face-recognition/mark-attendance | student | Self check-in with frames + challenge + presence code (§3.1) |
 | GET | /face-recognition/checkin-progress | student | Place of the own running check-in in the line for the engine: `{state: idle\|waiting\|checking, ahead, estimated_seconds (or null)}` |
@@ -440,6 +440,7 @@ at-risk/critical boundary equals `attendance_minimum`. Writes that break this �
 | POST | /system-settings/attendance-thresholds/reset | admin | Reset to defaults (at-risk starts at the current minimum) |
 | GET | /system-settings/settings | admin | Settings (`category?`) |
 | GET | /system-settings/settings/{key} | admin | One setting |
+| GET | /system-settings/my-network | admin | The admin's own internet address: `{address, suggested_network, is_private}` (`api.systemSettings.getMyNetwork`) |
 | PUT | /system-settings/settings/{key} | admin | `{value: {...}, description?, is_active?}`. Can create `attendance_minimum`, `attendance_policy`, `academic_calendar_type`, `face_verification`. `face_verification` merges partial values; unknown keys, wrong types, out-of-range numbers and inconsistent pairs (`frames_max < frames_min`, `frontal_max_yaw ≥ head_turn_min_yaw`, `max_brightness ≤ min_brightness`) → 400. `attendance_minimum.percentage` must be in (0,100] and moves the band boundary |
 
 ### 2.18 Analytics, metrics, dashboards — `analytics.py`, `academic_metrics.py`, `session_metrics.py`, `comprehensive.py` — `api.analytics`, `api.academicMetrics`, `api.dashboard`
@@ -560,7 +561,7 @@ Full rules and check order: [face-verification.md §7](face-verification.md). Re
   "quality_issues": ["too_dark", "..."]? /* low_quality */, "retry_after_seconds": 240? /* too_many_attempts */ }
 ```
 - Codes, in check order: `too_many_attempts`, `no_registered_face`, `subject_not_found`, `not_enrolled`,
-  `between_terms`, `no_session_today`, `session_cancelled`, `window_closed`, `presence_code_required`,
+  `between_terms`, `no_session_today`, `session_cancelled`, `window_closed`, `off_campus_network` (not a failure), `presence_code_required`,
   `presence_code_invalid`, `challenge_required`, `challenge_invalid`, `invalid_frames`, `no_face_detected`,
   `multiple_faces`, `low_quality`, `face_mismatch`, `turned_too_far` (not a failure), `liveness_failed`, `liveness_unavailable`,
   `spoof_suspected`, `already_recorded`.
