@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.models import (
-    AcademicEvent, Admin, AttendanceThreshold, ClassSchedule, Faculty, ResultSheet, SemesterConfiguration,
+    AcademicEvent, Admin, AttendanceThreshold, ClassSchedule, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty,
+    ResultSheet, SemesterConfiguration,
     Student, StudentResult, Subject, SubjectRetake, SystemSetting, Teacher, User,
 )
 from app.models.audit import AuditLog
@@ -36,7 +37,7 @@ _IGNORED = {"id", "created_at", "updated_at", "updated_by", "created_by", "is_cu
             "face_enrollment_status", "face_registered_at", "face_model", "face_consent_at", "audit_name",
             # Results: calculated from the marks when a sheet is published
             "percentage", "letter", "grade_points", "passed", "rules", "sheet_id",
-            "submitted_by", "created_by", "submitted_at", "published_by", "published_at"}
+            "submitted_by", "decided_by", "decided_at", "submitted_at", "published_by", "published_at"}
 _PASSWORD = "hashed_password"
 
 
@@ -73,6 +74,10 @@ TRACKED: dict[type, Tracked] = {
     ResultSheet: Tracked("result_sheet", "result sheet", lambda r: r.get("audit_name")),
     StudentResult: Tracked("student_result", "marks of", lambda r: r.get("audit_name")),
     SubjectRetake: Tracked("subject_retake", "retake of", lambda r: r.get("audit_name")),
+    Exam: Tracked("exam", "exam", lambda r: r.get("audit_name")),
+    ExamRoom: Tracked("exam_room", "exam room", lambda r: r.get("name")),
+    ExamRoomBooking: Tracked("exam_room_booking", "exam room", lambda r: r.get("audit_name")),
+    ExamDecision: Tracked("exam_decision", "exam permission of", lambda r: r.get("audit_name")),
     AttendanceThreshold: Tracked("attendance_threshold", "attendance band", lambda r: r.get("label") or r.get("name")),
 }
 ENTITY_TYPES = tuple(t.entity_type for t in TRACKED.values())

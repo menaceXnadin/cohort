@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-24, after retakes and transcripts were added (`c20261227_retakes`).
+Last updated 2026-12-24, after exams were added (`d20261228_exams`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -14,7 +14,8 @@ Last updated 2026-12-24, after retakes and transcripts were added (`c20261227_re
 - **Class moves before `y20261224_cohort_history` were not recorded.** Later ones are in `student_cohort_periods`.
 - **Results:** students aren't notified when results are published, and each sheet is published on its own.
 - **Attendance can't be required for retakes yet.** A setting for it needs the students on the registers, check-in, automatic absences and percentages of the class they retake with.
-- **The transcript has no university name, logo or signature line.** Nothing stores them yet.
+- **The transcript and the admit card have no university name, logo or signature line.** Nothing stores them yet.
+- **Exams:** scheduled one at a time (no import or automatic timetable). Teachers aren't notified about them. A holiday added later, or a changed exam period, doesn't flag exams already scheduled. The marks sheet doesn't show who wasn't allowed to sit.
 - **The table `marks` is dead.** `result_sheets` and `student_results` replace it; a few legacy routes still read it.
 - **A promotion can't be undone as a whole.** Correct students one by one, or restore a backup.
 - **Legacy tables kept.** `academic_years`, `class_schedule_templates`, `academic_calendar_config` (deprecated; writes return 410) and `event_attendance`. `event_sessions`/`session_attendance` are used by the admin academic-calendar page. `classes`, `face_recognition_logs`, the `students_backup_*` tables and the view `student_attendance_summary` were dropped by `q20261212_schema_cleanup`, along with the duplicate indexes and constraints.

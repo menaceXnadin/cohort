@@ -31,6 +31,10 @@ const ENTITY_LABELS: Record<string, string> = {
   result_sheet: 'Result sheets',
   student_result: 'Marks',
   subject_retake: 'Retakes',
+  exam: 'Exams',
+  exam_room: 'Exam rooms',
+  exam_room_booking: 'Rooms of exams',
+  exam_decision: 'Permission to sit exams',
   setting: 'Settings',
   attendance_threshold: 'Attendance bands',
 };

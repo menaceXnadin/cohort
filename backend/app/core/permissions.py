@@ -8,6 +8,7 @@ MANAGE_TEACHERS = "manage_teachers"
 MANAGE_ACADEMICS = "manage_academics"
 MANAGE_ATTENDANCE = "manage_attendance"
 MANAGE_RESULTS = "manage_results"
+MANAGE_EXAMS = "manage_exams"
 MANAGE_SETTINGS = "manage_settings"
 SEND_NOTIFICATIONS = "send_notifications"
 VIEW_AUDIT_LOG = "view_audit_log"
@@ -20,6 +21,7 @@ PERMISSIONS: dict[str, str] = {
     MANAGE_ACADEMICS: "manage faculties, subjects, timetables, terms or the calendar",
     MANAGE_ATTENDANCE: "change attendance or class sessions",
     MANAGE_RESULTS: "publish results or change grading rules",
+    MANAGE_EXAMS: "manage exams",
     MANAGE_SETTINGS: "change settings",
     SEND_NOTIFICATIONS: "send notifications",
     VIEW_AUDIT_LOG: "see the change log",

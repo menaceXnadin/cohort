@@ -44,6 +44,11 @@ const AcademicCalendar = lazy(() => import("./pages/AcademicCalendar"));
 const AttendancePage = lazy(() => import("./pages/AttendancePage"));
 const FacultiesPage = lazy(() => import("./pages/FacultiesPage"));
 const PromotionPage = lazy(() => import("./pages/PromotionPage"));
+const ExamsPage = lazy(() => import("./pages/ExamsPage"));
+const TeacherExamsPage = lazy(() => import("./pages/TeacherExamsPage"));
+const StudentExamsPage = lazy(() => import("./pages/StudentExamsPage"));
+const ExamAdmitCardPage = lazy(() => import("./pages/ExamAdmitCardPage"));
+const ExamSignInSheetPage = lazy(() => import("./pages/ExamSignInSheetPage"));
 const ResultsPage = lazy(() => import("./pages/ResultsPage"));
 const ScheduleManagement = lazy(() => import("./components/ScheduleManagement"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
@@ -161,6 +166,20 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
+                <Route path="/student/exams" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <StudentExamsPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                <Route path="/student/exams/admit-card" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <ExamAdmitCardPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
                 <Route path="/student/transcript" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -169,6 +188,15 @@ const App = () => {
                   </ProtectedRoute>
                 } />
                 {/* Outside the admin shell, so only the document is on the page when printing */}
+                <Route path="/app/exams/:examId/sign-in" element={
+                  <ProtectedRoute>
+                    <AdminRoute>
+                      <ApiErrorBoundary>
+                        <ExamSignInSheetPage />
+                      </ApiErrorBoundary>
+                    </AdminRoute>
+                  </ProtectedRoute>
+                } />
                 <Route path="/app/students/:studentId/transcript" element={
                   <ProtectedRoute>
                     <AdminRoute>
@@ -229,6 +257,20 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
+                <Route path="/teacher/exams" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <TeacherExamsPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                <Route path="/teacher/exams/:examId/sign-in" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <ExamSignInSheetPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
                 <Route path="/teacher/results" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -276,6 +318,7 @@ const App = () => {
                   <Route path="attendance" element={adminPage(<AttendancePage />)} />
                   <Route path="faculties" element={adminPage(<FacultiesPage />)} />
                   <Route path="promotion" element={adminPage(<PromotionPage />)} />
+                  <Route path="exams" element={adminPage(<ExamsPage />)} />
                   <Route path="results" element={adminPage(<ResultsPage />)} />
                   <Route path="schedules" element={adminPage(<ScheduleManagement />)} />
                   <Route path="settings" element={adminPage(<SettingsPage />)} />

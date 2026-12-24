@@ -107,7 +107,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*` and `/audit-log`.
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*` and `/audit-log`.
 
 ## 2. Endpoints by router
 
@@ -158,7 +158,7 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | POST | /teachers/ | admin | Create teacher account (201) |
-| GET | /teachers/ | auth | List teachers (`skip`,`limit`,`faculty_id`). `phone_number` is null unless the caller is an admin or that teacher |
+| GET | /teachers/ | auth | List teachers (`skip`,`limit`,`faculty_id`,`search`: name or teacher ID, active accounts only). `phone_number` is null unless the caller is an admin or that teacher |
 | GET | /teachers/me | auth→faculty | Own teacher profile |
 | PUT | /teachers/me | auth→faculty | Update own contact fields (`phone_number`, `office_location`); other fields are ignored |
 | GET | /teachers/{teacher_id} | auth | One teacher |
@@ -195,6 +195,23 @@ A class is addressed by `term_id`, `faculty_id`, `semester`, `subject_id` (query
 | POST | /results/retakes | perm:manage_results | `{student_id, …class}` → `{id}`. 409 `retake_not_needed`, `already_in_class`, `sheet_locked`, `already_registered`; 404 `class_not_found` |
 | DELETE | /results/retakes/{retake_id} | perm:manage_results | 409 `has_marks` |
 | GET, PUT | /results/grading-rules | staff, perm:manage_results | `{internal_max, final_max, part_pass_percentage, scale: [{letter, min_percentage, points}]}`. 422 when the scale makes no sense |
+
+### 2.4c Exams — `routes/exams.py` — `api.exams`
+Rules: domain-rules.md §10b. Times are `HH:MM:SS`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /exams/classes | admin | `term_id` (default: the timetable in use), `faculty_id`, `semester`, `status` (`not_scheduled`, `draft`, `published`), `skip`, `limit` (1–200). `{term_id, terms: [{id, name, exam_start, exam_end}], counts: {status: n}, total, classes: [{…class, names, exam_id, exam_date, start_time, end_time, status, rooms}]}`, by date, unscheduled last. `counts` ignores `status` |
+| PUT | /exams | perm:manage_exams | `{…class, exam_date, start_time, end_time, rooms: [{room_id, invigilator_id?}]}` → `{id}`. Schedules or changes the exam and seats the students. 400 `invalid_time`, `outside_exam_period`, `in_the_past`, `invalid_rooms`; 404 `class_not_found`; 409 `no_exam_period`, `holiday`, `class_busy`, `room_off`, `invigilator_busy`, `not_enough_seats` (`details.students`, `details.seats`), `exam_over` |
+| POST | /exams/publish | perm:manage_exams | `{term_id, faculty_id?, semester?}` → `{published}`. 409 `nothing_to_publish` |
+| GET | /exams/{exam_id} | staff | `{…class, names, exam_date, start_time, end_time, status, rooms: [{room_id, name, capacity, invigilator_id, invigilator_name}], term_started, can_edit, can_decide, minimum_percentage, students: [{student_id, student_number, name, retake, room_id, room, seat_no, clash, allowed, basis, reason, percentage}]}`. `basis`: `decision`, `retake`, `attendance`, `no_attendance`. For an invigilator: their room only, with `basis`, `reason` and `percentage` null. Teachers get 404 for drafts and other classes |
+| DELETE | /exams/{exam_id} | perm:manage_exams | With its seats and decisions. 409 `exam_over` |
+| POST | /exams/{exam_id}/seats | perm:manage_exams | Seat students who joined later. 409 `no_rooms`, `not_enough_seats`, `exam_over` |
+| PUT | /exams/{exam_id}/students/{student_id} | perm:manage_exams | `{allowed: bool \| null, reason?}`; null goes back to the rule. 400 `reason_required` |
+| GET | /exams/rooms | admin | All rooms: `[{id, name, capacity, is_active, free}]`. With `exam_date`, `start_time`, `end_time` (and `exam_id` to leave out), `free` excludes seats other exams use then |
+| POST, PUT, DELETE | /exams/rooms, /exams/rooms/{room_id} | perm:manage_exams | `{name, capacity (1–2000), is_active}`. 409 `room_exists`, `seats_in_use`, `room_in_use` |
+| GET | /exams/me | student | `{student, minimum_percentage, exams: [{id, names, semester, term_name, exam_date, start_time, end_time, retake, room, seat_no, allowed, basis, reason, percentage}]}`: published exams of the current (else last) term |
+| GET | /exams/teaching | staff | Published exams of the teacher's classes and those they invigilate: `[{…, teaches, watches_room}]` |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

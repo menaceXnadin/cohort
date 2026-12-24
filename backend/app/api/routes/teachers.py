@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from app.services import audit_log
 from sqlalchemy.orm import selectinload
@@ -170,17 +170,23 @@ async def list_teachers(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     faculty_id: int = None,
+    search: str = Query("", max_length=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """
-    List all teachers. Can filter by faculty_id.
+    List all teachers. Can filter by faculty_id. `search` matches names and teacher IDs of active teachers.
     """
     query = select(Teacher).options(selectinload(Teacher.user))
     
     if faculty_id:
         query = query.where(Teacher.faculty_id == faculty_id)
     
+    if search.strip():
+        query = query.join(User, User.id == Teacher.user_id).where(
+            User.is_active.isnot(False),
+            or_(Teacher.name.icontains(search.strip(), autoescape=True),
+                Teacher.teacher_id.icontains(search.strip(), autoescape=True)))
     query = query.order_by(Teacher.id).offset(skip).limit(limit)
     result = await db.execute(query)
     return [_visible_teacher(t, current_user) for t in result.scalars().all()]

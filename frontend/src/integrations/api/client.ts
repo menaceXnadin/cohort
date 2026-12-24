@@ -659,6 +659,98 @@ export interface ResultSheet extends ResultClassRef {
   students: ResultSheetStudent[];
 }
 
+export type ExamStatus = 'not_scheduled' | 'draft' | 'published';
+
+/** A class of a term with its exam, if it is scheduled. */
+export interface ExamClass extends ResultClassRef {
+  faculty_name: string;
+  subject_name: string;
+  subject_code: string;
+  exam_id: number | null;
+  exam_date: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  status: ExamStatus;
+  rooms: string[];
+}
+
+export interface ExamClassPage {
+  term_id: number | null;
+  terms: { id: number; name: string; exam_start: string | null; exam_end: string | null }[];
+  /** Classes per status, for the chosen term, faculty and semester. */
+  counts: Record<ExamStatus, number>;
+  total: number;
+  classes: ExamClass[];
+}
+
+export interface ExamRoom {
+  id: number;
+  name: string;
+  capacity: number;
+  is_active: boolean;
+  /** Seats other exams leave at the time asked for. */
+  free: number;
+}
+
+/** Whether a student may sit. `basis` is null for an invigilator, who only sees yes or no. */
+export interface ExamStanding {
+  allowed: boolean;
+  basis: 'attendance' | 'no_attendance' | 'retake' | 'decision' | null;
+  reason: string | null;
+  percentage: number | null;
+}
+
+export interface ExamStudent extends ExamStanding {
+  student_id: number;
+  student_number: string;
+  name: string;
+  retake: boolean;
+  room_id: number | null;
+  room: string | null;
+  seat_no: number | null;
+  /** Another subject they sit at the same time. */
+  clash: string | null;
+}
+
+export interface ExamDetail extends ResultClassRef {
+  id: number;
+  term_name: string;
+  faculty_name: string;
+  subject_name: string;
+  subject_code: string;
+  exam_date: string;
+  start_time: string;
+  end_time: string;
+  status: 'draft' | 'published';
+  rooms: { room_id: number; name: string; capacity: number; invigilator_id: number | null; invigilator_name: string | null }[];
+  /** Classes are only known once the term has started. */
+  term_started: boolean;
+  can_edit: boolean;
+  can_decide: boolean;
+  minimum_percentage: number;
+  students: ExamStudent[];
+}
+
+export interface ExamSummary {
+  id: number;
+  subject_name: string;
+  subject_code: string;
+  faculty_name: string;
+  semester: number;
+  term_name: string;
+  exam_date: string;
+  start_time: string;
+  end_time: string;
+}
+
+export interface MyExams {
+  student: { name: string; student_number: string; faculty_name: string | null; semester: number };
+  minimum_percentage: number;
+  exams: (ExamSummary & ExamStanding & { retake: boolean; room: string | null; seat_no: number | null })[];
+}
+
+export type TeacherExam = ExamSummary & { teaches: boolean; watches_room: string | null };
+
 /** A retake with no published result yet. */
 export interface Retake extends ResultClassRef {
   id: number;
@@ -1978,6 +2070,41 @@ export const api = {
       apiRequest('/results/grading-rules', { method: 'PUT', body: JSON.stringify(rules) }),
   },
 
+  /** Exam timetable, rooms, seats and who may sit. */
+  exams: {
+    getClasses: async (params: Record<string, string | number | undefined>): Promise<ExamClassPage> => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([name, value]) => value !== undefined && query.set(name, String(value)));
+      return apiRequest(`/exams/classes?${query}`);
+    },
+    get: async (examId: number | string): Promise<ExamDetail> => apiRequest(`/exams/${examId}`),
+    save: async (
+      target: ResultClassRef,
+      exam: { exam_date: string; start_time: string; end_time: string; rooms: { room_id: number; invigilator_id: number | null }[] },
+    ): Promise<{ id: number }> => apiRequest('/exams', { method: 'PUT', body: JSON.stringify({ ...target, ...exam }) }),
+    remove: async (examId: number): Promise<void> => apiRequest(`/exams/${examId}`, { method: 'DELETE' }),
+    publish: async (scope: { term_id: number; faculty_id?: number; semester?: number }): Promise<{ published: number }> =>
+      apiRequest('/exams/publish', { method: 'POST', body: JSON.stringify(scope) }),
+    fillSeats: async (examId: number): Promise<void> => apiRequest(`/exams/${examId}/seats`, { method: 'POST' }),
+    /** `allowed: null` goes back to the attendance rule. */
+    decide: async (examId: number, studentId: number, allowed: boolean | null, reason?: string): Promise<void> =>
+      apiRequest(`/exams/${examId}/students/${studentId}`, { method: 'PUT', body: JSON.stringify({ allowed, reason }) }),
+    getRooms: async (
+      at?: { exam_date: string; start_time: string; end_time: string; exam_id?: number },
+    ): Promise<ExamRoom[]> => {
+      const query = new URLSearchParams();
+      Object.entries(at ?? {}).forEach(([name, value]) => value !== undefined && query.set(name, String(value)));
+      return apiRequest(`/exams/rooms?${query}`);
+    },
+    saveRoom: async (roomId: number | null, room: { name: string; capacity: number; is_active: boolean }): Promise<{ id: number }> =>
+      apiRequest(roomId === null ? '/exams/rooms' : `/exams/rooms/${roomId}`, {
+        method: roomId === null ? 'POST' : 'PUT', body: JSON.stringify(room),
+      }),
+    deleteRoom: async (roomId: number): Promise<void> => apiRequest(`/exams/rooms/${roomId}`, { method: 'DELETE' }),
+    getMine: async (): Promise<MyExams> => apiRequest('/exams/me'),
+    getTeaching: async (): Promise<TeacherExam[]> => apiRequest('/exams/teaching'),
+  },
+
   // Schedules methods
   schedules: {
     /**
@@ -2778,6 +2905,10 @@ export const api = {
       const params = facultyId ? `?faculty_id=${facultyId}` : '';
       return apiRequest(`/teachers/${params}`);
     },
+
+    /** Active teachers whose name or teacher ID contains the text, at most 20. */
+    search: async (text: string): Promise<{ id: number; name: string; teacher_id: string }[]> =>
+      apiRequest(`/teachers/?${new URLSearchParams({ search: text, limit: '20' })}`),
 
     getById: async (id: number) => {
       return apiRequest(`/teachers/${id}`);

@@ -34,6 +34,7 @@ from .audit import AuditLog
 from .email import EmailOutbox
 from .cohort import StudentCohortPeriod
 from .results import ResultSheet, StudentResult, SubjectRetake
+from .exams import Exam, ExamDecision, ExamRoom, ExamRoomBooking, ExamSeat
 
 # Face verification (docs/system/face-verification.md)
 from .face import (

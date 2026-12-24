@@ -17,6 +17,7 @@ Where the code implements each part:
 | Grading rules, GPA | `backend/app/services/grading.py` |
 | Result sheets (marks, publishing) | `backend/app/services/results.py` |
 | Retakes | `backend/app/services/retakes.py` |
+| Exams (timetable, rooms, seats, who may sit) | `backend/app/services/exams.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
 Routes must call these services. They must not re-implement any of these rules.
@@ -215,6 +216,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_academics` | Faculties, subjects, timetables, terms, calendar events |
   | `manage_attendance` | Registers, corrections, exclusions, cancelling and make-ups, automatic absences |
   | `manage_results` | Entering, publishing and sending back marks; grading rules |
+  | `manage_exams` | Exam timetable, exam rooms, deciding who may sit |
   | `manage_settings` | Attendance policy and bands, face policy |
   | `send_notifications` | Sending and deleting notifications |
   | `view_audit_log` | Reading the change log |
@@ -249,3 +251,23 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **CGPA** = Σ(points × credits) / Σ credits over the *best* attempt at each subject (the later one when equal). A subject never passed counts as 0. Credits earned use the same attempts.
 - A term's results and GPA never change because of a retake. A retake counts in the GPA of the term it was sat in, shown under the class the student was in then.
 - **Transcript:** every published attempt with the term GPAs and the CGPA. The student's own copy says "Unofficial copy".
+
+## 10b. Exams (`exams`)
+- **One final exam per class, subject and term** (the same class key as a result sheet). `services/exams.py` is the only writer.
+- **When:** inside the term's exam period (`exam_week_start` to `exam_week_end`, which must be set), not in the past, not during a holiday that covers the class, and not while the same class sits another exam. A weekly off-day is allowed. Once an exam has started it can't be changed or removed (`exam_over`).
+- **Rooms** (`exam_rooms`) have a number of exam seats. Exams at overlapping times can share a room; seats never clash.
+  - Each room of an exam can have one invigilator, who can't be in two rooms at the same time. Two exams sharing a room can share its invigilator.
+  - A room that exams use can't be deleted, only turned off. Its seats can't go below a seat already given for an upcoming exam.
+- **Seats** are given when the exam is saved: by student number, filling the rooms in name order. If the rooms are too small, nothing is saved (`not_enough_seats`).
+  - Saving again keeps every seat that is still possible. Students who join later have no seat until an admin gives seats again.
+  - The students are the class on the day of the exam (today before that) plus those retaking the subject with it (§10a). Before the term starts the class isn't known, so seats are given after that.
+- **Who may sit** is worked out when asked, in this order:
+  1. an administrator's decision for that student and exam (`exam_decisions`, with a reason the student sees);
+  2. a retake: always;
+  3. the attendance in that subject (§7 `eligible`); no recorded attendance never bars anyone.
+
+  Students who may not sit keep their seat, so a later decision changes nothing else. The marks sheet doesn't check this: staff enter "absent" for them.
+- **Draft → published.** Publishing covers a term, or one faculty or semester of it. Students and teachers see published exams only; later changes show at once.
+  - Students get a notification when exams are published, when a published exam moves to another time and when it is removed. Room changes and teachers aren't notified.
+- **Teachers** see the exams of the classes they teach in full. An invigilator sees only the students in their room and whether each may sit, not why.
+- **Clashes:** a retake can put a student in two exams at once. That is allowed and shown on both exams.

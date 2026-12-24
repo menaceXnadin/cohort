@@ -12,6 +12,8 @@ import {
   CalendarLtr20Regular,
   CalendarLtr20Filled,
   Certificate20Regular,
+  DocumentText20Regular,
+  DocumentText20Filled,
   Certificate20Filled,
   Alert20Regular,
   Alert20Filled,
@@ -60,6 +62,7 @@ const StudentSidebar = ({ children }: StudentSidebarProps) => {
     if (path === '/student' || path === '/student/dashboard') return { title: 'Student Dashboard', description: 'Overview of your academic attendance' };
     if (path.startsWith('/student/attendance/mark')) return { title: 'Check in', description: 'Face check-in for your current class' };
     if (path.includes('/student/attendance')) return { title: 'My Attendance', description: 'Attendance records and session history' };
+    if (path.includes('/student/exams')) return { title: 'My Exams', description: 'Exam dates, rooms and seats' };
     if (path.includes('/student/results')) return { title: 'My Results', description: 'Marks, grades and GPA' };
     if (path.includes('/student/calendar')) return { title: 'Academic Calendar', description: 'Institutional dates, exams, and holidays' };
     if (path.includes('/student/notifications')) return { title: 'Notifications', description: 'Student announcements and alerts' };
@@ -77,6 +80,7 @@ const StudentSidebar = ({ children }: StudentSidebarProps) => {
         { label: 'Dashboard', to: '/student', icon: Home20Regular, activeIcon: Home20Filled, end: true },
         { label: 'Check in', to: '/student/attendance/mark', icon: ScanPerson20Regular, activeIcon: ScanPerson20Filled },
         { label: 'My Attendance', to: '/student/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled, end: true },
+        { label: 'My Exams', to: '/student/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },
         { label: 'My Results', to: '/student/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },
         { label: 'Academic Calendar', to: '/student/calendar', icon: CalendarLtr20Regular, activeIcon: CalendarLtr20Filled },
         { label: 'Notifications', to: '/student/notifications', icon: Alert20Regular, activeIcon: Alert20Filled },
