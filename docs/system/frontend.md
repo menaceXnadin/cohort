@@ -121,6 +121,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app/exams/:examId/sign-in`, `/teacher/exams/:examId/sign-in` | `ExamSignInSheetPage` (outside the shell, for printing) | admin, teacher |
 | `/teacher/results` | `TeacherResultsPage` | teacher |
 | `/student/exams` | `StudentExamsPage` | student |
+| `/app/materials`, `/teacher/materials`, `/student/materials` | `MaterialsPage`, `TeacherMaterialsPage`, `StudentMaterialsPage` | admin, teacher, student |
 | `/student/exams/admit-card` | `ExamAdmitCardPage` (outside the shell, for printing) | student |
 | `/student/results` | `StudentResultsPage` | student |
 | `/student/transcript`, `/app/students/:studentId/transcript` | `TranscriptPage` (outside the shell, for printing) | student, admin |
@@ -212,6 +213,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `teacher` | Teacher portal: `getDashboard`, `getSchedule`, `getSubjectStudentsWithAttendance` (roster with `can_edit`, `edit_block_reason`, `session`), `bulkMarkAttendance` (`/teacher/attendance/bulk-mark`, takes the same `confirm_held` and `mark_remaining_absent` options), `cancelClass` and `uncancelClass`, and notifications (`getInbox`, `markRead`, `sendNotification`, ...) |
 | `studentAttendance` | Logged-in student's `/student-attendance/{summary,subject-breakdown,analytics,goals}` |
 | `leave` | `getMine`, `request`, `withdraw`, `getAll`, `get`, `decide`, `cancel` |
+| `materials` | `getClasses`, `getClass`, `getMine`, `add` (sends a `FormData`), `change`, `remove`, `download` (a `Blob`; `apiRequest` option `asBlob`) |
 | `exams` | `getClasses`, `get`, `save`, `remove`, `publish`, `fillSeats`, `decide`, `getRooms`, `saveRoom`, `deleteRoom`, `getMine`, `getTeaching` |
 | `results` | `getClasses`, `getSheet`, `saveMarks`, `submit`, `publish`, `sendBack`, `getMine`, `getForStudent`, `getUnpassed`, `getRetakeClasses`, `registerRetake`, `cancelRetake`, `getGradingRules`, `updateGradingRules` |
 | `faceRecognition` | `getPolicy`, `createChallenge({purpose})`, `markAttendance(frames, {subjectId?, sessionId?, scheduleId?, challengeId?, presenceCode?})` (returns a `FaceCheckinResult` with `code`, `quality_issues`, `retry_after_seconds`), `getCheckinProgress`, `getEnrollment`, `enroll(images, {consent, challengeId})`, `deleteMyFace`; legacy `verifyIdentity`, `registerFace*`, `verifyFace`, `detectFaces` |
@@ -296,6 +298,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Administrators: `pages/AdminsPage.tsx` (key `['admins']`). Add, edit, permissions, deactivate and reactivate.
 - Class history: `components/StudentClassHistory.tsx` (key `['class-history', studentId]`) in the student edit form. When the faculty or semester changes, the form offers "This only corrects a mistake" (`correct_mistake`). For a graduate it offers "Undo graduation".
 - Leave: `components/leave/` (keys `['leave', ...]`). `MyLeave` is the page of students and teachers, `LeaveReviewDialog` is where an admin decides.
+- Course materials: `components/materials/` (keys `['materials', ...]`). `MaterialClasses` (class list, or the class in `?class=`) serves teachers and admins and shows the add, change and delete buttons only when `can_edit`; `MaterialRow` opens a link or downloads a file and is shared with the student page. The class in the address is read and written by `lib/classRef.ts`, also for results.
 - Exams: `components/exams/` (keys `['exams', ...]`). `ExamTimetable` and `ExamRoomsPanel` are the admin tabs; `ExamView` (the exam in `?exam=<id>`) serves admins and teachers and shows only what `can_edit` and `can_decide` allow; `TeacherPicker` searches teachers on the server.
 - Printable documents (transcript, admit card, sign-in sheet) use `components/PrintPage.tsx`: back and print buttons, light colours on paper, one `PrintSheet` per document.
 - Results: `components/results/` (keys `['results', ...]`). `ResultClasses` (class list, and the sheet of the class in `?class=term-faculty-semester-subject`) serves both admins and teachers; `ResultSheetEditor` shows only the actions the server allows (`can_edit`, `can_publish`, `can_return`) and shows a grade only once the marks are saved. `StudentResults` serves the student's page and the admin's student form. `/app/results` has the tabs Classes, Retakes (`RetakesPanel`) and Grading rules. `TranscriptPage` prints in the light colours whatever the theme is.

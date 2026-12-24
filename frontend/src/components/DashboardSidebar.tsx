@@ -24,6 +24,8 @@ import {
   CalendarCancel20Filled,
   CalendarCancel20Regular,
   DocumentText20Regular,
+  BookOpen20Regular,
+  BookOpen20Filled,
   DocumentText20Filled,
   Certificate20Filled,
   HatGraduation20Filled,
@@ -80,6 +82,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     if (path.includes('/app/attendance')) return { title: 'Attendance', description: 'Track and analyze attendance data' };
     if (path.includes('/app/faculties')) return { title: 'Faculties', description: 'Manage faculties, semesters, and classes' };
     if (path.includes('/app/promotion')) return { title: 'Promotion', description: 'Move classes to the next semester' };
+    if (path.includes('/app/materials')) return { title: 'Course materials', description: 'Files and links shared with classes' };
     if (path.includes('/app/leave')) return { title: 'Leave', description: 'Leave requests of students and teachers' };
     if (path.includes('/app/exams')) return { title: 'Exams', description: 'Exam timetable, rooms and who may sit' };
     if (path.includes('/app/results')) return { title: 'Results', description: 'Marks, grades and publishing' };
@@ -109,6 +112,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Leave', to: '/app/leave', icon: CalendarCancel20Regular, activeIcon: CalendarCancel20Filled },
         { label: 'Faculties', to: '/app/faculties', icon: BuildingMultiple20Regular, activeIcon: BuildingMultiple20Filled, badge: faculties.length > 0 ? faculties.length.toString() : undefined },
         { label: 'Promotion', to: '/app/promotion', icon: HatGraduation20Regular, activeIcon: HatGraduation20Filled },
+        { label: 'Materials', to: '/app/materials', icon: BookOpen20Regular, activeIcon: BookOpen20Filled },
         { label: 'Exams', to: '/app/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },
         { label: 'Results', to: '/app/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },
         { label: 'Schedules', to: '/app/schedules', icon: Clock20Regular, activeIcon: Clock20Filled },

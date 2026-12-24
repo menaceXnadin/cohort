@@ -53,6 +53,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `student_import.py` | Checks a CSV of students and creates them with set-up links |
 | `backup.py` | `pg_dump` backups, restores and restore tests, used by `app/cli.py` |
 | `report_cache.py` | School-wide reports at a large school (500,000+ attendance records): built in a worker thread, kept in memory and refreshed in the background. Smaller schools get live figures |
+| `materials.py` | Course materials and their files in `UPLOAD_DIR` |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
 
@@ -119,7 +120,7 @@ Conventions:
 - `SECRET_KEY`, `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`
 - `ALLOWED_ORIGINS` (a JSON list)
 - Face engine: `INSIGHTFACE_DET_SIZE` (default 640; 320–480 is faster for webcam selfies), `FACE_MAX_CONCURRENCY` (face-engine calls running at once, default 2), `ANTISPOOF_MODEL_DIR` (empty = `backend/models/anti_spoof`), `FACE_RECOGNITION_TOLERANCE` (legacy `compare_embeddings` only). `DEVELOPMENT_MODE` is ignored (the mock face mode was removed) and is kept only so existing `.env` files still load. Verification thresholds live in the `face_verification` system setting.
-- `UPLOAD_DIR`, `MAX_FILE_SIZE`
+- `UPLOAD_DIR` (default `uploads`, inside the folder the server starts in): course materials. `MAX_FILE_SIZE` in bytes (default 25 MB); `frontend/Caddyfile` lets requests up to 30 MB through, so raise both
 - `EMAIL_ENABLED` (default false), `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` ("Name <address>"; empty = `SMTP_USER`), `SMTP_SECURITY` (`starttls`, `ssl` or `none`)
 - `FRONTEND_BASE_URL`: address used in reset links and emails (default `http://localhost:8080`)
 - `SESSION_MAX_DAYS` (default 7): how long one sign-in can last
@@ -139,7 +140,7 @@ A backup is a compressed `pg_dump` of the whole database. Run from `backend/`:
 
 - `python -m app.cli run-backups` keeps running: a backup every night after `BACKUP_HOUR`, tried again every 10 minutes if it fails, and a restore test once a week. It writes `status.json` next to the files for `GET /api/health`. The server setup in [deployment.md](deployment.md) runs it.
 
-Copy the files to another machine. They contain personal data, face data and password hashes, so protect them like the database. **Not in a backup:** `backend/.env` (keep `SECRET_KEY` safe elsewhere) and files in `UPLOAD_DIR`.
+Copy the files to another machine. They contain personal data, face data and password hashes, so protect them like the database. **Not in a backup:** `backend/.env` (keep `SECRET_KEY` safe elsewhere) and the files in `UPLOAD_DIR` (course materials): copy that folder too.
 
 ## Running locally
 First time: copy `backend/env.example` to `backend/.env`, then run `python -m app.cli setup-db` and `create-admin` (see the README).

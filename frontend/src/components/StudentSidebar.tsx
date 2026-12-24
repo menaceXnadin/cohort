@@ -15,6 +15,8 @@ import {
   CalendarCancel20Filled,
   CalendarCancel20Regular,
   DocumentText20Regular,
+  BookOpen20Regular,
+  BookOpen20Filled,
   DocumentText20Filled,
   Certificate20Filled,
   Alert20Regular,
@@ -58,6 +60,7 @@ const StudentSidebar = ({ children }: StudentSidebarProps) => {
     if (path === '/student' || path === '/student/dashboard') return { title: 'Student Dashboard', description: 'Overview of your academic attendance' };
     if (path.startsWith('/student/attendance/mark')) return { title: 'Check in', description: 'Face check-in for your current class' };
     if (path.includes('/student/attendance')) return { title: 'My Attendance', description: 'Attendance records and session history' };
+    if (path.includes('/student/materials')) return { title: 'Course materials', description: 'Files and links from your teachers' };
     if (path.includes('/student/leave')) return { title: 'Leave', description: 'Your leave requests' };
     if (path.includes('/student/exams')) return { title: 'My Exams', description: 'Exam dates, rooms and seats' };
     if (path.includes('/student/results')) return { title: 'My Results', description: 'Marks, grades and GPA' };
@@ -77,6 +80,7 @@ const StudentSidebar = ({ children }: StudentSidebarProps) => {
         { label: 'Dashboard', to: '/student', icon: Home20Regular, activeIcon: Home20Filled, end: true },
         { label: 'Check in', to: '/student/attendance/mark', icon: ScanPerson20Regular, activeIcon: ScanPerson20Filled },
         { label: 'My Attendance', to: '/student/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled, end: true },
+        { label: 'Materials', to: '/student/materials', icon: BookOpen20Regular, activeIcon: BookOpen20Filled },
         { label: 'Leave', to: '/student/leave', icon: CalendarCancel20Regular, activeIcon: CalendarCancel20Filled },
         { label: 'My Exams', to: '/student/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },
         { label: 'My Results', to: '/student/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },

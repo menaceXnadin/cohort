@@ -231,6 +231,19 @@ Rules: domain-rules.md §5b. A request is `{id, leave_type, start_date, end_date
 | POST | /leave/{leave_id}/decision | perm:manage_leave | `{approve, note?}` → `{id, status, records_changed}`. 409 `not_pending`, 422 `reason_required` (rejecting without a note) |
 | POST | /leave/{leave_id}/cancel | perm:manage_leave | `{reason}` → `{id, status, records_changed}`. 409 `not_approved` |
 
+### 2.4e Course materials — `routes/materials.py` — `api.materials`
+Rules: domain-rules.md §11. A class is `term_id, faculty_id, semester, subject_id`. A material is `{id, title, description, url, file_name, size_bytes, created_at, created_by}`: a link has `url`, a file has `file_name` and `size_bytes`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /materials/classes | staff | `term_id` (default: current, else last), `faculty_id`, `semester`, `skip`, `limit` (1–200). `{term_id, terms, total, classes: [{…class, names, materials: n, teachers}]}`; teachers get their own |
+| GET | /materials | staff (class) | The class in the query. `{…class, names, can_edit, visible_from, file_types, max_file_size, materials}`. 403 `not_your_class`, 404 `class_not_found` |
+| POST | /materials | teacher of the class or perm:manage_academics | Multipart form: the class, `title`, `description?` and `file`, or `url` → `{id}`. 409 `term_closed`, `too_many_materials`; 413 `file_too_large`; 422 `file_type_not_allowed`, `empty_file`, `invalid_title`, `invalid_link` |
+| PUT | /materials/{material_id} | same | `{title, description, url}` (`url` only for a link) |
+| DELETE | /materials/{material_id} | same | Deletes the file too |
+| GET | /materials/me | student | `term_id` (default: the newest with a class). `{term_id, terms, subjects: [{…class, subject_name, subject_code, retake, materials}]}` |
+| GET | /materials/{material_id}/file | the class's students, its teachers, admins | The file as a download. 404 `material_not_found` (also for other students), `file_missing`; 409 `not_a_file` |
+
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|

@@ -643,6 +643,47 @@ export interface ResultClassRef {
   subject_id: number;
 }
 
+/** A file (`file_name`, `size_bytes`) or a link (`url`) shared with a class. */
+export interface CourseMaterial {
+  id: number;
+  title: string;
+  description: string | null;
+  url: string | null;
+  file_name: string | null;
+  size_bytes: number | null;
+  created_at: string;
+  created_by: string | null;
+}
+
+export interface MaterialClass extends ResultClassRef {
+  faculty_name: string;
+  subject_name: string;
+  subject_code: string;
+  materials: number;
+  teachers: string[];
+}
+
+/** `GET /materials?term_id&faculty_id&semester&subject_id` (staff). */
+export interface ClassMaterials extends ResultClassRef {
+  term_name: string;
+  faculty_name: string;
+  subject_name: string;
+  subject_code: string;
+  can_edit: boolean;
+  /** Set while the term hasn't started: students see the materials from this day. */
+  visible_from: string | null;
+  file_types: string[];
+  max_file_size: number;
+  materials: CourseMaterial[];
+}
+
+/** `GET /materials/me`: the student's subjects of a term. */
+export interface MyMaterials {
+  term_id: number | null;
+  terms: { id: number; name: string }[];
+  subjects: (ResultClassRef & { subject_name: string; subject_code: string; retake: boolean; materials: CourseMaterial[] })[];
+}
+
 export type ResultStatus = 'not_started' | 'draft' | 'submitted' | 'published';
 
 export interface ResultClass extends ResultClassRef {
@@ -1268,11 +1309,12 @@ export interface StudentImportResult {
 
 const apiRequest = async <T = any>(
   path: string,
-  options: (RequestInit & { skipAuth?: boolean; _retry?: boolean }) = {}
+  options: (RequestInit & { skipAuth?: boolean; _retry?: boolean; asBlob?: boolean }) = {}
 ): Promise<T> => {
   const token = getAuthToken();
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    // For a form with a file, the browser sets the type itself
+    ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers as Record<string, string> | undefined),
   };
   
@@ -1336,6 +1378,8 @@ const apiRequest = async <T = any>(
     (error as any).response = { status: res.status, data: errorDetails };
     throw error;
   }
+
+  if (options.asBlob) return (await res.blob()) as unknown as T;
 
   // Gracefully handle empty responses (e.g., 204 No Content)
   const contentType = res.headers.get('content-type') || '';
@@ -2255,6 +2299,36 @@ export const api = {
     /** Take back approved leave; what it excused counts as absent again. */
     cancel: async (leaveId: number, reason: string): Promise<LeaveResult> =>
       apiRequest(`/leave/${leaveId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  },
+
+  /** Files and links teachers share with a class. */
+  materials: {
+    getClasses: async (
+      params: Record<string, string | number | undefined>,
+    ): Promise<{ term_id: number | null; terms: { id: number; name: string }[]; total: number; classes: MaterialClass[] }> => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([name, value]) => value !== undefined && query.set(name, String(value)));
+      return apiRequest(`/materials/classes?${query}`);
+    },
+    getClass: async (c: ResultClassRef): Promise<ClassMaterials> =>
+      apiRequest(`/materials?term_id=${c.term_id}&faculty_id=${c.faculty_id}&semester=${c.semester}&subject_id=${c.subject_id}`),
+    getMine: async (termId?: string): Promise<MyMaterials> => apiRequest(`/materials/me${termId ? `?term_id=${termId}` : ''}`),
+    /** Shares `file`, or the link in `texts.url` when there is no file. */
+    add: async (
+      target: ResultClassRef, texts: { title: string; description: string; url: string | null }, file: File | null,
+    ): Promise<{ id: number }> => {
+      const form = new FormData();
+      const { term_id, faculty_id, semester, subject_id } = target;
+      Object.entries({ term_id, faculty_id, semester, subject_id, ...texts }).forEach(
+        ([name, value]) => value !== null && form.set(name, String(value)),
+      );
+      if (file) form.set('file', file);
+      return apiRequest('/materials', { method: 'POST', body: form });
+    },
+    change: async (id: number, texts: { title: string; description: string; url: string | null }): Promise<void> =>
+      apiRequest(`/materials/${id}`, { method: 'PUT', body: JSON.stringify(texts) }),
+    remove: async (id: number): Promise<void> => apiRequest(`/materials/${id}`, { method: 'DELETE' }),
+    download: async (id: number): Promise<Blob> => apiRequest(`/materials/${id}/file`, { asBlob: true }),
   },
 
   /** Exam timetable, rooms, seats and who may sit. */

@@ -35,6 +35,7 @@ const ENTITY_LABELS: Record<string, string> = {
   exam_room: 'Exam rooms',
   exam_room_booking: 'Rooms of exams',
   exam_decision: 'Permission to sit exams',
+  course_material: 'Course materials',
   setting: 'Settings',
   attendance_threshold: 'Attendance bands',
 };

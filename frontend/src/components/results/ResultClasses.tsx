@@ -11,20 +11,13 @@ import { ErrorState } from '@/components/feedback/ErrorState';
 import { SelectField } from '@/components/fluent/fields';
 import { api, type ResultClassRef, type ResultStatus } from '@/integrations/api/client';
 import type { Faculty } from '@/integrations/api/types';
+import { refToText, textToRef } from '@/lib/classRef';
 import ResultSheetEditor from './ResultSheetEditor';
 import { StatusBadge } from './StatusBadge';
 import { STATUS_LABELS } from './statusLabels';
 
 const PAGE = 50;
 const ALL = 'all';
-
-const refToText = (c: ResultClassRef) => [c.term_id, c.faculty_id, c.semester, c.subject_id].join('-');
-const textToRef = (text: string | null): ResultClassRef | null => {
-  const ids = (text ?? '').split('-').map(Number);
-  if (ids.length !== 4 || !ids.every((n) => Number.isInteger(n) && n > 0)) return null;
-  const [term_id, faculty_id, semester, subject_id] = ids;
-  return { term_id, faculty_id, semester, subject_id };
-};
 
 const ClassList: React.FC<{ showFaculties: boolean; onOpen: (c: ResultClassRef) => void }> = ({ showFaculties, onOpen }) => {
   const [filters, setFilters] = useState({ term: '', faculty: ALL, semester: ALL, status: ALL });

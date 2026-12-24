@@ -19,6 +19,7 @@ Where the code implements each part:
 | Retakes | `backend/app/services/retakes.py` |
 | Leave requests | `backend/app/services/leave.py` |
 | Exams (timetable, rooms, seats, who may sit) | `backend/app/services/exams.py` |
+| Course materials | `backend/app/services/materials.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
 Routes must call these services. They must not re-implement any of these rules.
@@ -299,3 +300,14 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Students get a notification when exams are published, when a published exam moves to another time and when it is removed. Room changes and teachers aren't notified.
 - **Teachers** see the exams of the classes they teach in full. An invigilator sees only the students in their room and whether each may sit, not why.
 - **Clashes:** a retake can put a student in two exams at once. That is allowed and shown on both exams.
+
+## 11. Course materials (`materials`)
+- **A material is a file or a link for one class** (term, faculty, semester, subject). `services/materials.py` is the only writer of `course_materials` and of the files in `UPLOAD_DIR/materials`.
+- **Who adds, changes and deletes:** teachers with a slot of that class in that term's timetable (all of them, not only the one who added it), and admins with `manage_academics`.
+  - Teachers can do so until the term is over; between terms, the term that just ended is still open (`teaching_term_ids`). After that it is read-only for them. An admin always can.
+  - The materials of a coming term can be prepared. Students see them from the day the term starts.
+- **Which students see them:** those who were in the class at any time during that term (§3a), also after they moved on, and those retaking the subject with it (§10a; only that subject). Other staff can't open them, except admins.
+- **Files:** only the types in `FILE_TYPES` (documents, pictures, audio, video, zip; no programs or web pages), not empty, at most `MAX_FILE_SIZE`. They are stored under a random name and only sent after the check above, always as a download. A file can't be replaced: delete it and add the new one.
+- **Links** must be full `http` or `https` addresses.
+- At most 200 materials per class. Nobody is notified of new ones. Changes are in the change log.
+- A subject or faculty with materials can't be deleted.

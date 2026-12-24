@@ -44,6 +44,9 @@ const AcademicCalendar = lazy(() => import("./pages/AcademicCalendar"));
 const AttendancePage = lazy(() => import("./pages/AttendancePage"));
 const FacultiesPage = lazy(() => import("./pages/FacultiesPage"));
 const PromotionPage = lazy(() => import("./pages/PromotionPage"));
+const MaterialsPage = lazy(() => import("./pages/MaterialsPage"));
+const StudentMaterialsPage = lazy(() => import("./pages/StudentMaterialsPage"));
+const TeacherMaterialsPage = lazy(() => import("./pages/TeacherMaterialsPage"));
 const LeavePage = lazy(() => import("./pages/LeavePage"));
 const StudentLeavePage = lazy(() => import("./pages/StudentLeavePage"));
 const TeacherLeavePage = lazy(() => import("./pages/TeacherLeavePage"));
@@ -169,6 +172,13 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
+                <Route path="/student/materials" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <StudentMaterialsPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
                 <Route path="/student/leave" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -267,6 +277,13 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
+                <Route path="/teacher/materials" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <TeacherMaterialsPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
                 <Route path="/teacher/leave" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -336,6 +353,7 @@ const App = () => {
                   <Route path="faculties" element={adminPage(<FacultiesPage />)} />
                   <Route path="promotion" element={adminPage(<PromotionPage />)} />
                   <Route path="leave" element={adminPage(<LeavePage />)} />
+                  <Route path="materials" element={adminPage(<MaterialsPage />)} />
                   <Route path="exams" element={adminPage(<ExamsPage />)} />
                   <Route path="results" element={adminPage(<ResultsPage />)} />
                   <Route path="schedules" element={adminPage(<ScheduleManagement />)} />

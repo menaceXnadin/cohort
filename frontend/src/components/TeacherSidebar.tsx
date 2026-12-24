@@ -11,6 +11,8 @@ import {
   CalendarCancel20Filled,
   CalendarCancel20Regular,
   DocumentText20Regular,
+  BookOpen20Regular,
+  BookOpen20Filled,
   DocumentText20Filled,
   Certificate20Filled,
   Alert20Regular,
@@ -34,6 +36,7 @@ const TeacherSidebar = ({ children }: TeacherSidebarProps) => {
     const path = location.pathname;
     if (path === '/teacher') return { title: 'Teacher Dashboard', description: 'Overview of courses and classes' };
     if (path.includes('/teacher/attendance')) return { title: 'Mark Attendance', description: 'Take class attendance and review records' };
+    if (path.includes('/teacher/materials')) return { title: 'Course materials', description: 'Files and links for your classes' };
     if (path.includes('/teacher/leave')) return { title: 'Leave', description: 'Your leave requests' };
     if (path.includes('/teacher/exams')) return { title: 'Exams', description: 'Exams of your classes and invigilation' };
     if (path.includes('/teacher/results')) return { title: 'Marks', description: 'Enter and submit marks' };
@@ -52,6 +55,7 @@ const TeacherSidebar = ({ children }: TeacherSidebarProps) => {
       items: [
         { label: 'Dashboard', to: '/teacher', icon: Home20Regular, activeIcon: Home20Filled, end: true },
         { label: 'Mark Attendance', to: '/teacher/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled },
+        { label: 'Materials', to: '/teacher/materials', icon: BookOpen20Regular, activeIcon: BookOpen20Filled },
         { label: 'Exams', to: '/teacher/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },
         { label: 'Marks', to: '/teacher/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },
         { label: 'Notifications', to: '/teacher/notifications', icon: Alert20Regular, activeIcon: Alert20Filled },

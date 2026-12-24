@@ -45,6 +45,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_timetable_terms.py` | One timetable per term: sessions, defaults, copying and clashes, refusals, teacher access, the reminder before a term ends or starts |
 | `tests/test_results.py` | Grade and GPA arithmetic, grading rules, marks entry, submit/publish/send back, who may do what, fixed grades after rule changes, change log, delete guards |
 | `tests/test_retakes.py` | Retakes, CGPA, term GPA with retakes, the list of subjects to pass, refusals, cancelling, not on the attendance register, transcript |
+| `tests/test_materials.py` | Course materials: who may add, change and open them, file and link checks, coming and past terms, retakes, deleting files, change log |
 | `tests/test_exams.py` | Exam times, rooms, seats (kept, shared, too few), invigilators, who may sit, publishing and notifications, what students, teachers and invigilators see |
 | `tests/test_leave.py` | Asking, deciding, withdrawing and cancelling leave; what it does to existing records, registers and the finalizer; who may see it |
 | `tests/test_promotion.py` | Promoting a faculty: moves, graduates, repeaters, undo, warnings, refusals, permissions, faculty length |

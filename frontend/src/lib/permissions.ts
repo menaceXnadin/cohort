@@ -4,7 +4,7 @@ import type { User } from '@/integrations/api/types';
 export const PERMISSIONS = [
   { name: 'manage_students', label: 'Students', description: 'Add, edit and deactivate students, reset their face registration and password' },
   { name: 'manage_teachers', label: 'Teachers', description: 'Add, edit and deactivate teachers, assign their classes and reset their password' },
-  { name: 'manage_academics', label: 'Academics', description: 'Faculties, subjects, timetables, terms and the academic calendar' },
+  { name: 'manage_academics', label: 'Academics', description: 'Faculties, subjects, timetables, terms, the academic calendar and course materials' },
   { name: 'manage_attendance', label: 'Attendance', description: 'Take registers, correct attendance, cancel classes and run automatic absences' },
   { name: 'manage_leave', label: 'Leave', description: 'See and decide on leave requests; approved student leave excuses absences' },
   { name: 'manage_results', label: 'Results', description: 'Enter and publish marks, send them back and change the grading rules' },
@@ -39,6 +39,7 @@ const PAGE_RULES: PageRule[] = [
   { path: '/app/admin/semester-configuration', anyOf: ['manage_academics'] },
   { path: '/app/leave', anyOf: ['manage_leave'], toView: true },
   { path: '/app/exams', anyOf: ['manage_exams'] },
+  { path: '/app/materials', anyOf: ['manage_academics'] },
   { path: '/app/results', anyOf: ['manage_results'] },
   { path: '/app/attendance', anyOf: ['manage_attendance'] },
   { path: '/app/auto-absent', anyOf: ['manage_attendance'] },

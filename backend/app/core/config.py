@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     
     # File Storage
     upload_dir: str = "uploads"
-    max_file_size: int = 10485760  # 10MB
+    max_file_size: int = 26214400  # 25 MB; keep the web server's limit (frontend/Caddyfile) above it
     
     # Email. Nothing is queued or sent unless this is on and smtp_host is set.
     email_enabled: bool = False

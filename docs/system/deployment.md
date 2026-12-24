@@ -41,7 +41,7 @@ Cohort is unavailable for about a minute. An update can change the database so t
 ## Backups
 - Files are in `BACKUP_PATH`, readable by root only. They contain personal data, face data and password hashes.
 - **Copy them to another machine every day**, for example with `rclone` or `rsync` from root's crontab. A backup on the same server is lost together with it.
-- Uploaded files are in the Docker volume `cohort_uploads` and are not in the backups.
+- **Course materials are not in the backups.** They are in the Docker volume `cohort_uploads`; copy it too. After a restore without it, students get "This file is missing on the server".
 
 **Restore:**
 ```bash

@@ -13,7 +13,7 @@
 
 	handle /api/* {
 		request_body {
-			max_size 20MB
+			max_size 30MB
 		}
 		reverse_proxy backend:8000
 	}
