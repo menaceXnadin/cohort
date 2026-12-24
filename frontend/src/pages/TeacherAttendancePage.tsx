@@ -48,6 +48,7 @@ import {
   Prohibited20Regular,
   Save20Regular,
   ScanPerson16Regular,
+  ShieldCheckmark16Regular,
   Warning16Regular,
   Warning20Regular,
 } from '@fluentui/react-icons';
@@ -115,6 +116,18 @@ const STATUS_OPTIONS: ReadonlyArray<{
     title: 'Mark Absent',
     icon: DismissCircle16Regular,
     selected: 'bg-status-error-subtle text-status-error ring-1 ring-inset ring-status-error-border',
+  },
+];
+
+/** On approved leave an absence is excused, so that is what the last button says. */
+const ON_LEAVE_OPTIONS: ReadonlyArray<Omit<(typeof STATUS_OPTIONS)[number], 'value'> & { value: RecordStatus }> = [
+  ...STATUS_OPTIONS.slice(0, 2),
+  {
+    value: 'excused',
+    label: 'Excused',
+    title: 'Absent on approved leave',
+    icon: ShieldCheckmark16Regular,
+    selected: 'bg-status-info-subtle text-status-info ring-1 ring-inset ring-status-info-border',
   },
 ];
 
@@ -291,7 +304,7 @@ const TeacherAttendancePage: React.FC = () => {
   const reasonRequired = faceOverrides.length > 0 || serverNeedsReason;
   const showReasonField = reasonRequired || (isPastSession && changedRows.length > 0);
 
-  const handleAttendanceChange = (studentId: number, status: MarkableStatus) => {
+  const handleAttendanceChange = (studentId: number, status: RecordStatus) => {
     setDraft((prev) => ({ ...prev, [studentId]: status }));
     setRowErrors((prev) => {
       if (!(studentId in prev)) return prev;
@@ -305,7 +318,7 @@ const TeacherAttendancePage: React.FC = () => {
     setDraft((prev) => {
       const next = { ...prev };
       students.forEach((s) => {
-        if ((next[s.id] ?? null) === null) next[s.id] = status;
+        if ((next[s.id] ?? null) === null) next[s.id] = status === 'absent' && s.on_leave ? 'excused' : status;
       });
       return next;
     });
@@ -861,8 +874,9 @@ const TeacherAttendancePage: React.FC = () => {
                               </span>
                             )}
                             {isAuto && !changed && (
-                              <span className="text-caption text-text-muted" title="Auto-marked absent after the class ended">Auto</span>
+                              <span className="text-caption text-text-muted" title="Recorded automatically after the class ended">Auto</span>
                             )}
+                            {student.on_leave && <span className="text-caption text-status-info">On leave</span>}
                             {notEnrolled && (
                               <span className="text-caption text-text-muted" title="Not enrolled in this class on this date">Not enrolled</span>
                             )}
@@ -883,7 +897,7 @@ const TeacherAttendancePage: React.FC = () => {
                               rowLocked && 'opacity-60'
                             )}
                           >
-                            {STATUS_OPTIONS.map(({ value, label, title, icon: Icon, selected }) => {
+                            {(student.on_leave ? ON_LEAVE_OPTIONS : STATUS_OPTIONS).map(({ value, label, title, icon: Icon, selected }) => {
                               const isSelected = status === value;
                               return (
                                 <button

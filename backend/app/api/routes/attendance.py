@@ -77,6 +77,7 @@ from app.services.class_sessions import (
     roster_conditions,
     roster_start_sql,
     session_end_at,
+    session_leaves,
     session_roster_ids,
     session_start_at,
     uncancel_session,
@@ -335,6 +336,7 @@ async def _serialize_sessions(db: AsyncSession, sessions: list[ClassSession]) ->
 async def _register_students(db: AsyncSession, session: ClassSession) -> list[dict[str, Any]]:
     """Roster of a session + its records; students without a record have ``status: None``."""
     roster = await session_roster_ids(db, session)
+    leaves = await session_leaves(db, session)
     records = {
         r.student_id: r
         for r in (await db.execute(
@@ -361,6 +363,7 @@ async def _register_students(db: AsyncSession, session: ClassSession) -> list[di
             "semester": semester,
             "faculty_id": faculty_id,
             "in_roster": sid in roster,
+            "on_leave": sid in leaves,
             "status": _status_str(rec.status) if rec else None,
             "source": rec.source if rec else None,
             "record_id": rec.id if rec else None,

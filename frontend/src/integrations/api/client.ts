@@ -193,6 +193,8 @@ export interface RegisterStudent {
   source: AttendanceSource | null;
   record_id: number | null;
   excluded_from_metrics: boolean;
+  /** On approved leave that day: an absence is recorded as excused. */
+  on_leave?: boolean;
 }
 
 export interface SessionRegister {
@@ -659,6 +661,64 @@ export interface ResultSheet extends ResultClassRef {
   students: ResultSheetStudent[];
 }
 
+export type LeaveType = 'sick' | 'family' | 'official' | 'other';
+export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface LeaveRequest {
+  id: number;
+  leave_type: LeaveType;
+  start_date: string;
+  end_date: string;
+  days: number;
+  reason: string;
+  status: LeaveStatus;
+  requested_at: string;
+  decided_at: string | null;
+  decision_note: string | null;
+  cancelled_at: string | null;
+  cancellation_reason: string | null;
+}
+
+export type MyLeaveRequest = LeaveRequest & { can_withdraw: boolean };
+
+export interface MyLeavePage {
+  total: number;
+  earliest_start: string;
+  latest_start: string;
+  max_days: number;
+  requests: MyLeaveRequest[];
+}
+
+export interface PersonLeave extends LeaveRequest {
+  role: 'student' | 'teacher';
+  name: string;
+  code: string;
+  semester: number | null;
+  faculty_name: string | null;
+}
+
+export interface LeaveDetail extends PersonLeave {
+  decided_by: string | null;
+  cancelled_by: string | null;
+  other_requests: Pick<LeaveRequest, 'id' | 'leave_type' | 'start_date' | 'end_date' | 'days' | 'status'>[];
+  /** Students: absences recorded on these days, and those this leave excused. */
+  absences?: number;
+  excused?: number;
+  /** Teachers: their classes on these days (the first 100). */
+  class_count?: number;
+  classes?: {
+    date: string;
+    start_time: string;
+    end_time: string;
+    subject_name: string | null;
+    faculty_name: string | null;
+    semester: number;
+    status: string;
+  }[];
+}
+
+export type LeaveResult = { id: number; status: LeaveStatus; records_changed: number };
+
 export type ExamStatus = 'not_scheduled' | 'draft' | 'published';
 
 /** A class of a term with its exam, if it is scheduled. */
@@ -890,6 +950,8 @@ export interface TeacherRosterStudent {
   record_id?: number | null;
   excluded_from_metrics?: boolean;
   enrolled?: boolean;
+  /** On approved leave that day: an absence is recorded as excused. */
+  on_leave?: boolean;
 }
 
 export interface TeacherRosterSession extends Partial<ClassSessionInfo> {
@@ -2068,6 +2130,27 @@ export const api = {
     getGradingRules: async (): Promise<GradingRules> => apiRequest('/results/grading-rules'),
     updateGradingRules: async (rules: GradingRules): Promise<GradingRules> =>
       apiRequest('/results/grading-rules', { method: 'PUT', body: JSON.stringify(rules) }),
+  },
+
+  /** Leave of students and teachers. */
+  leave: {
+    getMine: async (skip: number, limit: number): Promise<MyLeavePage> => apiRequest(`/leave/me?skip=${skip}&limit=${limit}`),
+    request: async (leave: Pick<LeaveRequest, 'leave_type' | 'start_date' | 'end_date' | 'reason'>): Promise<{ id: number }> =>
+      apiRequest('/leave', { method: 'POST', body: JSON.stringify(leave) }),
+    withdraw: async (leaveId: number): Promise<void> => apiRequest(`/leave/${leaveId}/withdraw`, { method: 'POST' }),
+    getAll: async (
+      params: Record<string, string | number | undefined>,
+    ): Promise<{ total: number; pending: number; requests: PersonLeave[] }> => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([name, value]) => value !== undefined && query.set(name, String(value)));
+      return apiRequest(`/leave?${query}`);
+    },
+    get: async (leaveId: number): Promise<LeaveDetail> => apiRequest(`/leave/${leaveId}`),
+    decide: async (leaveId: number, approve: boolean, note: string): Promise<LeaveResult> =>
+      apiRequest(`/leave/${leaveId}/decision`, { method: 'POST', body: JSON.stringify({ approve, note }) }),
+    /** Take back approved leave; what it excused counts as absent again. */
+    cancel: async (leaveId: number, reason: string): Promise<LeaveResult> =>
+      apiRequest(`/leave/${leaveId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   },
 
   /** Exam timetable, rooms, seats and who may sit. */

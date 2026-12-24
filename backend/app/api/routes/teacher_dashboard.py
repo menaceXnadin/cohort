@@ -49,6 +49,7 @@ from app.services.class_sessions import (
     lock_session,
     resolve_session_for,
     roster_conditions,
+    session_leaves,
     studying_on,
     session_end_at,
     session_is_not_future,
@@ -716,6 +717,7 @@ async def get_subject_students_with_attendance(
     student_rows: List[Student] = []
     records: Dict[int, AttendanceRecord] = {}
     roster_ids: set = set()
+    leaves = await session_leaves(db, selected) if selected is not None else {}
     if selected is not None:
         student_rows = await _roster_students(db, selected.faculty_id, selected.semester, target_date)
         roster_ids = {s.id for s in student_rows}
@@ -774,6 +776,7 @@ async def get_subject_students_with_attendance(
             "record_id": rec.id if rec is not None else None,
             "excluded_from_metrics": bool(rec.excluded_from_metrics) if rec is not None else False,
             "enrolled": student.id in roster_ids,
+            "on_leave": student.id in leaves,
             "faculty_id": student.faculty_id
         })
 

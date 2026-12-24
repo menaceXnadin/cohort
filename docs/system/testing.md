@@ -46,6 +46,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_results.py` | Grade and GPA arithmetic, grading rules, marks entry, submit/publish/send back, who may do what, fixed grades after rule changes, change log, delete guards |
 | `tests/test_retakes.py` | Retakes, CGPA, term GPA with retakes, the list of subjects to pass, refusals, cancelling, not on the attendance register, transcript |
 | `tests/test_exams.py` | Exam times, rooms, seats (kept, shared, too few), invigilators, who may sit, publishing and notifications, what students, teachers and invigilators see |
+| `tests/test_leave.py` | Asking, deciding, withdrawing and cancelling leave; what it does to existing records, registers and the finalizer; who may see it |
 | `tests/test_promotion.py` | Promoting a faculty: moves, graduates, repeaters, undo, warnings, refusals, permissions, faculty length |
 | `tests/test_email.py` | Email off by default, reset by email, retries, who gets a notification, ordering, purge (fake mail server) |
 | `tests/test_permissions.py` | Every admin write names a permission (allowlist with reasons), view-only admins, reset links, managing admins |

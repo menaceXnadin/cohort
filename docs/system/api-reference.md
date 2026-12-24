@@ -87,7 +87,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 ### 1.5 Domain vocabulary
 - Session `status`: `scheduled | held | cancelled`. `kind`: `regular | makeup`.
   `class_sessions` rows are materialized on demand from the timetable for dates up to today inside an active term.
-- Record `status`: `present | late | absent | excused` (`excused` is admin-only). `null` means unmarked;
+- Record `status`: `present | late | absent | excused` (`excused` is admin-only, except for students on approved leave). `null` means unmarked;
   unmarked is never read as absent.
 - Record `source`: `teacher | admin | student_face | system_auto | legacy`. Records have
   `excluded_from_metrics` and `exclusion_reason`.
@@ -107,7 +107,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*` and `/audit-log`.
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log` and `/leave`.
 
 ## 2. Endpoints by router
 
@@ -212,6 +212,19 @@ Rules: domain-rules.md §10b. Times are `HH:MM:SS`.
 | POST, PUT, DELETE | /exams/rooms, /exams/rooms/{room_id} | perm:manage_exams | `{name, capacity (1–2000), is_active}`. 409 `room_exists`, `seats_in_use`, `room_in_use` |
 | GET | /exams/me | student | `{student, minimum_percentage, exams: [{id, names, semester, term_name, exam_date, start_time, end_time, retake, room, seat_no, allowed, basis, reason, percentage}]}`: published exams of the current (else last) term |
 | GET | /exams/teaching | staff | Published exams of the teacher's classes and those they invigilate: `[{…, teaches, watches_room}]` |
+
+### 2.4d Leave — `routes/leave.py` — `api.leave`
+Rules: domain-rules.md §5b. A request is `{id, leave_type, start_date, end_date, days, reason, status, requested_at, decided_at, decision_note, cancelled_at, cancellation_reason}`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| POST | /leave | student or teacher | `{leave_type, start_date, end_date, reason (≤ 1000)}` → `{id, status}`. 422 `invalid_dates`, `too_long`, `too_late`, `too_early`; 409 `overlapping_leave` |
+| GET | /leave/me | student or teacher | `skip`, `limit` (≤ 100) → `{total, earliest_start, latest_start, max_days, requests: [{…, can_withdraw}]}` |
+| POST | /leave/{leave_id}/withdraw | the person | 409 `not_open`, `leave_started`; 404 for someone else's |
+| GET | /leave | perm:manage_leave | `status`, `role` (`student`, `teacher`), `search` (name or ID), `skip`, `limit` (≤ 200) → `{total, pending, requests: [{…, role, name, code, semester, faculty_name}]}` |
+| GET | /leave/{leave_id} | perm:manage_leave | Adds `decided_by`, `cancelled_by`, `other_requests` (last 5) and, for students, `absences` and `excused` (records on those days); for teachers, `class_count` and `classes` (first 100) |
+| POST | /leave/{leave_id}/decision | perm:manage_leave | `{approve, note?}` → `{id, status, records_changed}`. 409 `not_pending`, 422 `reason_required` (rejecting without a note) |
+| POST | /leave/{leave_id}/cancel | perm:manage_leave | `{reason}` → `{id, status, records_changed}`. 409 `not_approved` |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |
@@ -585,7 +598,8 @@ A student with no `faculty_id` gets `{..., "day_status": "no_cohort", "items": [
                  "attendance_status": "present|late|absent|excused|null",
                  "source": "teacher|admin|student_face|system_auto|legacy|null",
                  "record_id": 901, "excluded_from_metrics": false,
-                 "enrolled": true /* false = has a record but left the cohort */ }],
+                 "enrolled": true /* false = has a record but left the cohort */,
+                 "on_leave": false /* approved leave: "absent" is recorded as excused */ }],
   "date": "2026-10-18", "semester": 3, "subject_id": 12, "faculty_id": 1,
   "total_students": 40, "present_count": 30, "absent_count": 2, "late_count": 3, "excused_count": 0,
   "unmarked_count": 5, "is_cancelled": false, "cancellation_reason": null,
@@ -623,7 +637,7 @@ Response:
   `edit_window_closed` (older than `teacher_edit_window_days`).
 - Per-entry codes: `invalid_student`, `duplicate_entry`, `invalid_status`, `not_enrolled`,
   `excused_admin_only`, `reason_required`.
-- A reason is required only when: changing a `student_face` record's status; status `excused`;
+- A reason is required only when: changing a `student_face` record's status; status `excused` without approved leave;
   an admin overriding a `teacher` record; any edit after the teacher window (admins only).
   Writing the same status again changes nothing.
 - `confirm_held`: a write or submission that would turn a `scheduled` session into `held` after
@@ -655,7 +669,7 @@ Only sessions on or after `tracking_start_date` with a non-empty roster are list
   "total": 57, "limit": 200, "offset": 0, "has_more": false }
 ```
 **`GET /attendance/sessions/{id}/register`** → `{session: <session payload>, students: [...]}`. Each student:
-`{student_id /* students.id */, student_number, name, email, semester, faculty_id, in_roster, status|null, source|null, record_id|null, excluded_from_metrics, exclusion_reason}`.
+`{student_id /* students.id */, student_number, name, email, semester, faculty_id, in_roster, on_leave, status|null, source|null, record_id|null, excluded_from_metrics, exclusion_reason}`.
 
 **`POST /attendance/sessions/{id}/register`**
 ```jsonc

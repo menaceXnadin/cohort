@@ -33,7 +33,7 @@ FastAPI backend (uvicorn :8000)  ──►  PostgreSQL 17 "attendancedb" (TZ Asi
 | `api/dependencies.py` | Auth: `get_current_user` (HTTPBearer → JWT → user, and checks that the role matches the DB), `get_current_student`/`get_current_teacher`/`get_current_admin`, `require_admin_role`, `require_permission(...)`, `require_staff(...)`, `require_roles(...)`, `require_teacher_or_admin`, `require_debug_admin`, `has_role`/`role_of`, `resolve_student_scope`, `get_teacher_cohorts` |
 | `api/routes/*.py` | One router per area (attendance, teacher_dashboard, schedules, face_recognition, student_attendance, analytics, admin_semester_config, system_settings, auto_absent_trigger, …) |
 | `api/calendar.py` | Calendar event CRUD (`/api/calendar/*`), which reconciles sessions when events change |
-| `models/` | `__init__.py` (users, students, teachers, admins, faculties, subjects, attendance_records, marks, notifications, …), `attendance_sessions.py` (ClassSession, AttendanceAuditLog, JobRun + StrEnum constants), `calendar.py` (academic events, semester_configurations, …), `schedule.py` (class_schedules), `system_settings.py`, `notifications.py`, `results.py` (result sheets), `exams.py` (exams, rooms, seats) |
+| `models/` | `__init__.py` (users, students, teachers, admins, faculties, subjects, attendance_records, marks, notifications, …), `attendance_sessions.py` (ClassSession, AttendanceAuditLog, JobRun + StrEnum constants), `calendar.py` (academic events, semester_configurations, …), `schedule.py` (class_schedules), `system_settings.py`, `notifications.py`, `results.py` (result sheets), `exams.py` (exams, rooms, seats), `leave.py` (leave requests) |
 | `services/` | Domain services (next section), plus `insightface_service.py`, `email_service.py`, `scheduler_service.py`, and older services kept as thin wrappers (`accurate_attendance_calculator.py`, `academic_calculator.py`, `session_metrics_service.py`, `streak_badge_system.py`, `automatic_semester.py`, `calendar_generator.py` (disabled)). `timetable.py` copies a term's timetable |
 
 ### Domain services (the attendance core)
@@ -45,9 +45,10 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `term_service.py` | Current and reporting term from `semester_configurations` (by date), term validation, `get_term_context` |
 | `instructional_calendar.py` | Expected sessions for a date (term window, weekly off-day, holidays, exams), `day_status`, weekday↔enum mapper |
 | `class_sessions.py` | Creating sessions (`ensure_sessions_for`, `materialize_sessions`), cancel/uncancel/make-up/clear-review, unrecorded queries, reconciling sessions with calendar events, roster rules |
-| `attendance_recording.py` | **The single writer**: `record_attendance` (teacher/admin, register submissions), `student_self_checkin`, `find_checkin_session`, `set_metrics_exclusion`; permission, window, reason and `confirm_held` rules; audit rows |
+| `attendance_recording.py` | **The single writer**: `record_attendance` (teacher/admin, register submissions), `student_self_checkin`, `find_checkin_session`, `set_metrics_exclusion`, `apply_leave` (excuses absences, or takes that back); permission, window, reason and `confirm_held` rules; audit rows |
 | `attendance_metrics.py` | **The single percentage implementation**: `compute_student_metrics`, batch helpers, cohort/subject metrics, day statuses, streaks |
 | `auto_absent_service.py` | `run()`: materializes sessions and finalizes held sessions. Uses an advisory lock and writes `job_runs` |
+| `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
 
 Conventions:
@@ -73,7 +74,7 @@ Conventions:
 
 **Automatic absences**
 1. The scheduler calls `auto_absent_service.run()` every 10 minutes. It creates expected sessions for the last 7 days (never before `tracking_start_date`, skipping empty cohorts).
-2. It finalizes held sessions after `end + 15 min`, adding `system_auto` absences for enrolled students who have no record.
+2. It finalizes held sessions after `end + 15 min`, adding `system_auto` absences for enrolled students who have no record (excused for those on approved leave).
 3. Admins can trigger it manually with `POST /api/auto-absent/trigger` and see run history at `GET /api/auto-absent/runs`.
 
 **Terms and calendar**

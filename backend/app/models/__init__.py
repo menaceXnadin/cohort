@@ -35,6 +35,7 @@ from .email import EmailOutbox
 from .cohort import StudentCohortPeriod
 from .results import ResultSheet, StudentResult, SubjectRetake
 from .exams import Exam, ExamDecision, ExamRoom, ExamRoomBooking, ExamSeat
+from .leave import LeaveRequest
 
 # Face verification (docs/system/face-verification.md)
 from .face import (
@@ -260,6 +261,9 @@ class AttendanceRecord(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     marked_by = Column(Integer, ForeignKey("users.id", name="fk_attendance_marked_by_user"), nullable=True)
+    # The approved leave that makes this absence excused; NULL when an admin excused it by hand
+    leave_request_id = Column(Integer, ForeignKey("leave_requests.id", name="fk_attendance_leave_request",
+                                                  ondelete="RESTRICT"), nullable=True)
 
     # Relationships
     student = relationship("Student", back_populates="attendance_records")
@@ -283,6 +287,8 @@ class AttendanceRecord(Base):
             ondelete="RESTRICT", name="fk_attendance_session_snapshot",
         ),
         Index("idx_attendance_session_id", "session_id"),
+        Index("ix_attendance_leave_request", "leave_request_id",
+              postgresql_where=text("leave_request_id IS NOT NULL")),
         Index("idx_attendance_student_date", "student_id", "date"),
         # Scale indexes (s20261212_scale_indexes): paged listings, subject filters, daily counts and
         # index-only batch metrics. The partial predicates must match the metrics queries exactly.

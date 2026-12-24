@@ -18,7 +18,7 @@ One run (scheduler every 10 minutes, or an admin's manual trigger):
    ``low_turnout_review_percentage`` is flagged for review instead of finalized. Per session, in its own transaction: ``SELECT ... FOR UPDATE`` the
    session, insert ``absent`` (source ``system_auto``, method ``other``, location
    ``AUTO_ABSENT_SYSTEM``, ``marked_by`` NULL) for every roster student without a record
-   (``ON CONFLICT DO NOTHING``; never updates), write one ``finalize`` audit row, set
+   (``excused`` for those on approved leave, Rule §5b; ``ON CONFLICT DO NOTHING``; never updates), write one ``finalize`` audit row, set
    ``finalized_at``, commit.
 
 Scheduled-but-unrecorded sessions are NEVER auto-absented (Rule §0.2); they surface as
@@ -68,6 +68,7 @@ from app.services.class_sessions import (
     materialize_sessions,
     roster_conditions,
     session_end_sql,
+    session_leaves,
     time_slot_label,
 )
 from app.services.domain_errors import DomainError
@@ -76,7 +77,7 @@ from app.services.term_service import Term, load_terms, term_for_date
 
 logger = logging.getLogger(__name__)
 
-INSERT_CHUNK_ROWS = 1000  # rows per auto-absent INSERT (12 bind parameters each)
+INSERT_CHUNK_ROWS = 1000  # rows per auto-absent INSERT (13 bind parameters each)
 
 #: Session-level advisory lock key for the whole run (Rule §7, §13.11).
 AUTO_ABSENT_LOCK_KEY = 815_200_001
@@ -84,6 +85,7 @@ JOB_NAME = "auto_absent"
 #: Admins may pass a manual ``target_date`` up to this many days back, inside an active term (Rule §7).
 MANUAL_MAX_DAYS_BACK = 30
 AUTO_ABSENT_NOTE = "Auto-marked absent: no check-in recorded for a held session"
+AUTO_EXCUSED_NOTE = "On approved leave"
 AUTO_ABSENT_LOCATION = "AUTO_ABSENT_SYSTEM"
 SCHEDULE_DESCRIPTION = "Every 10 minutes, all day ({tz})"
 
@@ -385,13 +387,15 @@ class AutoAbsentService:
         )).all())
         recorded = set(sources)
         checked_in = len(roster & recorded)
+        leaves = await session_leaves(db, session)
+        expected = len(roster) - len(leaves.keys() - recorded)  # nobody waits for a student on leave
         if is_low_turnout(
             submitted=session.submitted_at is not None, sources=sources.values(), checked_in=checked_in,
-            roster_size=len(roster), threshold_percentage=policy.low_turnout_review_percentage,
+            roster_size=expected, threshold_percentage=policy.low_turnout_review_percentage,
         ) and not await self._low_turnout_confirmed(db, session.id):
             session.review_required = True
             session.review_reason = (
-                f"{LOW_TURNOUT_REVIEW_PREFIX} only {checked_in} of {len(roster)} students checked in "
+                f"{LOW_TURNOUT_REVIEW_PREFIX} only {checked_in} of {expected} students checked in "
                 "and the register was not submitted"
             )
             add_audit(db, action=AuditAction.review_flagged, session_id=session.id, old_status=session.status,
@@ -401,7 +405,7 @@ class AutoAbsentService:
             await db.commit()
             return {**base, "finalized": False, "skip_reason": "low_turnout", "event_id": None}
         missing = sorted(roster - recorded)
-        created_ids: list[int] = []
+        created: list[int] = []
         if missing:
             slot = time_slot_label(session.start_time, session.end_time)
             rows = [{
@@ -410,25 +414,28 @@ class AutoAbsentService:
                 "session_id": session.id,
                 "date": session.session_date,
                 "time_slot": slot,
-                "status": AttendanceStatus.absent,
+                "status": AttendanceStatus.excused if sid in leaves else AttendanceStatus.absent,
                 "method": AttendanceMethod.other,
                 "source": AttendanceSource.system_auto.value,
-                "location": AUTO_ABSENT_LOCATION,
-                "notes": AUTO_ABSENT_NOTE,
+                "location": None if sid in leaves else AUTO_ABSENT_LOCATION,
+                "notes": AUTO_EXCUSED_NOTE if sid in leaves else AUTO_ABSENT_NOTE,
+                "leave_request_id": leaves.get(sid),
                 "marked_by": None,
                 "excluded_from_metrics": False,
             } for sid in missing]
-            # Chunked: one multi-row INSERT binds 12 parameters per student, and asyncpg caps a
-            # statement at 32,767, so a single insert would fail for cohorts above ~2,700 students.
+            # Chunked: one multi-row INSERT binds 13 parameters per student, and asyncpg caps a
+            # statement at 32,767, so a single insert would fail for cohorts above ~2,500 students.
             for i in range(0, len(rows), INSERT_CHUNK_ROWS):
                 res = await db.execute(
                     pg_insert(AttendanceRecord).values(rows[i:i + INSERT_CHUNK_ROWS])
-                    .on_conflict_do_nothing().returning(AttendanceRecord.id)
+                    .on_conflict_do_nothing().returning(AttendanceRecord.student_id)
                 )
-                created_ids.extend(r[0] for r in res.all())
+                created.extend(r[0] for r in res.all())
         subject_name = (await db.execute(select(Subject.name).where(Subject.id == session.subject_id))).scalar()
-        counts = {"roster": len(roster), "already_recorded": len(roster & recorded), "absent_created": len(created_ids),
-                  "conflicts_skipped": len(missing) - len(created_ids)}
+        excused = len(leaves.keys() & set(created))
+        absent = len(created) - excused
+        counts = {"roster": len(roster), "already_recorded": len(roster & recorded), "absent_created": absent,
+                  "excused_created": excused, "conflicts_skipped": len(missing) - len(created)}
         add_audit(db, action=AuditAction.finalize, session_id=session.id, new_status=session.status, context=counts)
         session.finalized_at = now
         await db.flush()
@@ -437,11 +444,11 @@ class AutoAbsentService:
             **base,
             "finalized": True,
             "subject_name": subject_name or "Unknown",
-            "students_affected": len(created_ids),
-            "records_created": len(created_ids),
+            "students_affected": absent,
+            "records_created": len(created),
             "students_already_marked": counts["already_recorded"],
             "total_students": len(roster),
-            "message": f"Marked {len(created_ids)} students absent" if created_ids else "All students already have records",
+            "message": f"Marked {absent} students absent" if created else "All students already have records",
         }
 
     @staticmethod

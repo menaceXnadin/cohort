@@ -15,7 +15,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `d20261228_exams`) |
+| `backend/alembic/` | Migrations (head `e20261229_leave`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build on pushes to `master` and on pull requests |
 | `backend/tests/` | Real pytest suite: harness, domain-rule tests, route tests |
@@ -39,6 +39,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
    - `class_sessions.py` manages class sessions;
    - `auto_absent_service.py` is the finalizer that adds automatic absences;
    - `grading.py` turns marks into grades and GPA, `results.py` is the only writer of result sheets, and `retakes.py` of retakes;
+   - `leave.py` is the only writer of leave requests; approved student leave makes absences excused;
    - `exams.py` schedules exams, gives seats and decides who may sit.
 2. **The unit of attendance is a class session** (`class_sessions`: one timetable slot on one date). There are no per-student "cancelled" rows; cancellation lives on the session.
 3. **No fabricated absences.** Automatic absences apply only to sessions that were held, after `end + grace`, and never before `tracking_start_date`. Sessions nobody recorded are surfaced as *unrecorded*.

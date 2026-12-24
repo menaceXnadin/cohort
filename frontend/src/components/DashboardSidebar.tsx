@@ -21,6 +21,8 @@ import {
   BuildingMultiple20Filled,
   HatGraduation20Regular,
   Certificate20Regular,
+  CalendarCancel20Filled,
+  CalendarCancel20Regular,
   DocumentText20Regular,
   DocumentText20Filled,
   Certificate20Filled,
@@ -78,6 +80,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     if (path.includes('/app/attendance')) return { title: 'Attendance', description: 'Track and analyze attendance data' };
     if (path.includes('/app/faculties')) return { title: 'Faculties', description: 'Manage faculties, semesters, and classes' };
     if (path.includes('/app/promotion')) return { title: 'Promotion', description: 'Move classes to the next semester' };
+    if (path.includes('/app/leave')) return { title: 'Leave', description: 'Leave requests of students and teachers' };
     if (path.includes('/app/exams')) return { title: 'Exams', description: 'Exam timetable, rooms and who may sit' };
     if (path.includes('/app/results')) return { title: 'Results', description: 'Marks, grades and publishing' };
     if (path.includes('/app/schedules')) return { title: 'Schedules', description: 'Class and exam scheduling management' };
@@ -103,6 +106,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Teachers', to: '/app/teachers', icon: PeopleTeam20Regular, activeIcon: PeopleTeam20Filled, isNew: true },
         { label: 'Academic Calendar', to: '/app/calendar', icon: CalendarLtr20Regular, activeIcon: CalendarLtr20Filled, isNew: true },
         { label: 'Attendance', to: '/app/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled },
+        { label: 'Leave', to: '/app/leave', icon: CalendarCancel20Regular, activeIcon: CalendarCancel20Filled },
         { label: 'Faculties', to: '/app/faculties', icon: BuildingMultiple20Regular, activeIcon: BuildingMultiple20Filled, badge: classes.length > 0 ? classes.length.toString() : undefined },
         { label: 'Promotion', to: '/app/promotion', icon: HatGraduation20Regular, activeIcon: HatGraduation20Filled },
         { label: 'Exams', to: '/app/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },

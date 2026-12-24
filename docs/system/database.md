@@ -1,6 +1,6 @@
 # Database reference
 
-Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `d20261228_exams` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
+Generated on 2026-10-18 from the live schema (read-only queries against `information_schema`, `pg_constraint`, `pg_enum` and `pg_indexes`) and the models in `backend/app/models/`. Alembic head: `e20261229_leave` (updated 2026-12-24). Attendance behaviour is specified in [domain-rules.md](domain-rules.md); this file covers storage only.
 
 ## Rules to read first
 
@@ -65,6 +65,9 @@ erDiagram
   exams ||--o{ exam_seats : "CASCADE"
   exams ||--o{ exam_decisions : "CASCADE"
   students ||--o{ exam_seats : "RESTRICT"
+  students |o--o{ leave_requests : "RESTRICT"
+  teachers |o--o{ leave_requests : "RESTRICT"
+  leave_requests |o--o{ attendance_records : "RESTRICT"
   faculties |o--o{ academic_events : "scope"
   subjects |o--o{ academic_events : "scope"
   users |o--o{ job_runs : "triggered_by SET NULL"
@@ -118,6 +121,7 @@ Notation: `NN` = NOT NULL. FKs are shown as `-> table (ON DELETE action)`; *no a
 | status | `attendance_status` | NULL | Default `'present'` |
 | source | varchar(16) | NN | Default `'legacy'`; CHECK `ck_attendance_source`: teacher, admin, student_face, system_auto, legacy |
 | excluded_from_metrics | bool | NN | Default false |
+| leave_request_id | int | NULL | -> leave_requests (RESTRICT). The approved leave that makes this absence excused; NULL when an admin excused it by hand. Partial index where not NULL |
 | exclusion_reason | varchar(64) | NULL | An `ExclusionReason` value, or an admin's text (default `'admin'`) |
 | method | `attendance_method` | NULL | Default `'manual'`. Kept consistent with `source` (face / manual / other). |
 | marked_by | int | NULL | -> users (*no action*) `fk_attendance_marked_by_user`. NULL for system_auto. |
@@ -249,6 +253,12 @@ Written only by `services/exams.py` (domain-rules.md §10b). Changes lock the te
 - **exam_seats:** `exam_id` (CASCADE), `student_id`, `room_id` (RESTRICT), `seat_no` (CHECK > 0). Unique `(exam_id, student_id)` and `(exam_id, room_id, seat_no)`; the service keeps seats apart between exams sharing a room. Not in the change log.
 - **exam_decisions:** `exam_id` (CASCADE), `student_id` (RESTRICT), unique together; `allowed`, `reason` (NN), `decided_by` -> users (SET NULL), `decided_at`.
 
+### Leave
+- **leave_requests:** written only by `services/leave.py` (domain-rules.md §5b).
+  - `student_id` or `teacher_id` (RESTRICT; CHECK: exactly one), `leave_type` (CHECK: sick, family, official, other), `start_date`, `end_date` (NN, CHECK end >= start), `reason` (NN), `status` (CHECK: pending, approved, rejected, cancelled), `requested_at`.
+  - History: `decided_by` -> users (SET NULL), `decided_at`, `decision_note`, `cancelled_by` -> users (SET NULL), `cancelled_at`, `cancellation_reason`. Not in the change log, because reasons can be medical.
+  - Indexes `(student_id, start_date)`, `(teacher_id, start_date)`, `(status, start_date)`. The service keeps a person's requests from overlapping (it locks the user row).
+
 ### Sign-in and staff notes
 
 - **user_sessions:** `id` (varchar(32) PK, uuid4 hex; the JWT's `sid`), `user_id` -> users (CASCADE), `created_at`, `expires_at` (absolute), `revoked_at` (NULL = live). Indexes on `user_id` and `expires_at`.
@@ -369,7 +379,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 5. **Never write per-student `cancelled` rows.** Cancellation is `class_sessions.status = 'cancelled'` plus `cancelled_at`, `cancelled_by`, `cancellation_reason` and `cancelled_by_event_id`.
    - Records inside a cancelled session are kept and drop out of metrics automatically.
    - The 3 existing `cancelled` rows are legacy (source `legacy`).
-6. **`excused`** is admin-only. It never changes the session status and is never countable.
+6. **`excused`** is admin-only, except for students on approved leave (`leave_request_id`). It never changes the session status and is never countable.
 7. **Session lifecycle.**
    - `scheduled -> held` on the first teacher/admin/student_face write of present, late or absent, or on a register submission. This sets `attendance_taken_at` (and `submitted_*` for a submission).
    - Un-cancelling restores `held` if the session has real records, otherwise `scheduled`.
@@ -409,7 +419,7 @@ The local DB holds dummy data, so it needs no backup. Take a `pg_dump -Fc` befor
 
 ### The chain
 
-- There is a single head, `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `e20261229_leave` (`leave_requests` and `attendance_records.leave_request_id`; admins with `manage_attendance` got `manage_leave`), which revises `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

@@ -45,6 +45,7 @@ from app.models import (
     ClassSchedule,
     ClassSession,
     Faculty,
+    LeaveRequest,
     SessionKind,
     SessionStatus,
     Student,
@@ -415,6 +416,20 @@ async def session_roster_ids(db, session: ClassSession) -> set[int]:
         .where(*roster_conditions(session.faculty_id, session.semester, session.session_date))
     )
     return {r[0] for r in rows.all()}
+
+
+async def session_leaves(db, session: ClassSession) -> dict[int, int]:
+    """Enrolled students on approved leave on ``session``'s date -> the leave (Rule §5b). Lock the
+    session first: approving or cancelling a leave takes the same locks."""
+    rows = await db.execute(
+        select(Student.id, LeaveRequest.id)
+        .join(User, User.id == Student.user_id)
+        .join(LeaveRequest, LeaveRequest.student_id == Student.id)
+        .where(*roster_conditions(session.faculty_id, session.semester, session.session_date),
+               LeaveRequest.status == "approved",
+               LeaveRequest.start_date <= session.session_date, LeaveRequest.end_date >= session.session_date)
+    )
+    return dict(rows.tuples().all())
 
 
 async def get_teacher_id(db, user: Any) -> Optional[int]:

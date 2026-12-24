@@ -112,6 +112,8 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app/students`, `/app/students/:studentId/calendar` | `StudentsPage`, `StudentAttendanceCalendar` | admin |
 | `/app/teachers`, `/app/faculties` | `TeachersPage`, `FacultiesPage` | admin |
 | `/app/promotion` | `PromotionPage` | admin |
+| `/app/leave` | `LeavePage` | admin with `manage_leave` |
+| `/teacher/leave`, `/student/leave` | `TeacherLeavePage`, `StudentLeavePage` | teacher, student |
 | `/app/exams` | `ExamsPage` | admin |
 | `/app/results` | `ResultsPage` | admin |
 | `/teacher/exams` | `TeacherExamsPage` | teacher |
@@ -208,6 +210,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `attendance` | `recordSingle` (admin `POST /attendance`), `getStudentCalendar`, `getMyCalendar`, `getStudentSubjectBreakdown`, plus older list and summary calls |
 | `teacher` | Teacher portal: `getDashboard`, `getSchedule`, `getSubjectStudentsWithAttendance` (roster with `can_edit`, `edit_block_reason`, `session`), `bulkMarkAttendance` (`/teacher/attendance/bulk-mark`, takes the same `confirm_held` and `mark_remaining_absent` options), `cancelClass` and `uncancelClass`, and notifications (`getInbox`, `markRead`, `sendNotification`, ...) |
 | `studentAttendance` | Logged-in student's `/student-attendance/{summary,subject-breakdown,analytics,goals}` |
+| `leave` | `getMine`, `request`, `withdraw`, `getAll`, `get`, `decide`, `cancel` |
 | `exams` | `getClasses`, `get`, `save`, `remove`, `publish`, `fillSeats`, `decide`, `getRooms`, `saveRoom`, `deleteRoom`, `getMine`, `getTeaching` |
 | `results` | `getClasses`, `getSheet`, `saveMarks`, `submit`, `publish`, `sendBack`, `getMine`, `getForStudent`, `getUnpassed`, `getRetakeClasses`, `registerRetake`, `cancelRetake`, `getGradingRules`, `updateGradingRules` |
 | `faceRecognition` | `getPolicy`, `createChallenge({purpose})`, `markAttendance(frames, {subjectId?, sessionId?, scheduleId?, challengeId?, presenceCode?})` (returns a `FaceCheckinResult` with `code`, `quality_issues`, `retry_after_seconds`), `getEnrollment`, `enroll(images, {consent, challengeId})`, `deleteMyFace`; legacy `verifyIdentity`, `registerFace*`, `verifyFace`, `detectFaces` |
@@ -253,6 +256,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
    - **400 `invalid_entries`** (or `validation_failed`): nothing was written. Highlight each row from `errors[].student_id` and show the general message.
    - **409 `confirm_held`**: the session ended and nobody recorded it. Open `ConfirmHeldDialog` (shows `students_without_record`). On confirm, resubmit with `confirm_held: true`.
    - **409 `session_cancelled`**: show "restore it first" and refetch. Cancel and restore require a reason (`SessionStatusDialog` for admins, `SessionCancelDialog` for teachers).
+   A student with `on_leave` is marked `excused` instead of `absent`; the teacher register offers Present, Late and Excused for them.
 7. **Teacher edit rights:** respect `can_edit` and `edit_block_reason` from the roster response (`no_session`, `session_cancelled`, `session_not_started`, `edit_window_closed`). Show a read-only banner rather than letting the request fail.
 8. **Unrecorded sessions are resolved explicitly**, either as Held (submit the register) or Not held (cancel with a reason). Sessions flagged for review (calendar change or low check-in turnout) appear in the same list and can also be kept as recorded. Neither turns into absences until resolved (`UnrecordedSessionsPanel`).
 9. **Between terms:** render `TermStateBanner`. `components/layout/TermStateBanner.tsx` is the real implementation: it reads `term_state` from props or the policy, renders nothing while `active`, and takes `audience` (`admin` or `member`), `reportingTerm`, `showSetupLink` and `context`. `components/TermStateBanner.tsx` is a member-audience wrapper (`termState`, `term`) for student and teacher pages. Base term state on the server's `term_state` only, never on the client date.
@@ -289,6 +293,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.
 - Administrators: `pages/AdminsPage.tsx` (key `['admins']`). Add, edit, permissions, deactivate and reactivate.
 - Class history: `components/StudentClassHistory.tsx` (key `['class-history', studentId]`) in the student edit form. When the faculty or semester changes, the form offers "This only corrects a mistake" (`correct_mistake`). For a graduate it offers "Undo graduation".
+- Leave: `components/leave/` (keys `['leave', ...]`). `MyLeave` is the page of students and teachers, `LeaveReviewDialog` is where an admin decides.
 - Exams: `components/exams/` (keys `['exams', ...]`). `ExamTimetable` and `ExamRoomsPanel` are the admin tabs; `ExamView` (the exam in `?exam=<id>`) serves admins and teachers and shows only what `can_edit` and `can_decide` allow; `TeacherPicker` searches teachers on the server.
 - Printable documents (transcript, admit card, sign-in sheet) use `components/PrintPage.tsx`: back and print buttons, light colours on paper, one `PrintSheet` per document.
 - Results: `components/results/` (keys `['results', ...]`). `ResultClasses` (class list, and the sheet of the class in `?class=term-faculty-semester-subject`) serves both admins and teachers; `ResultSheetEditor` shows only the actions the server allows (`can_edit`, `can_publish`, `can_return`) and shows a grade only once the marks are saved. `StudentResults` serves the student's page and the admin's student form. `/app/results` has the tabs Classes, Retakes (`RetakesPanel`) and Grading rules. `TranscriptPage` prints in the light colours whatever the theme is.

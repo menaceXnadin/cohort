@@ -17,6 +17,7 @@ Where the code implements each part:
 | Grading rules, GPA | `backend/app/services/grading.py` |
 | Result sheets (marks, publishing) | `backend/app/services/results.py` |
 | Retakes | `backend/app/services/retakes.py` |
+| Leave requests | `backend/app/services/leave.py` |
 | Exams (timetable, rooms, seats, who may sit) | `backend/app/services/exams.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -138,14 +139,31 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 | Actor | Allowed |
 |---|---|
 | Student (face check-in) | Only their own record, for today's session in their cohort, while the session is not cancelled and they are enrolled. The check-in window is `[start − opens_before, min(end, start + closes_after))`. Status is `present` if `now ≤ start + late_after`, otherwise `late`. A student never overwrites an existing record (`already_recorded`). The endpoint returns HTTP 200 with `{success:false, code}` for rule rejections. |
-| Teacher | Only sessions they own (`session.teacher_id`, or the schedule's `teacher_id`). The session must not be in the future and must not be cancelled; only enrolled students; within `teacher_edit_window_days` of the session date. Statuses: present, late or absent. |
-| Admin | Any record. The session must not be in the future. `excused` is admin-only. |
-| `system_auto` (finalizer) | Only `absent`, and only where no record exists. It never updates a record. |
+| Teacher | Only sessions they own (`session.teacher_id`, or the schedule's `teacher_id`). The session must not be in the future and must not be cancelled; only enrolled students; within `teacher_edit_window_days` of the session date. Statuses: present, late or absent; `excused` only for a student on approved leave (§5b). |
+| Admin | Any record. The session must not be in the future. `excused` without approved leave is admin-only. |
+| `system_auto` (finalizer) | Only `absent` (or `excused` for a student on approved leave), and only where no record exists. It never updates a record. |
 
-- **When a reason is required:** changing the status of a `student_face` record; setting `excused`; an admin overriding a teacher's record; any edit after the teacher's edit window. Overriding `system_auto`, `legacy` or `admin` rows by a teacher needs no reason, though it is still audited, and it updates the row's provenance fields. Bulk endpoints accept a single batch-level `reason`. Writing the same value again does nothing and creates no audit row.
+- **When a reason is required:** changing the status of a `student_face` record; setting `excused` without approved leave; an admin overriding a teacher's record; any edit after the teacher's edit window. Overriding `system_auto`, `legacy` or `admin` rows by a teacher needs no reason, though it is still audited, and it updates the row's provenance fields. Bulk endpoints accept a single batch-level `reason`. Writing the same value again does nothing and creates no audit row.
 - **`confirm_held`:** any write that would turn a `scheduled` session that is already past `end + grace` into a held one requires `confirm_held = true`. That includes register submissions. Without it the server returns 409 `{code: "confirm_held", students_without_record}`. The reason: saving one correction on an unrecorded past class would otherwise mark the session held, and the finalizer would then mark the other N−1 students absent without warning.
 - **Write flow:** run face matching outside the lock, then `SELECT … FOR UPDATE` the session row, load its records, validate every entry (a batch is all-or-nothing: `400 invalid_entries` with per-entry errors), do a plain insert or update, write the audit rows, and let the route commit.
 - **Removed behaviours:** the admin "cascade/recovery" mode that wrote absences for every subject of the week; the inline auto-absent inside face marking; rosters that showed unmarked students as "absent". Unmarked now means `null`.
+
+## 5b. Leave (`leave`)
+- **Students and teachers ask, an admin with `manage_leave` decides.** `services/leave.py` is the only writer of `leave_requests`. A request has a type (`sick`, `family`, `official`, `other`), a first and last day and a reason.
+  - It covers whole days, at most 90, and starts at most 14 days ago and at most 180 days ahead. Older absences are corrected by an admin in Attendance.
+  - A person's waiting and approved leave can't overlap.
+- **Status:** `pending → approved | rejected`, and `pending | approved → cancelled`.
+  - Rejecting, and cancelling approved leave, need a reason, which the person can read.
+  - The person can withdraw a waiting request, or approved leave until the day it starts. After that only an admin can cancel it.
+- **Reasons can be medical.** Only the person and admins with `manage_leave` can read requests. Registers show only that a student is on leave, and notifications and the change log leave the reason out (the request keeps its own history: who decided and when).
+- **Approved student leave makes absences excused, nothing else.** Someone who attends anyway is present or late.
+  - On approval, existing absences on those days become `excused` (source `admin`, audited). Records excluded from metrics stay as they are.
+  - Later, an absence is recorded as `excused` whether it comes from a teacher, from "mark the rest absent" or from the finalizer. Only an admin who marks that student `absent` explicitly overrules the leave.
+  - Such a record points to the leave (`leave_request_id`). A teacher's "absent" that becomes `excused` still marks the class as held.
+  - Cancelling approved leave turns exactly the records that point to it back into `absent`. Records an admin excused by hand, or corrected since, stay.
+- **Teacher leave changes nothing in attendance.** The admin sees which classes fall on those days; each class still has to be cancelled or taken by someone else.
+- **Notifications:** admins with `manage_leave` hear about new requests; the person hears about the decision and a cancellation by an admin.
+- **Locking:** a decision locks the request, then the classes on its days, so a register or finalizer running at the same time can't miss it.
 
 ## 6. Automatic absences (the finalizer, `auto_absent_service.run()`)
 - **Which sessions it finalizes:**
@@ -156,13 +174,13 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - `end + finalize_grace ≤ now`.
 
   Lookback only limits how far back sessions are *created*. Every eligible held session gets finalized.
-- **What it does to each session**, in one transaction per session: every enrolled student without a record gets an `absent` row with `source = system_auto`, `method = other`, `location = AUTO_ABSENT_SYSTEM`. It then writes one `finalize` audit row and sets `finalized_at`.
+- **What it does to each session**, in one transaction per session: every enrolled student without a record gets an `absent` row with `source = system_auto`, `method = other`, `location = AUTO_ABSENT_SYSTEM`. Students on approved leave get `excused` instead, without the location (§5b). It then writes one `finalize` audit row and sets `finalized_at`.
 - **Who is enrolled:** active users who were in the cohort on the session date (§3a), where `enrollment_start = coalesce(enrolled_on, created_at at local time)`.
 - **Sessions nobody took attendance for (`scheduled`) are never auto-absented.**
 - **Low turnout goes to review.** One student's check-in makes a session `held`, so it must not mark the whole class absent on its own. The finalizer sets `review_required` (reason starts with `Low turnout:`, audited as `review_flagged`) and writes no absences when all of these hold:
   - the register was not submitted;
   - every record on the session comes from student face check-in;
-  - fewer than `low_turnout_review_percentage` % of the enrolled students have a record.
+  - fewer than `low_turnout_review_percentage` % of the enrolled students have a record. Students on approved leave without a record aren't counted.
 
   It is resolved by submitting the register, by an admin keeping the session (`clear-review`; it is not flagged again), or by cancelling it as not held. After the first two, the next run adds the absences. Submitting the register never clears a calendar review flag.
 - **Concurrency:** the whole run holds `pg_try_advisory_lock` on a dedicated connection that is released in `finally`. A concurrent run returns `skipped`. A `job_runs` row is written only when the lock was acquired or the run failed.
@@ -207,7 +225,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Who teaches a class comes from the timetable of the term the date belongs to. A teacher sees the students of the cohorts they teach in the current term; between terms, of the term that just ended and the next one (`teaching_term_ids`). Older timetables give no access.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
-- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal; what they can change depends on their permissions:
+- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except leave requests, administrators and the change log); what they can change depends on their permissions:
 
   | Permission | Allows |
   |---|---|
@@ -215,6 +233,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_teachers` | Teachers, their class assignments, their password reset |
   | `manage_academics` | Faculties, subjects, timetables, terms, calendar events |
   | `manage_attendance` | Registers, corrections, exclusions, cancelling and make-ups, automatic absences |
+  | `manage_leave` | Reading and deciding on leave requests |
   | `manage_results` | Entering, publishing and sending back marks; grading rules |
   | `manage_exams` | Exam timetable, exam rooms, deciding who may sit |
   | `manage_settings` | Attendance policy and bands, face policy |

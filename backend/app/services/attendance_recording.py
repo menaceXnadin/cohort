@@ -25,6 +25,8 @@ Who may write what (Rule §6.3 + §13.8):
   (present if ``now <= start + late_after`` else late); never overwrites (``already_recorded``).
 * teacher: sessions they own, not future, not cancelled, enrolled students, within
   ``teacher_edit_window_days``; present/late/absent (``excused`` is admin-only).
+* approved leave (Rule §5b): a student who is absent on approved leave is recorded ``excused`` and
+  linked to the leave (``leave_request_id``), whoever records it; only an admin can insist on ``absent``.
 * admin: any session, not future, not cancelled.
 * Reasons are required ONLY for: changing a ``student_face`` record's status; ``excused``;
   an admin overriding a ``teacher`` record; any edit after the teacher window (admin only).
@@ -37,7 +39,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Optional, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.core.clock import app_now
 from app.models import (
@@ -47,8 +49,10 @@ from app.models import (
     AttendanceStatus,
     AuditAction,
     ClassSession,
+    LeaveRequest,
     SessionKind,
     SessionStatus,
+    Student,
     User,
 )
 from app.services.attendance_policy import AttendancePolicy, get_attendance_policy
@@ -67,6 +71,7 @@ from app.services.class_sessions import (
     mark_submitted,
     session_end_at,
     session_is_not_future,
+    session_leaves,
     session_roster_ids,
     session_start_at,
     time_slot_label,
@@ -82,6 +87,7 @@ VALID_WRITE_STATUSES = ("present", "late", "absent", "excused")
 #: write by a teacher/admin supersedes them, so the write clears the flag.
 PROVENANCE_EXCLUSIONS = frozenset({"legacy_unheld_session", "recorded_before_class"})
 AUTO_ABSENT_LOCATION = "AUTO_ABSENT_SYSTEM"
+ON_LEAVE_NOTE = "On approved leave"
 
 ACTION_CREATE = "create"
 ACTION_UPDATE = "update"
@@ -232,12 +238,14 @@ def plan_entry(
     existing_exclusion_reason: Optional[str],
     within_window: bool,
     reason: Optional[str],
+    on_leave: bool = False,
 ) -> EntryPlan:
     """Validate one teacher/admin entry (Rule §6.3, §13.8). Pure.
 
     ``existing_exclusion_reason`` is the record's ``exclusion_reason`` only when it is currently
     excluded from metrics. A same-status write is ``unchanged`` unless the record is excluded for
     a provenance reason (then it is re-attested as an ``update`` that clears the exclusion).
+    ``on_leave`` = ``excused`` because of approved leave, which is a teacher's to record and reason enough.
     """
     status = normalize_status(status)
     reason = (reason or "").strip() or None
@@ -249,17 +257,18 @@ def plan_entry(
         return err("invalid_status", "Status must be one of present, late, absent, excused")
     if not enrolled:
         return err("not_enrolled", "Student is not enrolled in this class session")
-    if status == "excused" and actor_role != "admin":
+    if status == "excused" and actor_role != "admin" and not on_leave:
         return err("excused_admin_only", "Only an admin can record an excused absence")
+    judged = "absent" if on_leave else status
     if existing_status is None:
         action, changes = ACTION_CREATE, True
-        needs = reason_required(actor_role, None, status, within_window)
+        needs = reason_required(actor_role, None, judged, within_window)
     else:
         changes = existing_status != status
         if not changes and existing_exclusion_reason not in PROVENANCE_EXCLUSIONS:
             return EntryPlan(student_id, status, ACTION_UNCHANGED, reason=reason)
         action = ACTION_UPDATE
-        needs = reason_required(actor_role, existing_source, status, within_window, status_changes=changes)
+        needs = reason_required(actor_role, existing_source, judged, within_window, status_changes=changes)
     if needs and not reason:
         return err("reason_required", "A reason is required for this change")
     return EntryPlan(student_id, status, action, reason=reason, status_changes=changes)
@@ -301,16 +310,18 @@ async def _session_records(db, session_id: int) -> dict[int, AttendanceRecord]:
     return {r.student_id: r for r in rows}
 
 
-def _apply_update(rec: AttendanceRecord, *, status: str, source: str, actor_id: Optional[int], reason: Optional[str]) -> None:
+def _apply_update(rec: AttendanceRecord, *, status: str, source: str, actor_id: Optional[int], reason: Optional[str],
+                  leave_id: Optional[int] = None) -> None:
     rec.status = AttendanceStatus(status)
     rec.source = source
     rec.method = AttendanceMethod(method_for_source(source))
     rec.marked_by = actor_id
+    rec.leave_request_id = leave_id
     if source != AttendanceSource.system_auto and rec.location == AUTO_ABSENT_LOCATION:
         rec.location = None  # never leave auto-absent provenance on a human decision (Rule §6.3)
     if source != AttendanceSource.student_face:
         rec.confidence_score = None
-    rec.notes = reason or f"Recorded by {source}"
+    rec.notes = reason or (ON_LEAVE_NOTE if leave_id else f"Recorded by {source}")
 
 
 # ============================================================================ teacher / admin writes
@@ -376,13 +387,18 @@ async def record_attendance(
 
     roster = await session_roster_ids(db, session)
     existing = await _session_records(db, session.id)
+    leaves = await session_leaves(db, session)
+    absent_on_leave: set[int] = set()  # asked for as absent, recorded as excused
 
     errors: list[dict[str, Any]] = []
     plans: list[EntryPlan] = []
     seen: set[int] = set()
 
-    def plan_for(student_id: int, status: Any, entry_reason: Optional[str]) -> EntryPlan:
+    def plan_for(student_id: int, status: Any, entry_reason: Optional[str], *, remaining: bool = False) -> EntryPlan:
         rec = existing.get(student_id)
+        if student_id in leaves and normalize_status(status) == "absent" and (role == "teacher" or remaining):
+            status = "excused"
+            absent_on_leave.add(student_id)
         return plan_entry(
             student_id=student_id,
             actor_role=role,
@@ -393,6 +409,7 @@ async def record_attendance(
             existing_exclusion_reason=(rec.exclusion_reason if rec is not None and rec.excluded_from_metrics else None),
             within_window=in_window,
             reason=entry_reason or reason,
+            on_leave=student_id in leaves and normalize_status(status) == "excused",
         )
 
     for e in entries:
@@ -416,7 +433,7 @@ async def record_attendance(
             rec = existing.get(sid)
             if rec is not None and not (rec.excluded_from_metrics and rec.exclusion_reason == "legacy_unheld_session"):
                 continue
-            p = plan_for(sid, "absent", None)
+            p = plan_for(sid, "absent", None, remaining=True)
             if p.ok:
                 plans.append(p)
             else:
@@ -427,7 +444,7 @@ async def record_attendance(
                           http_status=422, details={"errors": errors, "session_id": session.id})
 
     writes = [p for p in plans if p.action in (ACTION_CREATE, ACTION_UPDATE)]
-    writes_held_status = any(p.status in HELD_STATUSES for p in writes)
+    writes_held_status = any(p.status in HELD_STATUSES or p.student_id in absent_on_leave for p in writes)
     if requires_confirm_held(
         session_status=session.status,
         submit=submit,
@@ -436,7 +453,7 @@ async def record_attendance(
         confirm_held=confirm_held,
     ):
         with_record = set(existing) | {p.student_id for p in writes if p.action == ACTION_CREATE}
-        missing = len(roster - with_record)
+        missing = len(roster - with_record - set(leaves))
         raise DomainError(
             "confirm_held",
             f"Recording this marks the class as held; {missing} student(s) without a record will be marked absent automatically",
@@ -449,6 +466,7 @@ async def record_attendance(
     pending_audit: list[tuple[AttendanceRecord, EntryPlan, Optional[str], Optional[str], Optional[str]]] = []
     for p in plans:
         rec = existing.get(p.student_id)
+        leave_id = leaves.get(p.student_id) if p.status == "excused" else None
         if p.action == ACTION_UNCHANGED:
             result.unchanged += 1
             result.statuses[p.student_id] = p.status
@@ -466,7 +484,8 @@ async def record_attendance(
                 method=AttendanceMethod(method_for_source(source)),
                 source=source,
                 marked_by=actor_id,
-                notes=p.reason or f"Recorded by {source}",
+                notes=p.reason or (ON_LEAVE_NOTE if leave_id else f"Recorded by {source}"),
+                leave_request_id=leave_id,
                 excluded_from_metrics=False,
             )
             db.add(rec)
@@ -475,7 +494,7 @@ async def record_attendance(
         else:
             old_status, old_source = _record_status(rec), rec.source
             cleared = rec.exclusion_reason if (rec.excluded_from_metrics and rec.exclusion_reason in PROVENANCE_EXCLUSIONS) else None
-            _apply_update(rec, status=p.status, source=source, actor_id=actor_id, reason=p.reason)
+            _apply_update(rec, status=p.status, source=source, actor_id=actor_id, reason=p.reason, leave_id=leave_id)
             if cleared:
                 rec.excluded_from_metrics = False
                 rec.exclusion_reason = None
@@ -488,6 +507,8 @@ async def record_attendance(
         ctx = {"session_id": session.id, "method": method_for_source(source), "submit": submit}
         if cleared:
             ctx["cleared_exclusion"] = cleared
+        if rec.leave_request_id:
+            ctx["leave_request_id"] = rec.leave_request_id
         if context:
             ctx.update(context)
         add_audit(
@@ -660,6 +681,42 @@ async def student_self_checkin(
     await db.flush()
     return RecordResult(session_id=session.id, created=1, statuses={student.id: status}, record_ids={student.id: rec.id},
                         session_status=session.status, held_transition=held, source=source)
+
+
+# ============================================================================ approved leave (§5b)
+
+
+async def apply_leave(db, *, leave: LeaveRequest, actor: Any) -> int:
+    """Make the records of a student agree with ``leave``, whose new status is already flushed:
+    approved -> their absences on its days become excused; otherwise -> what it excused is an absence
+    again. Present, late and hand-excused records stay. Later classes follow the leave when they are
+    recorded or finalized. Returns the number of changed records. Flushes; the caller commits."""
+    approved = leave.status == "approved"
+    r, s = AttendanceRecord, ClassSession
+    cohort = (await db.execute(select(Student.faculty_id, Student.semester).where(Student.id == leave.student_id))).one()
+    own = select(r.session_id).where(r.student_id == leave.student_id, r.date.between(leave.start_date, leave.end_date),
+                                     r.session_id.isnot(None))
+    # Same order and lock as every other writer, so a class recorded or finalized meanwhile isn't missed.
+    await db.execute(
+        select(s.id).where(s.session_date.between(leave.start_date, leave.end_date),
+                           or_(and_(s.faculty_id == cohort.faculty_id, s.semester == cohort.semester), s.id.in_(own)))
+        .order_by(s.id).with_for_update())
+    where = ([r.status == AttendanceStatus.absent, r.excluded_from_metrics.is_(False),
+              r.date.between(leave.start_date, leave.end_date), r.session_id.isnot(None)]
+             if approved else [r.leave_request_id == leave.id])
+    records = (await db.execute(select(r).where(r.student_id == leave.student_id, *where).order_by(r.id)
+                                .execution_options(populate_existing=True))).scalars().all()
+    source, actor_id = AttendanceSource.admin.value, actor_user_id(actor)
+    reason = ON_LEAVE_NOTE if approved else "The leave was cancelled"
+    for rec in records:
+        old_status, old_source = _record_status(rec), rec.source
+        _apply_update(rec, status="excused" if approved else "absent", source=source, actor_id=actor_id, reason=reason,
+                      leave_id=leave.id if approved else None)
+        add_audit(db, action=AuditAction.update, session_id=rec.session_id, attendance_record_id=rec.id,
+                  student_id=rec.student_id, old_status=old_status, new_status=_record_status(rec), old_source=old_source,
+                  new_source=source, changed_by=actor_id, reason=reason, context={"leave_request_id": leave.id})
+    await db.flush()
+    return len(records)
 
 
 # ============================================================================ metrics exclusion (§13.5)

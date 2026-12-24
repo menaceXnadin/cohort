@@ -231,8 +231,9 @@ const SessionRegister: React.FC<SessionRegisterProps> = ({
         if (isOffRoster(s)) return;
         const current = prev[s.student_id] ?? s.status;
         if (onlyUnmarked && current) return;
-        if (status === s.status) delete next[s.student_id];
-        else next[s.student_id] = status;
+        const mark = status === 'absent' && s.on_leave ? 'excused' : status;
+        if (mark === s.status) delete next[s.student_id];
+        else next[s.student_id] = mark;
       });
       return next;
     });
@@ -241,8 +242,8 @@ const SessionRegister: React.FC<SessionRegisterProps> = ({
   const needsReasonHint = useMemo(
     () =>
       changedEntries.some((e) => {
-        if (e.status === 'excused') return true;
         const original = students.find((s) => s.student_id === e.student_id);
+        if (e.status === 'excused' && !original?.on_leave) return true;
         return original?.source === 'student_face' || original?.source === 'teacher';
       }),
     [changedEntries, students]
@@ -530,6 +531,7 @@ const SessionRegister: React.FC<SessionRegisterProps> = ({
                             </p>
                             <p className="font-mono text-caption text-text-muted">
                               {s.student_number}
+                              {s.on_leave && <span className="ml-2 font-sans text-status-info">· On leave</span>}
                               {isOffRoster(s) && <span className="ml-2 font-sans">· Not on this session's roster</span>}
                             </p>
                             {rowError && (
