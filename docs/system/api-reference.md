@@ -388,7 +388,7 @@ Event sub-sessions (`event_sessions`) are not class sessions (`class_sessions`).
 |---|---|---|---|
 | GET | /admin/semester-config/ | admin | All terms, newest first (`active_only?`), with computed `is_current`, `state`, plus `timetable_slots` (active rows) and `timetable_in_use` |
 | GET | /admin/semester-config/current | admin | Term containing today, else 404 `{detail, term_state}` |
-| GET | /admin/semester-config/readiness | admin | What is missing before classes stop: `{items: [{issue, term, days}]}`, empty when nothing is. `no_timetable`: `term` has no classes, `days` until it starts. `no_term`: nothing follows `term`, `days` until it ends; both null if there was never a term. `days` is negative once past |
+| GET | /admin/semester-config/readiness | admin | What is missing before classes stop: `{items: [{issue, term, days}]}`, empty when nothing is. `no_timetable`: `term` has no classes, `days` until it starts. `faculties_without_timetable`: the same when only some faculties with students have classes; adds `faculty_count` and up to 3 `faculty_names`. `no_term`: nothing follows `term`, `days` until it ends; both null if there was never a term. `days` is negative once past |
 | GET | /admin/semester-config/validate/dates | admin | Advisory check (`start_date, end_date, exclude_id?`) |
 | GET | /admin/semester-config/{config_id} | admin | One term |
 | POST | /admin/semester-config/ | admin | Create (201) |

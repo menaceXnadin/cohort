@@ -307,12 +307,15 @@ export interface SemesterConfig {
 
 /** Something to set up before classes stop (`GET /admin/semester-config/readiness`). */
 export interface TermReadinessItem {
-  /** `no_timetable`: `term` has no classes. `no_term`: nothing follows `term`. */
-  issue: 'no_term' | 'no_timetable';
+  /** `no_timetable`: `term` has no classes. `faculties_without_timetable`: only some faculties have. `no_term`: nothing follows `term`. */
+  issue: 'no_term' | 'no_timetable' | 'faculties_without_timetable';
   /** Null when there has never been a term. */
   term: TermSummary | null;
-  /** Days until `term` starts (`no_timetable`) or ends (`no_term`); negative once it has. */
+  /** Days until `term` ends (`no_term`) or starts (the others); negative once it has. */
   days: number | null;
+  /** `faculties_without_timetable` only: how many, and the names of the first few. */
+  faculty_count?: number;
+  faculty_names?: string[];
 }
 
 export interface TimetableCopyResult {

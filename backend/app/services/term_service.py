@@ -28,6 +28,7 @@ TERM_WRITE_LOCK_KEY = 815_200_002
 
 #: How long before a term ends or starts admins are reminded of what is missing (Rule §3).
 READINESS_LEAD_DAYS = 30
+MAX_FACULTIES_NAMED = 3
 
 ACADEMIC_YEAR_MIN = 2000
 ACADEMIC_YEAR_MAX = 2100
@@ -169,23 +170,35 @@ def compute_term_state(terms: Iterable[Term], d: date) -> str:
     return TERM_STATE_BETWEEN if terms else TERM_STATE_NONE
 
 
-def term_readiness(terms: Iterable[Term], slots: dict[int, int], today: date) -> list[dict[str, Any]]:
-    """What an admin must still set up so classes don't stop (Rule §3). ``slots`` counts the active
-    timetable slots per term id. Each item is ``{issue, term, days}``:
+def term_readiness(
+    terms: Iterable[Term], timetabled: dict[int, set[int]], faculties: dict[int, str], today: date
+) -> list[dict[str, Any]]:
+    """What an admin must still set up so classes don't stop (Rule §3). ``timetabled``: the faculties
+    with active timetable slots per term id; ``faculties``: names of the faculties with students, by
+    id. Each item is ``{issue, term, days}``:
 
     * ``no_timetable``: ``term`` is running or starts within ``READINESS_LEAD_DAYS`` and has no
       classes; ``days`` until it starts.
+    * ``faculties_without_timetable``: the same for a term where only some faculties have classes.
+      Adds ``faculty_count`` and the first ``MAX_FACULTIES_NAMED`` ``faculty_names``.
     * ``no_term``: nothing follows ``term``, which has ended or ends within ``READINESS_LEAD_DAYS``;
       ``days`` until it ends. ``term`` and ``days`` are null when there has never been a term.
     """
     terms = [t for t in terms if t.is_active]
     current = term_for_date(terms, today)
     upcoming = min((t for t in terms if t.start_date > today), key=lambda t: (t.start_date, t.id or 0), default=None)
-    items = [
-        {"issue": "no_timetable", "term": t.summary(), "days": (t.start_date - today).days}
-        for t in (current, upcoming)
-        if t is not None and (t.start_date - today).days <= READINESS_LEAD_DAYS and not slots.get(t.id)
-    ]
+    items: list[dict[str, Any]] = []
+    for t in (current, upcoming):
+        if t is None or (t.start_date - today).days > READINESS_LEAD_DAYS:
+            continue
+        item = {"term": t.summary(), "days": (t.start_date - today).days}
+        done = timetabled.get(t.id)
+        missing = sorted(name for id_, name in faculties.items() if id_ not in (done or ()))
+        if not done:
+            items.append({"issue": "no_timetable", **item})
+        elif missing:
+            items.append({"issue": "faculties_without_timetable", **item, "faculty_count": len(missing),
+                          "faculty_names": missing[:MAX_FACULTIES_NAMED]})
     if upcoming is None:
         last = reporting_term(terms, today)
         days = (last.end_date - today).days if last else None
@@ -302,7 +315,19 @@ async def timetable_slot_counts(db) -> dict[int, int]:
 
 async def get_term_readiness(db) -> list[dict[str, Any]]:
     """Rule §3: :func:`term_readiness` for today."""
-    return term_readiness(await load_terms(db), await timetable_slot_counts(db), app_today())
+    from sqlalchemy import exists, select
+
+    from app.models import ClassSchedule, Faculty, Student, User
+
+    timetabled: dict[int, set[int]] = {}
+    for term_id, faculty_id in await db.execute(
+        select(ClassSchedule.term_id, ClassSchedule.faculty_id).where(ClassSchedule.is_active.isnot(False)).distinct()
+    ):
+        timetabled.setdefault(term_id, set()).add(faculty_id)
+    has_students = exists().where(Student.faculty_id == Faculty.id, Student.graduated_on.is_(None),
+                                  User.id == Student.user_id, User.is_active.is_(True))
+    faculties = dict((await db.execute(select(Faculty.id, Faculty.name).where(has_students))).tuples().all())
+    return term_readiness(await load_terms(db), timetabled, faculties, app_today())
 
 
 async def teaching_term_ids(db) -> list[int]:

@@ -113,6 +113,31 @@ async def test_readiness_says_what_is_missing_before_classes_stop(client, db, fa
     assert await missing(datetime(2026, 1, 20, 9)) == [("no_timetable", spring.id, 13)]
 
 
+async def test_readiness_names_the_faculties_a_timetable_leaves_out(client, db, factory, terms, auth_headers, frozen_now):
+    frozen_now(datetime(2025, 8, 20, 9))
+    h = auth_headers(terms.admin)
+    await factory.faculty(name="Empty")  # no students, so nothing to set up
+    removed, law = await factory.faculty(name="Removed"), await factory.faculty(name="Law")
+    gone = await factory.student(faculty=removed, semester=1, enrolled_on=date(2025, 1, 1))
+    (await db.get(User, gone.user.id)).is_active = False
+    await factory.student(faculty=law, semester=1, enrolled_on=date(2025, 1, 1))
+    await factory.class_schedule(subject=terms.subject, faculty=terms.faculty, day_of_week="MONDAY",
+                                 start_time="09:00", end_time="10:00", term=terms.autumn)
+    await db.commit()
+
+    async def items():
+        return (await client.get("/api/admin/semester-config/readiness", headers=h)).json()["items"]
+
+    [item] = await items()
+    assert (item["issue"], item["term"]["id"], item["days"]) == ("faculties_without_timetable", terms.autumn.id, 12)
+    assert (item["faculty_count"], item["faculty_names"]) == (1, ["Law"])
+
+    await factory.class_schedule(subject=terms.subject, faculty=law, day_of_week="MONDAY",
+                                 start_time="09:00", end_time="10:00", term=terms.autumn)
+    await db.commit()
+    assert await items() == []
+
+
 async def test_readiness_without_any_term_and_for_admins_only(client, factory, auth_headers):
     url = "/api/admin/semester-config/readiness"
     assert (await client.get(url, headers=auth_headers(await factory.admin()))).json() == {

@@ -12,9 +12,20 @@ import { hasPermission } from '@/lib/permissions';
 const date = (value: string) => formatDateLabel(value, { month: 'short', day: 'numeric', year: 'numeric' });
 const inDays = (days: number) => (days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`);
 
-const describe = ({ issue, term, days }: TermReadinessItem): { title: string; text: string } => {
+const describe = ({ issue, term, days, faculty_names: names = [], faculty_count: count = names.length }: TermReadinessItem): { title: string; text: string } => {
   if (!term || days === null) {
     return { title: 'No term has been set up.', text: 'There are no classes or check-ins until you add one.' };
+  }
+  if (issue === 'faculties_without_timetable') {
+    const more = count - names.length;
+    const list = more > 0 ? [...names, `${more} more`] : names;
+    const faculties = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+    return {
+      title: `${term.name} has no classes for ${faculties}.`,
+      text: days > 0
+        ? `It starts ${inDays(days)} (${date(term.start_date)}). Students there can't check in until you add or copy their classes.`
+        : "It has started, but students there can't check in until you add or copy their classes.",
+    };
   }
   if (issue === 'no_timetable') {
     return days > 0
@@ -55,7 +66,7 @@ const TermReadinessNotice: React.FC = () => {
                 <strong className="font-semibold">{title}</strong> {text}
               </p>
               <Button asChild variant="outline" size="sm" className="shrink-0 self-start sm:self-center">
-                {item.issue === 'no_timetable' ? (
+                {item.issue !== 'no_term' ? (
                   <Link to={`/app/schedules?term=${item.term?.id}`}>Open timetable</Link>
                 ) : (
                   <Link to="/app/admin/semester-configuration">Add a term</Link>
