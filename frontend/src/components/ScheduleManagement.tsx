@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Switch } from './ui/switch';
 import { cn } from '@/lib/utils';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api } from '../integrations/api/client';
 import { Schedule, Subject, Faculty, DayOfWeek } from '../integrations/api/types';
@@ -187,7 +188,8 @@ const ScheduleManagement: React.FC = () => {
     status: 'active', // Default to active to maintain original behavior
   });
   // The term picked here; until then, the one whose timetable is in use.
-  const [termId, setTermId] = useState<number | null>(null);
+  const [params] = useSearchParams();
+  const [termId, setTermId] = useState<number | null>(Number(params.get('term')) || null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
 
   // Pagination state

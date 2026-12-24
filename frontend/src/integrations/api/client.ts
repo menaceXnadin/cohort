@@ -305,6 +305,16 @@ export interface SemesterConfig {
   created_by?: number | null;
 }
 
+/** Something to set up before classes stop (`GET /admin/semester-config/readiness`). */
+export interface TermReadinessItem {
+  /** `no_timetable`: `term` has no classes. `no_term`: nothing follows `term`. */
+  issue: 'no_term' | 'no_timetable';
+  /** Null when there has never been a term. */
+  term: TermSummary | null;
+  /** Days until `term` starts (`no_timetable`) or ends (`no_term`); negative once it has. */
+  days: number | null;
+}
+
 export interface TimetableCopyResult {
   from_term_id: number;
   to_term_id: number;
@@ -2589,6 +2599,10 @@ export const api = {
         throw err;
       }
     },
+
+    /** What is still missing for the current and next term; empty when nothing is. */
+    readiness: async (): Promise<TermReadinessItem[]> =>
+      (await apiRequest('/admin/semester-config/readiness'))?.items ?? [],
 
     get: async (id: number): Promise<SemesterConfig> => apiRequest(`/admin/semester-config/${id}`),
 

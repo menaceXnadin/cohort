@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 #: Advisory lock key serializing term writes (Rule §3.3).
 TERM_WRITE_LOCK_KEY = 815_200_002
 
+#: How long before a term ends or starts admins are reminded of what is missing (Rule §3).
+READINESS_LEAD_DAYS = 30
+
 ACADEMIC_YEAR_MIN = 2000
 ACADEMIC_YEAR_MAX = 2100
 
@@ -166,6 +169,31 @@ def compute_term_state(terms: Iterable[Term], d: date) -> str:
     return TERM_STATE_BETWEEN if terms else TERM_STATE_NONE
 
 
+def term_readiness(terms: Iterable[Term], slots: dict[int, int], today: date) -> list[dict[str, Any]]:
+    """What an admin must still set up so classes don't stop (Rule §3). ``slots`` counts the active
+    timetable slots per term id. Each item is ``{issue, term, days}``:
+
+    * ``no_timetable``: ``term`` is running or starts within ``READINESS_LEAD_DAYS`` and has no
+      classes; ``days`` until it starts.
+    * ``no_term``: nothing follows ``term``, which has ended or ends within ``READINESS_LEAD_DAYS``;
+      ``days`` until it ends. ``term`` and ``days`` are null when there has never been a term.
+    """
+    terms = [t for t in terms if t.is_active]
+    current = term_for_date(terms, today)
+    upcoming = min((t for t in terms if t.start_date > today), key=lambda t: (t.start_date, t.id or 0), default=None)
+    items = [
+        {"issue": "no_timetable", "term": t.summary(), "days": (t.start_date - today).days}
+        for t in (current, upcoming)
+        if t is not None and (t.start_date - today).days <= READINESS_LEAD_DAYS and not slots.get(t.id)
+    ]
+    if upcoming is None:
+        last = reporting_term(terms, today)
+        days = (last.end_date - today).days if last else None
+        if days is None or days <= READINESS_LEAD_DAYS:
+            items.append({"issue": "no_term", "term": last.summary() if last else None, "days": days})
+    return items
+
+
 def ranges_overlap(a_start: date, a_end: date, b_start: date, b_end: date) -> bool:
     """Inclusive date ranges overlap."""
     return a_start <= b_end and b_start <= a_end
@@ -259,6 +287,22 @@ async def get_reporting_term(db, d: Optional[date] = None) -> Optional[Term]:
 async def get_timetable_term(db) -> Optional[Term]:
     """Rule §9: the term whose timetable is in use today."""
     return timetable_term(await load_terms(db), app_today())
+
+
+async def timetable_slot_counts(db) -> dict[int, int]:
+    """Active timetable slots per term id; a term without any is left out."""
+    from sqlalchemy import func, select
+
+    from app.models import ClassSchedule
+
+    return dict((await db.execute(
+        select(ClassSchedule.term_id, func.count()).where(ClassSchedule.is_active.isnot(False))
+        .group_by(ClassSchedule.term_id))).tuples().all())
+
+
+async def get_term_readiness(db) -> list[dict[str, Any]]:
+    """Rule §3: :func:`term_readiness` for today."""
+    return term_readiness(await load_terms(db), await timetable_slot_counts(db), app_today())
 
 
 async def teaching_term_ids(db) -> list[int]:
@@ -378,6 +422,10 @@ __all__ = [
     "reporting_term",
     "timetable_term",
     "compute_term_state",
+    "READINESS_LEAD_DAYS",
+    "term_readiness",
+    "timetable_slot_counts",
+    "get_term_readiness",
     "ranges_overlap",
     "validate_term_fields",
     "find_overlapping_terms",

@@ -78,6 +78,48 @@ async def test_term_list_says_which_timetable_is_in_use(client, terms, auth_head
         terms.spring.id: (2, False), terms.autumn.id: (0, True)}
 
 
+async def test_readiness_says_what_is_missing_before_classes_stop(client, db, factory, terms, auth_headers, frozen_now):
+    h = auth_headers(terms.admin)
+
+    async def missing(now):
+        frozen_now(now)
+        res = await client.get("/api/admin/semester-config/readiness", headers=h)
+        assert res.status_code == 200, res.text
+        return [(i["issue"], i["term"] and i["term"]["id"], i["days"]) for i in res.json()["items"]]
+
+    # Autumn (from 1 September) has no classes: said from 30 days before it starts until it gets some.
+    assert await missing(datetime(2025, 8, 1, 9)) == []
+    assert await missing(datetime(2025, 8, 2, 9)) == [("no_timetable", terms.autumn.id, 30)]
+    assert await missing(datetime(2025, 9, 3, 9)) == [("no_timetable", terms.autumn.id, -2)]
+    slot = await factory.class_schedule(subject=terms.subject, faculty=terms.faculty, day_of_week="MONDAY",
+                                        start_time="09:00", end_time="10:00", term=terms.autumn, is_active=False)
+    await db.commit()
+    assert await missing(datetime(2025, 9, 3, 9)) == [("no_timetable", terms.autumn.id, -2)]
+    (await db.get(ClassSchedule, slot.id)).is_active = True
+    await db.commit()
+    assert await missing(datetime(2025, 9, 3, 9)) == []
+
+    # Nothing follows autumn, which ends on 16 January.
+    assert await missing(datetime(2025, 12, 16, 9)) == []
+    assert await missing(datetime(2025, 12, 17, 9)) == [("no_term", terms.autumn.id, 30)]
+    assert await missing(datetime(2026, 1, 20, 9)) == [("no_term", terms.autumn.id, -4)]
+
+    # An inactive term doesn't count; an active one with no classes is the next thing to fix.
+    await factory.term(start_date="2026-02-02", end_date="2026-06-26", is_active=False)
+    await db.commit()
+    assert await missing(datetime(2026, 1, 20, 9)) == [("no_term", terms.autumn.id, -4)]
+    spring = await factory.term(start_date="2026-02-02", end_date="2026-06-26")
+    await db.commit()
+    assert await missing(datetime(2026, 1, 20, 9)) == [("no_timetable", spring.id, 13)]
+
+
+async def test_readiness_without_any_term_and_for_admins_only(client, factory, auth_headers):
+    url = "/api/admin/semester-config/readiness"
+    assert (await client.get(url, headers=auth_headers(await factory.admin()))).json() == {
+        "items": [{"issue": "no_term", "term": None, "days": None}]}
+    assert (await client.get(url, headers=auth_headers(await factory.teacher()))).status_code == 403
+
+
 async def test_create_without_any_term_is_refused(client, factory, auth_headers):
     subject = await factory.subject()
     res = await client.post("/api/schedules", headers=auth_headers(await factory.admin()), json={

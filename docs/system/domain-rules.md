@@ -61,6 +61,7 @@ The boundary between "warning" and "critical" always equals `minimum_percentage`
   - auto-absent does nothing;
   - "today's classes" is empty;
   - metrics report on the most recent past term (`get_reporting_term`).
+- **Admins are reminded before classes stop** (`term_readiness`): from 30 days before the last term ends when no active term follows it, and from 30 days before a term starts, or while it runs, when it has no active timetable slot. A term with even one slot counts as having a timetable.
 - The stored `is_current` column is not authoritative. APIs compute it from dates.
 - Validation on create and update:
   - end must be after start;

@@ -29,7 +29,7 @@ Last updated 2026-12-24, after student import and backups were added (`f20261230
 ## Backend
 - **The server setup has only run on a local computer.** `deploy/` was tested there with a local certificate; a public certificate, real load and an outside monitor are untested. See [deployment.md](deployment.md#before-real-students-use-it).
 - **Email is off and never tested against a real mail provider.** The queue and worker are tested with a fake server. Before turning it on, set the SMTP settings and `FRONTEND_BASE_URL`, then try "Forgot password" with your own account. Teachers' class messages are not emailed.
-- **A new term has no classes until it gets a timetable.** Copy one in Schedules before the term starts; nothing reminds the admin yet.
+- **A new term has no classes until it gets a timetable.** Copy one in Schedules before the term starts. The admin dashboard reminds from 30 days before, but only while the timetable is completely empty: copying a single faculty stops the reminder.
 - **Past terms have no timetable locally.** Rows that existed before `a20261225_timetable_term` were shared by every term and all went to Autumn 2026. Past sessions and attendance are unaffected.
 - **Inactive timetable rows still count** when deciding which cohorts a teacher can see.
 - **Public read endpoints.** `/schedules/today` now requires login; the remaining unauthenticated reads are listed below.

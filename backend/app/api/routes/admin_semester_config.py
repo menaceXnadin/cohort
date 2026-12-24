@@ -26,7 +26,7 @@ from app.api.dependencies import require_admin_role, require_permission
 from app.core import permissions
 from app.core.clock import app_today, utc_now
 from app.core.database import get_db
-from app.models import ClassSchedule, SemesterConfiguration, User
+from app.models import SemesterConfiguration, User
 from app.services import term_service
 from app.services.domain_errors import DomainError
 
@@ -175,9 +175,7 @@ async def get_all_semester_configurations(
     rows = (await db.execute(stmt)).scalars().all()
     today = app_today()
     in_use = await term_service.get_timetable_term(db)
-    slots = dict((await db.execute(
-        select(ClassSchedule.term_id, func.count()).where(ClassSchedule.is_active.isnot(False))
-        .group_by(ClassSchedule.term_id))).all())
+    slots = await term_service.timetable_slot_counts(db)
     return [{**serialize_term(r, today), "timetable_slots": slots.get(r.id, 0),
              "timetable_in_use": in_use is not None and in_use.id == r.id} for r in rows]
 
@@ -198,6 +196,15 @@ async def get_current_semester_configuration(
         return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": message, "term_state": state})
     row = await _get_row(db, current.id)
     return {**serialize_term(row, today), "term_state": term_service.TERM_STATE_ACTIVE}
+
+
+@router.get("/readiness")
+async def get_term_readiness(
+    current_user: User = Depends(require_admin_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """What is missing for classes to go on: a next term, or a term's timetable (Rule §3)."""
+    return {"items": await term_service.get_term_readiness(db)}
 
 
 @router.get("/validate/dates")

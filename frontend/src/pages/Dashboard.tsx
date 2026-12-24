@@ -22,6 +22,7 @@ import {
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts';
 import { Link } from 'react-router-dom';
 import { api, apiClient } from '@/integrations/api/client';
+import TermReadinessNotice from '@/components/TermReadinessNotice';
 import { useAuth } from '@/contexts/useAuth';
 import { useAttendancePolicy } from '@/hooks/useAttendancePolicy';
 import { cn } from '@/lib/utils';
@@ -230,6 +231,8 @@ const Dashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <TermReadinessNotice />
 
       {/* Summary Metrics Strip */}
       <section aria-labelledby="summary-metrics-heading">

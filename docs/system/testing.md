@@ -42,7 +42,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_routes_*.py` | HTTP integration per route group (attendance, teacher, student/face, terms/calendar) |
 | `tests/test_routes_auth.py` | Sign-in sessions, logout, refresh, login throttle, change and reset password |
 | `tests/domain/test_cohort_history.py` | A student who changes class keeps counting in the old one up to that day: class lists, finalizer, unrecorded list, metrics |
-| `tests/test_timetable_terms.py` | One timetable per term: sessions, defaults, copying and clashes, refusals, teacher access |
+| `tests/test_timetable_terms.py` | One timetable per term: sessions, defaults, copying and clashes, refusals, teacher access, the reminder before a term ends or starts |
 | `tests/test_results.py` | Grade and GPA arithmetic, grading rules, marks entry, submit/publish/send back, who may do what, fixed grades after rule changes, change log, delete guards |
 | `tests/test_retakes.py` | Retakes, CGPA, term GPA with retakes, the list of subjects to pass, refusals, cancelling, not on the attendance register, transcript |
 | `tests/test_exams.py` | Exam times, rooms, seats (kept, shared, too few), invigilators, who may sit, publishing and notifications, what students, teachers and invigilators see |
