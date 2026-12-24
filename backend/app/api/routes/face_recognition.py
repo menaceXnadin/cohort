@@ -13,7 +13,6 @@ Enrolment endpoints (``/register-face``, ``/register-face-multi``, ``/enrollment
 import logging
 from typing import Any, List, Optional, Union
 
-import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -25,7 +24,7 @@ from app.core.database import get_db
 from app.models import AttendanceRecord, ChallengePurpose, ClassSession, Student, User
 from app.schemas import AttendanceRecord as AttendanceRecordSchema
 from app.schemas import FaceRecognitionResponse
-from app.services import face_math, face_store
+from app.services import face_gallery, face_math
 from app.services.domain_errors import DomainError, not_found
 from app.services.face_challenges import challenge_payload, create_challenge
 from app.services.face_policy import FacePolicy, get_face_policy
@@ -143,13 +142,14 @@ def _has_multiple_faces(frame: dict) -> bool:
     return int(frame.get("faces_detected") or 0) > 1 and float(frame.get("secondary_face_ratio") or 0.0) > MAX_SECONDARY_FACE_RATIO
 
 
-async def _analyse_single(image: Optional[str], policy: FacePolicy) -> dict[str, Any]:
+async def _analyse_single(db: AsyncSession, image: Optional[str], policy: FacePolicy) -> dict[str, Any]:
     """Quality feedback for one image: ``{state, frame, face, issues, area_percentage, feedback}``.
 
     ``state`` is ``invalid_image`` | ``no_face`` | ``multiple_faces`` | ``ok``.
     """
     if not image:
         return {"state": "invalid_image", "frame": None, "face": None, "issues": [], "feedback": []}
+    await db.commit()  # give the connection back while waiting for the engine
     results = await insightface_service.aprocess_frames([image], with_liveness=False)
     frame = results[0] if results else {"ok": False, "error": "invalid_image", "faces_detected": 0}
     if frame.get("error") == "invalid_image":
@@ -321,7 +321,7 @@ async def verify_face_image(
     """Quality feedback for one image (no matching, nothing stored)."""
     policy = await get_face_policy(db)
     try:
-        a = await _analyse_single(_first_image(request.image_data), policy)
+        a = await _analyse_single(db, _first_image(request.image_data), policy)
     except Exception:
         logger.exception("verify-face failed")
         return {"valid": False, "faces_detected": 0, "message": "Error processing image",
@@ -361,7 +361,7 @@ async def detect_faces_in_image(
     policy = await get_face_policy(db)
     base = {"faces": [], "ready_for_capture": False, "quality_issues": []}
     try:
-        a = await _analyse_single(_first_image(request.image_data), policy)
+        a = await _analyse_single(db, _first_image(request.image_data), policy)
     except Exception:
         logger.exception("detect-faces failed")
         return {**base, "success": False, "message": "Error analyzing face", "faces_detected": 0,
@@ -415,7 +415,7 @@ async def live_face_recognition(
     a match needs ``policy.match_threshold``."""
     policy = await get_face_policy(db)
     try:
-        a = await _analyse_single(request.image_data, policy)
+        a = await _analyse_single(db, request.image_data, policy)
     except Exception:
         logger.exception("live-recognition failed")
         return LiveRecognitionResponse(success=False, message="Error during recognition", student_recognized=False,
@@ -433,32 +433,15 @@ async def live_face_recognition(
         return LiveRecognitionResponse(success=False, message="Face not clear enough for recognition: " + ", ".join(a["issues"]),
                                        student_recognized=False, faces_detected=faces, recognition_quality="poor")
 
-    probe = np.asarray(a["face"]["embedding"], dtype=np.float64).reshape(-1)
-    entries = [(sid, emb) for sid, emb in await face_store.gallery(db, model_id=insightface_service.model_id)
-               if emb is not None and len(emb) == probe.size]
-    active = {}
-    if entries:
-        active = {
-            sid: name for sid, name in (await db.execute(
-                select(Student.id, User.full_name).join(User, Student.user_id == User.id)
-                .where(Student.id.in_({sid for sid, _ in entries}), User.is_active.is_(True))
-            )).all()
-        }
-        entries = [(sid, emb) for sid, emb in entries if sid in active]
-    if not entries:
+    best = await face_gallery.closest_student(db, a["face"]["embedding"], model_id=insightface_service.model_id,
+                                              active_only=True)
+    if best is None:
         return LiveRecognitionResponse(success=False, message="No registered students found", student_recognized=False,
                                        faces_detected=faces, recognition_quality="no_database")
-
-    matrix = np.asarray([emb for _, emb in entries], dtype=np.float64)
-    norms = np.linalg.norm(matrix, axis=1)
-    norms[norms == 0] = 1.0
-    probe_norm = float(np.linalg.norm(probe)) or 1.0
-    sims = (matrix @ probe) / (norms * probe_norm)
-    best = int(np.argmax(sims))
-    best_sim = float(sims[best])
-    best_student = entries[best][0]
+    best_student, best_sim = best
     if best_sim >= policy.match_threshold:
-        name = active.get(best_student)
+        name = (await db.execute(
+            select(User.full_name).join(Student, Student.user_id == User.id).where(Student.id == best_student))).scalar()
         return LiveRecognitionResponse(
             success=True,
             message=f"Recognized: {name}",

@@ -11,8 +11,9 @@ Transactions: unlike the domain services, these two functions **own the transact
 request (the routes only delegate). Every request writes exactly one
 ``face_verification_attempts`` row:
 
-* success -> the attendance write, the challenge consumption and the attempt are committed
-  together;
+* the challenge consumption is committed before the face engine runs, so that no database
+  connection is held while requests queue for it;
+* success -> the attendance write and the attempt are committed together;
 * rejection -> everything is rolled back, then the challenge is re-marked used (when step 5
   was reached; single use whatever the outcome) and the attempt is written and committed.
 
@@ -206,6 +207,9 @@ async def _analyse_frames(db, *, student: Student, frames: list[str], policy: Fa
         raise _reject("invalid_frames",
                       f"Send between {frames_min} and {policy.frames_max} camera frames.",
                       frames_min=frames_min, frames_max=policy.frames_max)
+    # Ends the transaction (a used challenge stays used), which gives the database connection back:
+    # a whole class may wait here, and must not take the connections every other page needs.
+    await db.commit()
     results = await insightface_service.aprocess_frames(frames, with_liveness=liveness)
     attempt.details["frames"] = _frame_details(results)
 

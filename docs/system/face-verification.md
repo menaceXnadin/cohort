@@ -32,6 +32,7 @@ This document is the spec for face enrolment, face check-in, liveness and proof 
   - The score is the mean "real" probability over both models, in `[0, 1]`.
   - `liveness_available` is true only when **both** model files load (`settings.antispoof_model_dir`, empty = `backend/models/anti_spoof`).
 - **Performance** (16-core CPU, 640×480 frame with one face, liveness included): about 150 ms at `det_size` 640 and 105 ms at 320. The old five-model engine took about 350 ms per frame, and 1.8 s on a six-face photo, where the new engine takes 160 ms because it embeds only the largest face. The engine re-creates the two InsightFace ONNX sessions with intra-op spinning disabled; with the default spinning, detection and recognition starve each other's thread pools, which made each frame about 2.5× slower.
+- **Speed of a whole check-in.** The input of the detector fits the frame (640×480, not padded to 640×640), and the faces of one request are recognised in a single model run. On the same laptop CPU, 60 students checking in at once (6 frames each) are done after about 30 seconds, 2 check-ins per second. Measure a server with `python -m scripts.loadtest.face_checkins`.
 
 ## 3. Engine API (`app/services/insightface_service.py`)
 The module exposes the singleton `insightface_service`. Tests replace the whole module with `tests/support/fake_face.py`, so **all model access, liveness included, goes through this singleton**. No other module imports `insightface`, `onnxruntime` or `face_liveness` directly.
@@ -45,7 +46,7 @@ insightface_service.process_frames(frames_b64: list[str], *, with_liveness: bool
 await insightface_service.aprocess_frames(frames_b64, *, with_liveness)                          # same, in a worker thread
 ```
 
-`aprocess_frames` runs `process_frames` through `anyio.to_thread.run_sync` behind a module-level `CapacityLimiter(settings.face_max_concurrency)` (default 2). Routes must use the async variant; they must never call model code on the event loop.
+`aprocess_frames` runs `process_frames` through `anyio.to_thread.run_sync` behind a module-level `CapacityLimiter(settings.face_max_concurrency)` (default 2). Routes must use the async variant; they must never call model code on the event loop. **Commit before calling it**, so that the request holds no database connection while it queues for the engine; otherwise a waiting class uses up the pool and every page hangs.
 
 Each frame result is a dict:
 
@@ -87,7 +88,8 @@ Pure helpers live in **`app/services/face_math.py`** (no model, importable every
 | `services/face_policy.py` | `FacePolicy`, `get_face_policy`, `build_face_policy`, `validation_errors` |
 | `services/face_challenges.py` | `create_challenge`, `challenge_payload`, `consume_challenge` |
 | `services/face_attempts.py` | `record_attempt`, `lockout_status`, `FAILURE_OUTCOMES` |
-| `services/face_store.py` | `load_templates`, `gallery`, `template_summary`, `clear_face_data`, `add_enrollment_event`, `face_fields` |
+| `services/face_gallery.py` | `closest_student`: the 1:N search (§8a) |
+| `services/face_store.py` | `load_templates`, `template_summary`, `clear_face_data`, `add_enrollment_event`, `face_fields` |
 | `services/face_enrollment.py` | Enrolment, deletion and admin reset (§8) |
 | `services/face_verification.py` | Check-in orchestration (§7) |
 | `services/presence_code.py` | Rotating session codes (§9) |
@@ -191,7 +193,7 @@ Order of checks (the first failure wins):
 2. **`no_registered_face`** if the student has no composite template.
 3. **Session:** `find_checkin_session` (existing rules: `between_terms`, `no_session_today`, `not_enrolled`, `session_cancelled`, `window_closed`).
 4. **Presence code**, if required: missing → `presence_code_required`; wrong → `presence_code_invalid` (**failure**).
-5. **Challenge**, if a head turn is required: missing → `challenge_required`; invalid → `challenge_invalid` (**failure**). It's consumed now.
+5. **Challenge**, if a head turn is required: missing → `challenge_required`; invalid → `challenge_invalid` (**failure**). It's consumed now, and committed before the frames are analysed.
 6. **Frames:** fewer than `frames_min` or more than `frames_max` → `invalid_frames`. Run `aprocess_frames(with_liveness=require_liveness)`.
 7. **Quality**, per frame:
    - `invalid_image` or `no_face` on every frame → `no_face_detected`;
@@ -265,6 +267,13 @@ Student payloads (`GET /students`, `GET /students/{id}`): `face_encoding` is **a
 - Liveness with no front-frame scores returns `liveness_unavailable` (503).
 - `DELETE /my-face` is idempotent and never locks out a student who had no face data.
 - The enrolment attempt's `similarity` stores the best duplicate-check score (staff only). Admin reset works from any status; a short reason gives 400 `reason_required`.
+
+## 8a. Who is this? (`face_gallery.closest_student`)
+Used by the duplicate check and staff live recognition.
+- The composites of all registered students (2 KB each, about 100 MB at 50,000) stay in memory. The first search after a start reads them (5 s for 20,000 students, in a thread); later ones take under 0.1 s and only read registrations made since.
+- The 200 closest composites are then compared again, with their templates, as they are in the database at that moment. So deleted, reset or changed faces are never matched from the copy.
+- A template can only match when its student's composite is among those 200. That is safe in practice, because a composite is the average of the same person's templates.
+- Every server process has its own copy; no process needs to be told about changes.
 
 ## 9. Proof of presence
 `app/services/presence_code.py` (pure):

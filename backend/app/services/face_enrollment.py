@@ -47,7 +47,7 @@ from app.models import (
     Student,
     User,
 )
-from app.services import face_attempts, face_challenges, face_math, face_store
+from app.services import face_attempts, face_challenges, face_gallery, face_math, face_store
 from app.services.domain_errors import DomainError
 from app.services.face_policy import FacePolicy, get_face_policy
 from app.services.insightface_service import insightface_service
@@ -273,7 +273,8 @@ async def enroll(db, *, student: Student, images: Optional[Sequence[str]], conse
                  challenge_id: Optional[str], actor_user_id: Optional[int] = None,
                  now: Optional[datetime] = None, ip: Optional[str] = None,
                  policy: Optional[FacePolicy] = None) -> dict[str, Any]:
-    """Enrol ``student``'s face (§8 steps 1-10). Flushes only; the route commits.
+    """Enrol ``student``'s face (§8 steps 1-10). Commits the used challenge
+    before the face engine runs; the route commits the rest.
 
     Returns ``{success: True, message, details: {images_processed, valid_images, poses,
     template_count, model, image_results}}``. Raises :class:`EnrollmentRejected`.
@@ -324,6 +325,7 @@ async def _enroll(db, *, student: Student, images: list[str], consent: Any, chal
         )
 
     # 5. engine + per-frame quality
+    await db.commit()  # keeps the challenge used and gives the connection back while waiting for the engine
     results = await insightface_service.aprocess_frames(images, with_liveness=policy.require_liveness)
     evaluated = evaluate_frames(results, policy)
     valid = [e for e in evaluated if e["valid"]]
@@ -386,14 +388,8 @@ async def _enroll(db, *, student: Student, images: list[str], consent: Any, chal
     composite = face_math.composite_embedding([e["_face"]["embedding"] for e in valid])
 
     # 9. duplicate check against every other enrolled student (1:N)
-    by_student: dict[int, list[list[float]]] = {}
-    for sid, emb in await face_store.gallery(db, model_id=model_id, exclude_student_id=student.id):
-        by_student.setdefault(sid, []).append(emb)
-    best_sid, best_sim = None, 0.0
-    for sid, embs in by_student.items():
-        sim = face_math.best_similarity(embs, composite)
-        if best_sid is None or sim > best_sim:
-            best_sid, best_sim = sid, sim
+    best_sid, best_sim = await face_gallery.closest_student(
+        db, composite, model_id=model_id, exclude_student_id=student.id) or (None, 0.0)
     if best_sid is not None:
         audit.similarity = best_sim
     if best_sid is not None and best_sim >= policy.duplicate_threshold:

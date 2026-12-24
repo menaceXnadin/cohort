@@ -48,6 +48,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `attendance_recording.py` | **The single writer**: `record_attendance` (teacher/admin, register submissions), `student_self_checkin`, `find_checkin_session`, `set_metrics_exclusion`, `apply_leave` (excuses absences, or takes that back); permission, window, reason and `confirm_held` rules; audit rows |
 | `attendance_metrics.py` | **The single percentage implementation**: `compute_student_metrics`, batch helpers, cohort/subject metrics, day statuses, streaks |
 | `auto_absent_service.py` | `run()`: materializes sessions and finalizes held sessions. Uses an advisory lock and writes `job_runs` |
+| `face_gallery.py` | Finds the registered student with the most similar face, from a copy in memory |
 | `student_import.py` | Checks a CSV of students and creates them with set-up links |
 | `backup.py` | `pg_dump` backups, restores and restore tests, used by `app/cli.py` |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |

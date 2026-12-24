@@ -73,5 +73,5 @@ Also let the monitor warn about the certificate's expiry, and watch the free dis
 ## Before real students use it
 - **Face model licence:** `buffalo_l` is for non-commercial research only ([known-issues.md](known-issues.md#face-verification)).
 - **Email:** test it with a real provider, or students must ask an admin for every forgotten password.
-- **Load:** the face engine has not been measured on a server like this.
+- **Load:** check-in speed depends on the CPU. A 16-core laptop does about 2 check-ins per second, so 60 students at once wait up to 30 seconds; expect fewer cores to take proportionally longer. Measure your server with `backend/scripts/loadtest/face_checkins.py`.
 - **Privacy:** get consent for face data and follow the university's rules and the law.

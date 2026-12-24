@@ -186,7 +186,11 @@ class InsightFaceService:
     def _detect(self, image: np.ndarray) -> list[tuple[np.ndarray, float, Optional[np.ndarray]]]:
         """``[(bbox_xyxy, det_score, kps)]`` with ``det_score >= FACE_COUNT_MIN_DET_SCORE``,
         largest first."""
-        bboxes, kpss = self.det_model.detect(image, max_num=0, metric="default")
+        # The input fits the frame (in steps of 32): padding a 4:3 frame to a square costs a third more.
+        size, (h, w) = self.det_size, image.shape[:2]
+        scale = size / max(h, w)
+        fit = tuple(min(size, -(-int(side * scale) // 32) * 32) for side in (w, h))
+        bboxes, kpss = self.det_model.detect(image, input_size=fit, max_num=0, metric="default")
         found = []
         for i in range(bboxes.shape[0]):
             score = float(bboxes[i, 4])
@@ -198,19 +202,28 @@ class InsightFaceService:
 
     def _embed(self, image: np.ndarray, bbox: np.ndarray, score: float, kps: np.ndarray) -> tuple[list[float], float]:
         """``(L2-normalised embedding, raw norm)`` for one detected face."""
-        from insightface.app.common import Face
+        return self._embed_crops([self._align(image, kps)])[0]
 
-        raw = np.asarray(self.rec_model.get(image, Face(bbox=bbox, kps=kps, det_score=score)), dtype=np.float64)
-        norm = float(np.linalg.norm(raw))
-        emb = raw / norm if norm > 0 else raw
-        return emb.tolist(), norm
+    def _align(self, image: np.ndarray, kps: np.ndarray) -> np.ndarray:
+        from insightface.utils import face_align
 
-    def _face_dict(self, image: np.ndarray, bbox: np.ndarray, score: float, kps: Optional[np.ndarray]) -> dict[str, Any]:
+        return face_align.norm_crop(image, landmark=np.asarray(kps), image_size=self.rec_model.input_size[0])
+
+    def _embed_crops(self, crops: list[np.ndarray]) -> list[tuple[list[float], float]]:
+        """``_embed`` for several aligned faces in one model run, which is much faster."""
+        out = []
+        for raw in np.asarray(self.rec_model.get_feat(crops), dtype=np.float64):
+            norm = float(np.linalg.norm(raw))
+            out.append(((raw / norm if norm > 0 else raw).tolist(), norm))
+        return out
+
+    def _face_dict(self, image: np.ndarray, bbox: np.ndarray, score: float, kps: Optional[np.ndarray],
+                   *, embed: bool = True) -> dict[str, Any]:
         h, w = image.shape[:2]
         x1, y1, x2, y2 = (float(v) for v in bbox)
         width, height = x2 - x1, y2 - y1
         kps_list = [[float(p[0]), float(p[1])] for p in kps] if kps is not None else []
-        embedding, norm = self._embed(image, bbox, score, kps) if kps is not None else ([], 0.0)
+        embedding, norm = self._embed(image, bbox, score, kps) if kps is not None and embed else ([], 0.0)
         sharpness, brightness = face_crop_stats(image, bbox)
         return {
             "bbox": [x1, y1, x2, y2],
@@ -230,6 +243,13 @@ class InsightFaceService:
 
     def analyze_image(self, image: np.ndarray, *, with_liveness: bool, index: int = 0) -> dict[str, Any]:
         """Per-frame result (spec §3) for an already decoded BGR image."""
+        result, crop = self._look(image, with_liveness=with_liveness, index=index)
+        if crop is not None:
+            result["face"]["embedding"], result["face"]["embedding_norm"] = self._embed_crops([crop])[0]
+        return result
+
+    def _look(self, image: np.ndarray, *, with_liveness: bool, index: int) -> tuple[dict[str, Any], Optional[np.ndarray]]:
+        """The result without the embedding, and the aligned face to make it from (``None``: no face)."""
         image = downscale(image)
         result: dict[str, Any] = {
             "index": index, "ok": False, "error": None, "faces_detected": 0, "secondary_face_ratio": 0.0,
@@ -239,15 +259,15 @@ class InsightFaceService:
         result["faces_detected"] = len(detections)
         if not detections:
             result["error"] = ERROR_NO_FACE
-            return result
+            return result, None
         bbox, score, kps = detections[0]
         if len(detections) > 1:
             areas = [float((b[2] - b[0]) * (b[3] - b[1])) for b, _, _ in detections[:2]]
             result["secondary_face_ratio"] = areas[1] / areas[0] if areas[0] > 0 else 0.0
-        face = self._face_dict(image, bbox, score, kps)
-        if not face["embedding"]:
+        if kps is None:
             result["error"] = ERROR_NO_FACE
-            return result
+            return result, None
+        face = self._face_dict(image, bbox, score, kps, embed=False)
         result["face"] = face
         result["ok"] = True
         if with_liveness and self.liveness_available:
@@ -255,12 +275,13 @@ class InsightFaceService:
                 result["liveness"] = self._liveness.score(image, face["bbox"])
             except Exception:
                 logger.exception("Anti-spoof scoring failed for frame %d", index)
-        return result
+        return result, self._align(image, kps)
 
     # -- engine API ----------------------------------------------------------------------
     def process_frames(self, frames_b64: list[str], *, with_liveness: bool) -> list[dict[str, Any]]:
         """Decode and analyse every frame (sync, CPU-bound). Never raises for a bad frame."""
-        results = []
+        results: list[dict[str, Any]] = []
+        crops: list[tuple[int, np.ndarray]] = []
         for i, data in enumerate(frames_b64 or []):
             try:
                 image = decode_frame(data)
@@ -270,12 +291,25 @@ class InsightFaceService:
                                 "secondary_face_ratio": 0.0, "image_shape": None, "face": None, "liveness": None})
                 continue
             try:
-                results.append(self.analyze_image(image, with_liveness=with_liveness, index=i))
+                result, crop = self._look(image, with_liveness=with_liveness, index=i)
+                results.append(result)
+                if crop is not None:
+                    crops.append((i, crop))
             except Exception:
                 logger.exception("Face analysis failed for frame %d", i)
                 results.append({"index": i, "ok": False, "error": ERROR_INVALID_IMAGE, "faces_detected": 0,
                                 "secondary_face_ratio": 0.0, "image_shape": [int(image.shape[0]), int(image.shape[1])],
                                 "face": None, "liveness": None})
+        if crops:
+            try:
+                embedded = self._embed_crops([crop for _, crop in crops])
+            except Exception:
+                logger.exception("Face recognition failed")
+                for i, _ in crops:
+                    results[i].update(ok=False, error=ERROR_INVALID_IMAGE, face=None, liveness=None)
+            else:
+                for (i, _), (embedding, norm) in zip(crops, embedded):
+                    results[i]["face"].update(embedding=embedding, embedding_norm=norm)
         return results
 
     async def aprocess_frames(self, frames_b64: list[str], *, with_liveness: bool) -> list[dict[str, Any]]:

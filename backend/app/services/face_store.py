@@ -25,25 +25,6 @@ async def load_templates(db, student: Student, *, model_id: str) -> list[list[fl
     return templates
 
 
-async def gallery(db, *, model_id: str, exclude_student_id: Optional[int] = None) -> list[tuple[int, list[float]]]:
-    """``(student_id, embedding)`` for every enrolled student's composite and templates
-    (1:N search: the enrolment duplicate check and the staff live-recognition tool)."""
-    out: list[tuple[int, list[float]]] = []
-    q = select(Student.id, Student.face_encoding).where(Student.face_encoding.isnot(None))
-    if exclude_student_id is not None:
-        q = q.where(Student.id != exclude_student_id)
-    for sid, enc in (await db.execute(q)).all():
-        if enc:
-            out.append((sid, list(enc)))
-    tq = select(FaceTemplate.student_id, FaceTemplate.embedding).where(FaceTemplate.model == model_id)
-    if exclude_student_id is not None:
-        tq = tq.where(FaceTemplate.student_id != exclude_student_id)
-    for sid, emb in (await db.execute(tq)).all():
-        if emb:
-            out.append((sid, list(emb)))
-    return out
-
-
 async def template_summary(db, student_id: int) -> tuple[int, list[str]]:
     """``(count, poses)`` of the student's stored templates."""
     rows = (await db.execute(

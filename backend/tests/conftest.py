@@ -279,10 +279,12 @@ def frozen_now(app):
 
 @pytest.fixture(autouse=True)
 def _reset_global_state():
-    """Reset process-global state between tests (clock provider, semester override cache)."""
+    """Reset process-global state between tests (clock provider, semester override cache, known faces)."""
     yield
     import sys
 
+    if "app.services.face_gallery" in sys.modules:
+        sys.modules["app.services.face_gallery"].clear()
     if "app.core.clock" in sys.modules:
         reset_clock()
     sem = sys.modules.get("app.services.automatic_semester")

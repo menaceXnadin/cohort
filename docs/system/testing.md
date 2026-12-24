@@ -52,6 +52,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_permissions.py` | Every admin write names a permission (allowlist with reasons), view-only admins, reset links, managing admins |
 | `tests/test_audit_log.py` | Change log: actor, old and new values, deletes, rollbacks, no secrets, filters and paging |
 | `tests/test_routes_access.py` | Who can read what: student and teacher scoping, notes, settings, analytics, notification targeting |
+| `tests/test_face_gallery.py` | 1:N face search follows registrations and deletions; no database connection is held while the engine works |
 | `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, lock-out, attempts log, challenges, presence-code and attempts endpoints |
 | `tests/test_face_enrollment.py` | Enrolment, deletion, admin reset, duplicate and spoof blocking, student payload privacy |
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py` | Pure face helpers, rotating codes, policy parsing and validation |
@@ -100,6 +101,7 @@ These exist only in the local dummy database. When you capture screenshots for t
 
 ## Load testing (`backend/scripts/loadtest/`)
 Not part of pytest; run them by hand to measure the schema and endpoints at university scale.
+- `face_checkins.py` measures a whole class checking in at once: the real engine, a real server process on port 8019 and a throwaway database `attendancedb_load_gw9`. Run it on the hardware you plan to use (`--students 60`); it takes about a minute.
 - `build_load_db.py` builds `attendancedb_load` through the test harness (baseline + migrations) and fills it with about 50,000 students, 600 teachers, 960 subjects, 3,840 weekly slots and one term of class sessions and attendance (~12M records; takes over an hour). Logins use the password `LoadTest123!` (`admin@load.test`, `t<n>@load.test`, `s<n>@load.test`). Run from `backend/`: `venv/Scripts/python.exe -m scripts.loadtest.build_load_db`.
 - `profile_endpoints.py` calls every GET route in-process as admin, teacher and student against that database and reports the time and SQL statement count per request (`--out`, `--only`, `--repeat`, `--flag-ms`, `--flag-sql`).
 - Drop the database when you're done: `DROP DATABASE attendancedb_load`.

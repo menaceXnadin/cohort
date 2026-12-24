@@ -44,6 +44,7 @@ Last updated 2026-12-24, after student import and backups were added (`f20261230
 - **`RecordResult` has no per-student outcome.** Routes derive created/updated/unchanged from a snapshot. Adding `outcomes` to the service would simplify the routes.
 
 ## Face verification
+- **Check-ins wait in line.** The face engine is the limit (about 2 students per second on a 16-core CPU). Several classes starting together share it, and a student only sees "verifying" while waiting. More cores, or a graphics card, are the way to go faster.
 - **Thresholds are uncalibrated defaults.** `match_threshold` 0.45 and `antispoof_threshold` 0.70 have not been tuned on real webcam captures. Anti-spoof scores move a lot with framing (a real crop scored 0.38 at `det_size` 320). Run `backend/scripts/calibrate_face_threshold.py` on labelled photos and adjust the `face_verification` setting before relying on it.
 - **`buffalo_l` is non-commercial.** InsightFace's pretrained models are licensed for non-commercial research only. A commercial deployment needs a licence or another recognition model (and re-enrolment of everyone).
 - **ONNX Runtime spinning.** Two ONNX sessions run back to back were ~2.5× slower with intra-op thread spinning on; the engine re-creates the detection and recognition sessions with spinning off because `FaceAnalysis` doesn't pass session options through. Keep this if you touch the engine.
