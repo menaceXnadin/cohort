@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select, true
+from sqlalchemy import Date, and_, func, literal, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import (
@@ -46,6 +46,7 @@ from app.models import (
     FaceVerificationAttempt,
     SessionStatus,
     Student,
+    StudentCohortPeriod,
     Subject,
     Teacher,
     User,
@@ -72,6 +73,7 @@ from app.services.class_sessions import (
     list_unrecorded_sessions,
     lock_session,
     resolve_session_for,
+    enrollment_start_sql,
     roster_conditions,
     roster_start_sql,
     session_end_at,
@@ -245,18 +247,23 @@ async def _roster_sizes(db: AsyncSession, keys: Iterable[tuple[int, int, date]])
     cohorts = {(f, s) for f, s, _ in keys if f is not None and s is not None}
     if not cohorts:
         return {k: 0 for k in keys}
-    rows = await db.execute(
-        select(Student.faculty_id, Student.semester, roster_start_sql())
-        .join(User, User.id == Student.user_id)
-        .where(
-            or_(*[and_(Student.faculty_id == f, Student.semester == s) for f, s in cohorts]),
-            func.coalesce(User.is_active, True).is_(True),
-        )
+    active = func.coalesce(User.is_active, True).is_(True)
+    period = StudentCohortPeriod
+    days = [d for _, _, d in keys]
+    now_in = select(Student.faculty_id, Student.semester, roster_start_sql(), literal(None, Date)).where(
+        or_(*[and_(Student.faculty_id == f, Student.semester == s) for f, s in cohorts]))
+    was_in = (
+        select(period.faculty_id, period.semester, func.greatest(period.start_date, enrollment_start_sql()), period.end_date)
+        .select_from(period).join(Student, Student.id == period.student_id)
+        .where(or_(*[and_(period.faculty_id == f, period.semester == s) for f, s in cohorts]),
+               period.start_date <= max(days), period.end_date >= min(days))
     )
-    starts: dict[tuple[int, int], list[date]] = {}
-    for f, s, start in rows.all():
-        starts.setdefault((f, s), []).append(start)
-    return {(f, s, d): sum(1 for st in starts.get((f, s), []) if st is None or st <= d) for f, s, d in keys}
+    stays: dict[tuple[int, int], list[tuple[date, Optional[date]]]] = {}
+    for stmt in (now_in, was_in):
+        for f, s, first, last in (await db.execute(stmt.join(User, User.id == Student.user_id).where(active))).all():
+            stays.setdefault((f, s), []).append((first, last))
+    return {(f, s, d): sum(1 for first, last in stays.get((f, s), []) if first <= d and (last is None or d <= last))
+            for f, s, d in keys}
 
 
 async def _serialize_sessions(db: AsyncSession, sessions: list[ClassSession]) -> list[dict[str, Any]]:

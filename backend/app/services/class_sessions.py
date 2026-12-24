@@ -29,9 +29,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import Date, Integer, and_, any_, case, cast, func, literal, or_, select
+from sqlalchemy import Date, Integer, and_, any_, case, cast, func, literal, or_, select, union_all
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import aliased
 
 from app.core.clock import app_now, app_timezone_name, combine_local, local_naive
 from app.models import (
@@ -47,6 +48,7 @@ from app.models import (
     SessionKind,
     SessionStatus,
     Student,
+    StudentCohortPeriod,
     Subject,
     Teacher,
     User,
@@ -299,21 +301,21 @@ def _event_review_reason(ev: EventInfo) -> str:
 # ============================================================================ SQL helpers (Rule §13.7)
 
 
-def enrollment_start_sql():
+def enrollment_start_sql(student: Any = Student):
     """``coalesce(students.enrolled_on, (students.created_at AT TIME ZONE APP_TIMEZONE)::date)``
     (Rule §13.7; the single SQL helper). Students with neither value are treated as enrolled
     since 1900-01-01 (never blocks them)."""
     return func.coalesce(
-        Student.enrolled_on,
-        cast(func.timezone(app_timezone_name(), Student.created_at), Date),
+        student.enrolled_on,
+        cast(func.timezone(app_timezone_name(), student.created_at), Date),
         literal(_MIN_DATE, Date),
     )
 
 
-def roster_start_sql():
+def roster_start_sql(student: Any = Student):
     """``greatest(enrollment_start, coalesce(cohort_since, enrollment_start))`` (Rule §13.7)."""
-    es = enrollment_start_sql()
-    return func.greatest(es, func.coalesce(Student.cohort_since, es))
+    es = enrollment_start_sql(student)
+    return func.greatest(es, func.coalesce(student.cohort_since, es))
 
 
 def session_end_sql():
@@ -322,25 +324,41 @@ def session_end_sql():
 
 
 def roster_conditions(faculty_id: Any, semester: Any, session_date: Any) -> list:
-    """WHERE conditions (needs ``JOIN users``) selecting a session cohort's roster (Rule §13.7)."""
+    """WHERE conditions (needs ``JOIN users``) selecting a session cohort's roster (Rule §13.7):
+    students in the class now, or who were in it on that date (``student_cohort_periods``)."""
+    now_in = aliased(Student)
+    members = union_all(
+        select(now_in.id).where(now_in.faculty_id == faculty_id, now_in.semester == semester,
+                                roster_start_sql(now_in) <= session_date),
+        select(StudentCohortPeriod.student_id).where(*_was_in_class(faculty_id, semester, session_date)),
+    )
     return [
-        Student.faculty_id == faculty_id,
-        Student.semester == semester,
+        Student.id.in_(members),
         func.coalesce(User.is_active, True).is_(True),
-        roster_start_sql() <= session_date,
+        enrollment_start_sql() <= session_date,
     ]
+
+
+def _was_in_class(faculty_id: Any, semester: Any, on: Any) -> list:
+    return [StudentCohortPeriod.faculty_id == faculty_id, StudentCohortPeriod.semester == semester,
+            StudentCohortPeriod.start_date <= on, StudentCohortPeriod.end_date >= on]
 
 
 def cohort_roster_exists_sql():
     """Correlated ``EXISTS``: the session's cohort has an enrolled, active student on its date
     (Rule §13.7 roster rules)."""
-    return (
-        select(Student.id)
+    active = func.coalesce(User.is_active, True).is_(True)
+    now_in = select(Student.id).join(User, User.id == Student.user_id).where(
+        Student.faculty_id == ClassSession.faculty_id, Student.semester == ClassSession.semester,
+        active, roster_start_sql() <= ClassSession.session_date)
+    was_in = (
+        select(StudentCohortPeriod.id)
+        .join(Student, Student.id == StudentCohortPeriod.student_id)
         .join(User, User.id == Student.user_id)
-        .where(*roster_conditions(ClassSession.faculty_id, ClassSession.semester, ClassSession.session_date))
-        .correlate(ClassSession)
-        .exists()
+        .where(*_was_in_class(ClassSession.faculty_id, ClassSession.semester, ClassSession.session_date),
+               active, enrollment_start_sql() <= ClassSession.session_date)
     )
+    return or_(now_in.correlate(ClassSession).exists(), was_in.correlate(ClassSession).exists())
 
 
 def unrecorded_sql(cutoff_local_naive: datetime, tracking_start_date: Optional[date]):
@@ -357,16 +375,29 @@ def unrecorded_sql(cutoff_local_naive: datetime, tracking_start_date: Optional[d
     return and_(*conds)
 
 
-async def cohort_roster_starts(db) -> dict[tuple[int, int], date]:
-    """``{(faculty_id, semester): earliest roster start}`` over enrolled, active students — one
-    grouped query. A cohort has a non-empty roster on ``d`` iff its value is ``<= d``."""
-    rows = await db.execute(
+async def cohort_roster_ranges(db, start: date, end: date) -> dict[tuple[int, int], list[tuple[date, date]]]:
+    """``{(faculty_id, semester): [(first, last), ...]}``: the days in ``[start, end]`` on which the
+    cohort has an enrolled, active student (two grouped queries)."""
+    active = func.coalesce(User.is_active, True).is_(True)
+    out: dict[tuple[int, int], list[tuple[date, date]]] = {}
+    for f, sem, first in (await db.execute(
         select(Student.faculty_id, Student.semester, func.min(roster_start_sql()))
         .join(User, User.id == Student.user_id)
-        .where(Student.faculty_id.isnot(None), func.coalesce(User.is_active, True).is_(True))
+        .where(Student.faculty_id.isnot(None), active)
         .group_by(Student.faculty_id, Student.semester)
-    )
-    return {(f, sem): start for f, sem, start in rows.all()}
+    )).all():
+        out.setdefault((f, sem), []).append((first, end))
+    period = StudentCohortPeriod
+    for f, sem, last, first in (await db.execute(
+        select(period.faculty_id, period.semester, period.end_date,
+               func.min(func.greatest(period.start_date, enrollment_start_sql())))
+        .join(Student, Student.id == period.student_id)
+        .join(User, User.id == Student.user_id)
+        .where(period.start_date <= end, period.end_date >= start, active)
+        .group_by(period.faculty_id, period.semester, period.end_date)
+    )).all():
+        out.setdefault((f, sem), []).append((first, last))
+    return out
 
 
 async def session_roster_ids(db, session: ClassSession) -> set[int]:
@@ -588,19 +619,18 @@ async def materialize_sessions(
     """Materialize every expected session in ``[start, end]`` (Rule §13.1; batch queries).
 
     ``skip_empty_cohorts=True`` (the scheduler's bulk run; coordinator decision) skips cohorts
-    (faculty + semester) with no enrolled, active student on the session date — one grouped
-    roster query per call. Explicit requests (``ensure_sessions_for``) leave it off."""
+    (faculty + semester) with no enrolled, active student on the session date — two grouped
+    roster queries per call. Explicit requests (``ensure_sessions_for``) leave it off."""
     policy = policy or await get_attendance_policy(db)
     expected = await expected_sessions_for_range(
         db, start, end, faculty_id=faculty_id, semester=semester, subject_id=subject_id, policy=policy
     )
     skipped = 0
     if skip_empty_cohorts and expected:
-        starts = await cohort_roster_starts(db)
+        ranges = await cohort_roster_ranges(db, start, end)
         kept = []
         for e in expected:
-            first = starts.get((e.faculty_id, e.semester))
-            if first is not None and first <= e.session_date:
+            if any(first <= e.session_date <= last for first, last in ranges.get((e.faculty_id, e.semester), ())):
                 kept.append(e)
             else:
                 skipped += 1
@@ -1358,7 +1388,7 @@ __all__ = [
     "mark_submitted",
     "cohort_roster_exists_sql",
     "unrecorded_sql",
-    "cohort_roster_starts",
+    "cohort_roster_ranges",
     "UnrecordedPage",
     "list_unrecorded_sessions",
     "count_unrecorded_sessions",

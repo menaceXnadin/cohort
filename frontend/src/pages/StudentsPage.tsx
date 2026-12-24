@@ -611,6 +611,7 @@ const StudentsPage = () => {
           batch: student.batch,
           phone_number: student.phone_number,
           emergency_contact: student.emergency_contact,
+          correct_mistake: student.correct_mistake,
         };
         
         
@@ -623,6 +624,7 @@ const StudentsPage = () => {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['students'] });
+      void queryClient.invalidateQueries({ queryKey: ['class-history'] });
       void refetch(); // Explicitly refetch students data
       setSelectedStudent(undefined);
       setActiveTab('list');

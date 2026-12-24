@@ -548,6 +548,17 @@ export interface FaceAttemptsResponse {
   summary: { total: number; successes: number; failures: number; by_outcome: Record<string, number> };
 }
 
+/** One stay in a class (faculty + semester). `end_date: null` = the current one. */
+export interface ClassPeriod {
+  faculty_id: number | null;
+  faculty_name: string | null;
+  semester: number;
+  start_date: string | null;
+  end_date: string | null;
+  reason: 'moved' | 'promoted' | null;
+  changed_by: string | null;
+}
+
 /** `GET /students/{id}/notes` (staff only). */
 export interface StudentNote {
   id: number;
@@ -1074,6 +1085,10 @@ export const api = {
         face_enrollment_status: (response.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
       } as Student;
     },
+
+    /** The student's classes, the current one first. */
+    classHistory: async (id: string | number): Promise<ClassPeriod[]> =>
+      (await apiRequest(`/students/${id}/class-history`)).periods,
 
     /** Staff notes about a student, newest first (never shown to students). */
     getNotes: async (id: string | number): Promise<StudentNote[]> => {

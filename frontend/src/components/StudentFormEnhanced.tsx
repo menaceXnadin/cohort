@@ -18,6 +18,7 @@ import {
   PersonAdd20Regular,
 } from '@fluentui/react-icons';
 import { api } from '@/integrations/api/client';
+import StudentClassHistory from '@/components/StudentClassHistory';
 import type { Faculty } from '@/integrations/api/types';
 import { cn } from '@/lib/utils';
 
@@ -40,6 +41,8 @@ export interface StudentFormData {
   emergency_contact?: string;
   password?: string;
   confirmPassword?: string;
+  /** The old faculty or semester was never true: fix it without recording a move. */
+  correct_mistake?: boolean;
 }
 
 // Fluent-style native dropdown to match ui/input
@@ -136,6 +139,9 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
     else if (semester === 7 || semester === 8) year = 4;
     setValue('year', year, { shouldValidate: true });
   }, [semester, setValue]);
+
+  const classChanged = !!initialData
+    && (Number(watch('faculty_id')) !== Number(initialData.faculty_id) || Number(semester) !== Number(initialData.semester));
 
   // Watch faculty and batch to generate preview ID
   const watchedFacultyId = watch('faculty_id');
@@ -360,6 +366,19 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                     />
                   </Field>
                 </div>
+
+                {classChanged && (
+                  <div className="rounded-md border border-border-default bg-surface-subtle px-3 py-2.5">
+                    <p className="text-body text-text-primary">
+                      The student changes class today. Attendance in the old class stays on their record.
+                    </p>
+                    <label className="mt-2 flex items-center gap-2 text-body text-text-secondary">
+                      <input type="checkbox" className="accent-brand" {...register('correct_mistake')} disabled={isLoading} />
+                      This only corrects a mistake: they were never in the old class
+                    </label>
+                  </div>
+                )}
+                {initialData?.id && <StudentClassHistory studentId={initialData.id} />}
               </FormSection>
 
               {/* Contact Information Section */}

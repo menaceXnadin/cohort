@@ -267,6 +267,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Notification bell: `components/NotificationCenter.tsx`, the admin's own inbox. Dismiss hides a notification for this user only. Links are opened only if `safeActionUrl` accepts them.
 - Password reset: `AdminGenerateResetLinkPage`. "Generate link" on a request shows the link once; the server can't show it again.
 - Administrators: `pages/AdminsPage.tsx` (key `['admins']`). Add, edit, permissions, deactivate and reactivate.
+- Class history: `components/StudentClassHistory.tsx` (key `['class-history', studentId]`) in the student edit form. When the faculty or semester changes, the form offers "This only corrects a mistake" (`correct_mistake`).
 - Change log: `pages/ChangeLogPage.tsx` (key `['audit-log', filters, q]`). Read-only list with search, area, action and date filters; "Details" shows old and new values (permissions by their label).
 - Also: `LiveMonitoringPage`, `AdminNotificationsPage` (`AdminNotificationCreator`: all students or one faculty; "Also send by email" appears only when the server can send email).
 

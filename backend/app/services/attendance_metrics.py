@@ -54,9 +54,11 @@ from app.services.attendance_policy import (
     get_attendance_policy,
     percentage,
 )
+from app.services.cohort_history import load_stays
 from app.services.class_sessions import (
     enrollment_start_for,
     enrollment_start_sql,
+    roster_conditions,
     finalize_point,
 )
 from app.services.domain_errors import DomainError
@@ -319,12 +321,6 @@ async def _load_student(db, student_id: int) -> Any:
     return row
 
 
-def _roster_start(enrollment_start: Optional[date], cohort_since: Optional[date]) -> Optional[date]:
-    if cohort_since is not None and (enrollment_start is None or cohort_since > enrollment_start):
-        return cohort_since
-    return enrollment_start
-
-
 async def _cohort_session_rows(db, faculty_id, semester, start: date, end: date, subject_id: Optional[int] = None):
     """(subject_id, session_date, end_time, status) of a cohort's sessions in [start, end]."""
     if faculty_id is None or semester is None or end < start:
@@ -408,8 +404,13 @@ async def compute_student_metrics(
             if is_countable(rs, sstatus):
                 day_rows.append((sdate, rs))
 
-        cohort_start = max(window[0], _roster_start(enrollment_start, st.cohort_since) or window[0])
-        for subj, sdate, end_t, sstatus in await _cohort_session_rows(db, st.faculty_id, st.semester, cohort_start, window[1], subject_id):
+        stays = (await load_stays(db, [st], Student.id == student_id, start=window[0], end=window[1]))[student_id]
+        class_rows = []
+        for stay in stays:
+            class_rows += await _cohort_session_rows(
+                db, stay.faculty_id, stay.semester, max(window[0], stay.start or window[0]),
+                min(window[1], stay.end or window[1]), subject_id)
+        for subj, sdate, end_t, sstatus in class_rows:
             cancelled, unrecorded = _session_flags(sstatus, sdate, end_t, now, policy.finalize_grace_minutes,
                                                    policy.tracking_start_date)
             unrecorded = unrecorded and st.is_active is not False  # inactive students are on no roster
@@ -543,11 +544,11 @@ async def _batch_subject_counts(
     policy: AttendancePolicy,
     now: datetime,
 ) -> tuple[TermContext, list, dict[int, dict[int, Counts]]]:
-    """Per-student, per-subject Rule §8 tallies for many students in 6 queries (any count).
+    """Per-student, per-subject Rule §8 tallies for many students in 7 queries (any count).
 
     Same countable definition as :func:`compute_student_metrics` (held session, not excluded,
     term window clipped to ``max(term.start, enrollment_start)`` .. ``min(term.end, as_of)``);
-    cancelled/unrecorded cohort sessions are attributed from ``max(enrollment_start, cohort_since)``.
+    cancelled/unrecorded sessions are attributed for the time the student was in each class.
     """
     ctx = await get_term_context(db, as_of=as_of, term_id=term_id)
     if term is not None:
@@ -588,7 +589,8 @@ async def _batch_subject_counts(
                 if n:
                     bucket.add_record(rstatus, sstatus, n)
 
-    cohorts = {(s.faculty_id, s.semester) for s in students if s.faculty_id is not None}
+    stays = await load_stays(db, students, *scope, start=term_start, end=term_end)
+    cohorts = {(stay.faculty_id, stay.semester) for of_student in stays.values() for stay in of_student}
     if cohorts:
         conds = [and_(ClassSession.faculty_id == f, ClassSession.semester == sem) for f, sem in cohorts]
         sstmt = select(ClassSession.faculty_id, ClassSession.semester, ClassSession.subject_id, ClassSession.session_date,
@@ -601,31 +603,31 @@ async def _batch_subject_counts(
             cancelled, unrecorded = _session_flags(sstatus, sdate, end_t, now, policy.finalize_grace_minutes,
                                                    policy.tracking_start_date)
             by_cohort[(f, sem)].append((subj, sdate, cancelled, unrecorded))
-        # Students of one cohort usually share a roster start: tally each (cohort, roster start,
-        # active) combination once and add the result to every matching student, instead of
-        # walking every cohort session per student (students x sessions).
+        # Students of one cohort usually share the same stay: tally each (stay, active) combination
+        # once and add the result to every matching student, instead of walking every cohort
+        # session per student (students x sessions).
         tallies: dict[tuple, dict[int, tuple[int, int]]] = {}
         for s in students:
-            rs = _roster_start(enrollment_start_for(s.enrolled_on, s.created_at), s.cohort_since)
             active = s.is_active is not False
-            key = (s.faculty_id, s.semester, rs, active)
-            per_subj = tallies.get(key)
-            if per_subj is None:
-                acc: dict[int, list[int]] = {}
-                for subj, sdate, cancelled, unrecorded in by_cohort.get((s.faculty_id, s.semester), ()):
-                    if rs is not None and sdate < rs:
-                        continue
-                    t = acc.setdefault(subj, [0, 0])  # every subject with a cohort session gets a row
-                    if cancelled:
-                        t[0] += 1
-                    elif unrecorded and active:
-                        t[1] += 1
-                per_subj = tallies[key] = {subj: (c, u) for subj, (c, u) in acc.items()}
             student_subjects = by_subject[s.id]
-            for subj, (c, u) in per_subj.items():
-                bucket = student_subjects[subj]
-                bucket.cancelled_sessions += c
-                bucket.unrecorded += u
+            for stay in stays.get(s.id, ()):
+                key = (stay, active)
+                per_subj = tallies.get(key)
+                if per_subj is None:
+                    acc: dict[int, list[int]] = {}
+                    for subj, sdate, cancelled, unrecorded in by_cohort.get((stay.faculty_id, stay.semester), ()):
+                        if not stay.covers(sdate):
+                            continue
+                        t = acc.setdefault(subj, [0, 0])  # every subject with a cohort session gets a row
+                        if cancelled:
+                            t[0] += 1
+                        elif unrecorded and active:
+                            t[1] += 1
+                    per_subj = tallies[key] = {subj: (c, u) for subj, (c, u) in acc.items()}
+                for subj, (c, u) in per_subj.items():
+                    bucket = student_subjects[subj]
+                    bucket.cancelled_sessions += c
+                    bucket.unrecorded += u
     return ctx, students, by_subject
 
 
@@ -810,7 +812,8 @@ async def compute_cohort_subject_metrics(
     policy: Optional[AttendancePolicy] = None,
     now: Optional[datetime] = None,
 ) -> dict[str, Any]:
-    """Rule §8 per-student metrics for one subject of one cohort (teacher analytics), 4 queries.
+    """Rule §8 per-student metrics for one subject of one cohort (teacher analytics), 5 queries.
+    The students are those in the class today, or on the term's last day once it is over.
 
     Returns ``{"subject_id", "faculty_id", "semester", "term", "term_state", "students": [...],
     "aggregate": summary, "sessions": {"held", "unrecorded", "cancelled", "upcoming"}}``.
@@ -827,10 +830,13 @@ async def compute_cohort_subject_metrics(
         "students": [], "aggregate": summarize_counts(Counts(), policy),
         "sessions": {"held": 0, "unrecorded": 0, "cancelled": 0, "upcoming": 0},
     }
+    last_day = min(ctx.term.end_date, as_of) if ctx.term else as_of
+    in_class = roster_conditions(faculty_id, semester, last_day)
     roster = (await db.execute(
-        select(Student.id, Student.student_id, User.full_name, Student.enrolled_on, Student.cohort_since, Student.created_at)
+        select(Student.id, Student.student_id, User.full_name, Student.faculty_id, Student.semester,
+               Student.enrolled_on, Student.cohort_since, Student.created_at)
         .join(User, User.id == Student.user_id)
-        .where(Student.faculty_id == faculty_id, Student.semester == semester, func.coalesce(User.is_active, True).is_(True))
+        .where(*in_class)
         .order_by(User.full_name, Student.id)
     )).all()
     if ctx.term is None:
@@ -857,8 +863,10 @@ async def compute_cohort_subject_metrics(
         for sid, rstatus, sstatus, n in rec_rows:
             counts[sid].add_record(_status_str(rstatus), sstatus, int(n))
     sessions = await _cohort_session_rows(db, faculty_id, semester, start, end, subject_id)
-    starts = [_roster_start(enrollment_start_for(r.enrolled_on, r.created_at), r.cohort_since) for r in roster]
-    roster_first = min((x or date.min) for x in starts) if starts else None
+    stays = await load_stays(db, roster, in_ids(Student.id, counts), start=start, end=max(start, end))
+    here = {r.id: [s for s in stays[r.id] if (s.faculty_id, s.semester) == (faculty_id, semester)] for r in roster}
+    starts = [s.start or date.min for of_student in here.values() for s in of_student]
+    roster_first = min(starts) if starts else None
     flagged: list[tuple[date, bool, bool]] = []
     for _, sdate, end_t, sstatus in sessions:
         cancelled, unrecorded = _session_flags(sstatus, sdate, end_t, now, policy.finalize_grace_minutes,
@@ -877,10 +885,9 @@ async def compute_cohort_subject_metrics(
             flagged.append((sdate, cancelled, unrecorded))
     agg = Counts()
     for r in roster:
-        rs = _roster_start(enrollment_start_for(r.enrolled_on, r.created_at), r.cohort_since)
         c = counts[r.id]
         for sdate, cancelled, unrecorded in flagged:
-            if rs is not None and sdate < rs:
+            if not any(s.covers(sdate) for s in here[r.id]):
                 continue
             if cancelled:
                 c.cancelled_sessions += 1
@@ -926,17 +933,18 @@ async def compute_student_day_statuses(
     policy = policy or await get_attendance_policy(db)
     st = await _load_student(db, student_id)
     enrollment_start = enrollment_start_for(st.enrolled_on, st.created_at)
-    roster_start = _roster_start(enrollment_start, st.cohort_since)
+    stays = (await load_stays(db, [st], Student.id == student_id, start=start, end=end))[student_id]
 
     terms = await load_terms(db)
     events = await load_events(db, start, end, types=None)
     sessions: dict[int, Any] = {}
-    if st.faculty_id is not None:
+    for stay in stays:
         for s in (await db.execute(
             select(ClassSession.id, ClassSession.subject_id, ClassSession.session_date, ClassSession.start_time,
                    ClassSession.end_time, ClassSession.status)
-            .where(ClassSession.faculty_id == st.faculty_id, ClassSession.semester == st.semester,
-                   ClassSession.session_date >= start, ClassSession.session_date <= end)
+            .where(ClassSession.faculty_id == stay.faculty_id, ClassSession.semester == stay.semester,
+                   ClassSession.session_date >= max(start, stay.start or start),
+                   ClassSession.session_date <= min(end, stay.end or end))
         )).all():
             sessions[s.id] = s
     records: dict[int, tuple[str, bool]] = {}
@@ -954,14 +962,13 @@ async def compute_student_day_statuses(
             by_day[sdate].append({"session_id": sid, "subject_id": subj, "start_time": st_t, "end_time": en_t,
                                   "session_status": str(sstatus)})
     for s in sessions.values():
-        if roster_start is not None and s.session_date < roster_start and s.id not in records:
-            continue
         by_day[s.session_date].append({"session_id": s.id, "subject_id": s.subject_id, "start_time": s.start_time,
                                        "end_time": s.end_time, "session_status": str(s.status)})
 
     out: list[dict[str, Any]] = []
     for d in daterange(start, end):
-        info = compute_day_status(d, st.faculty_id, terms, events, policy)
+        faculty_then = next((s.faculty_id for s in stays if s.covers(d)), st.faculty_id)
+        info = compute_day_status(d, faculty_then, terms, events, policy)
         day_sessions = sorted(by_day.get(d, []), key=lambda x: (x["start_time"], x["session_id"]))
         countable: list[str] = []
         evaluated: list[str] = []

@@ -423,3 +423,25 @@ async def test_attendance_policy_update_merges_and_locks_tracking_start(client, 
     for bad in ({"tracking_start_date": None}, {"tracking_start_date": "2020-01-01"}):
         resp = await client.put("/api/system-settings/settings/attendance_policy", headers=h, json={"value": bad})
         assert resp.status_code == 400, resp.text
+
+
+async def test_class_history_and_correcting_a_mistake(client, factory, db, auth_headers, frozen_now):
+    clock = frozen_now(datetime(2027, 2, 3, 9, 0))
+    student = await factory.student(semester=1, enrolled_on=date(2026, 12, 1))
+    other = await factory.student()
+    h = auth_headers(await _admin(factory, db))
+    url = f"/api/students/{student.id}"
+
+    resp = await client.put(url, headers=h, json={"semester": 3, "correct_mistake": True})
+    assert resp.status_code == 200 and resp.json()["semester"] == 3 and resp.json()["cohort_since"] is None
+    clock.set(datetime(2027, 2, 10, 9, 0))
+    assert (await client.put(url, headers=h, json={"semester": 4})).status_code == 200
+
+    resp = await client.get(f"{url}/class-history", headers=auth_headers(student))
+    assert resp.status_code == 200, resp.text
+    assert [(p["semester"], p["start_date"], p["end_date"], p["reason"]) for p in resp.json()["periods"]] == [
+        (4, "2027-02-10", None, None), (3, "2026-12-01", "2027-02-09", "moved")]
+    assert (await client.get(f"{url}/class-history", headers=auth_headers(other))).status_code == 403
+
+    resp = await client.delete(f"/api/faculties/{student.faculty_id}?force=true", headers=h)
+    assert resp.status_code == 409 and resp.json()["detail"]["blockers"]["former_students"] == 1

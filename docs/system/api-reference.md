@@ -134,7 +134,8 @@ superseded; 410 = retired.
 | GET | /students/ | auth | `skip`,`limit` (1–1000). Admin: all. Teacher: only cohorts they teach. Student: only self |
 | GET | /students/{student_id} | auth | One student. Teachers: only cohorts they teach. Students: only their own |
 | POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique |
-| PUT | /students/{student_id} | auth→admin/self | Admin: any field, validated. Student: own contact fields only (phone_number, emergency_contact, profile_image_url). A changed protected field → 403 |
+| PUT | /students/{student_id} | auth→admin/self | Admin: any field, validated. Student: own contact fields only (phone_number, emergency_contact, profile_image_url). A changed protected field → 403. Changing faculty or semester moves the student from today and keeps the old class in their history; `correct_mistake: true` changes it without recording a move |
+| GET | /students/{student_id}/class-history | auth+scope | `{periods: [{faculty_id, faculty_name, semester, start_date, end_date, reason, changed_by}]}`, current class first (`end_date` null) |
 | DELETE | /students/{student_id} | admin | Default deactivates the login. `?hard=true` deletes only when there are no attendance records (409 otherwise) |
 | GET | /students/{student_id}/notes | admin/teacher+scope | Staff notes, newest first (`skip`, `limit` 1–200): `[{id, note, author_name, created_at}]`. Students get 403 |
 | POST | /students/{student_id}/notes | admin/teacher+scope | `{note}` (1–5000 chars) → 201. Notes can't be edited or deleted |

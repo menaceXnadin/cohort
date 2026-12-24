@@ -78,6 +78,14 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 
 `day_status(db, d, faculty_id)` explains a day as instructional, `weekly_off`, `holiday`, `exam` or `between_terms`. Several events on one day are legal, so never use `scalar_one_or_none()` to look up events.
 
+## 3a. Classes and class history (`cohort_history`)
+- A student's current class (cohort) is `students.faculty_id` + `semester`, joined on `max(enrollment_start, cohort_since)`. Finished stays are rows in `student_cohort_periods`, with both dates inclusive.
+- **Moving class** (`move_student`) takes effect today: the old class is kept as a period ending yesterday, and `cohort_since` becomes today. A stay of less than a full day is not kept.
+- **Correcting a mistake** (`correct_mistake: true` on `PUT /students/{id}`) changes the class without recording a move: the old value was never true.
+- **Every class list is for a date.** `roster_conditions(faculty, semester, date)` returns the students in the class now, plus those who were in it on that date. So after a move, last week's register still lists the student, the finalizer still marks them absent there, and sessions of a class everyone has left stay on the unrecorded list.
+- Metrics attribute unrecorded and cancelled sessions per stay. Teacher analytics for a finished term list the class as it was on the term's last day.
+- Moves made before `y20261224_cohort_history` were not recorded.
+
 ## 4. Class sessions (`class_sessions` table and service)
 - **Columns:** `schedule_id` (SET NULL on schedule delete), snapshot columns (`subject_id`, `faculty_id`, `semester`, `term_id`, `session_date`, `start_time`, `end_time`, `teacher_id`), `status`, `kind` (`regular` or `makeup`), `attendance_taken_at`, `submitted_at`/`submitted_by`, `finalized_at`, `cancelled_at`/`cancelled_by`/`cancellation_reason`, `cancelled_by_event_id`, `review_required`/`review_reason`.
 - **Uniqueness:**
@@ -138,7 +146,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 
   Lookback only limits how far back sessions are *created*. Every eligible held session gets finalized.
 - **What it does to each session**, in one transaction per session: every enrolled student without a record gets an `absent` row with `source = system_auto`, `method = other`, `location = AUTO_ABSENT_SYSTEM`. It then writes one `finalize` audit row and sets `finalized_at`.
-- **Who is enrolled:** active users in the cohort (same `faculty_id` and `semester`), with `session_date ≥ max(enrollment_start, cohort_since)`, where `enrollment_start = coalesce(enrolled_on, created_at at local time)`.
+- **Who is enrolled:** active users who were in the cohort on the session date (§3a), where `enrollment_start = coalesce(enrolled_on, created_at at local time)`.
 - **Sessions nobody took attendance for (`scheduled`) are never auto-absented.**
 - **Low turnout goes to review.** One student's check-in makes a session `held`, so it must not mark the whole class absent on its own. The finalizer sets `review_required` (reason starts with `Low turnout:`, audited as `review_flagged`) and writes no absences when all of these hold:
   - the register was not submitted;
@@ -181,7 +189,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Timetable integrity:**
   - end time must be after start time (DB CHECK);
   - no overlapping active slots for the same cohort, classroom or teacher on the same weekday, checked by `find_schedule_conflicts` in `routes/schedules.py`.
-- **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester sets `cohort_since` to today.
+- **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
 - **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal; what they can change depends on their permissions:
 

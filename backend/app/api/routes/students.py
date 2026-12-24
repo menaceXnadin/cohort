@@ -18,7 +18,7 @@ from app.api.dependencies import (
 )
 from app.core import permissions
 from app.core.security import aget_password_hash
-from app.services import audit_log, face_enrollment, face_store
+from app.services import audit_log, cohort_history, face_enrollment, face_store
 from app.services.domain_errors import DomainError
 from app.utils import generate_student_id
 
@@ -272,6 +272,20 @@ async def create_student(
             detail="Failed to create student"
         )
 
+@router.get("/{student_id}/class-history")
+async def get_class_history(
+    student_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The student's classes (faculty + semester): the current one, then earlier ones, newest first."""
+    await resolve_student_scope(current_user, student_id, db)
+    student = await db.get(Student, student_id)
+    if student is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+    return {"periods": await cohort_history.history(db, student)}
+
+
 @router.put("/{student_id}")
 async def update_student(
     student_id: int,
@@ -282,7 +296,9 @@ async def update_student(
     """Update a student.
 
     - Admin: any field, with validation (semester 1-8, year 1-4, batch 2000-2100,
-      existing faculty, unique student_id / email).
+      existing faculty, unique student_id / email). Changing faculty or semester moves the
+      student from today and keeps the old class in their history; with
+      ``correct_mistake: true`` the old value is treated as never true.
     - Student: own profile only, contact fields only (phone_number,
       emergency_contact, profile_image_url). Sending a protected field with a
       *different* value is rejected with 403; unchanged values are ignored.
@@ -425,22 +441,24 @@ async def update_student(
                     raise HTTPException(status_code=400, detail="enrolled_on must be between 2000 and 2100")
                 student.enrolled_on = enrolled_on
 
-        # Rule §13.7: a cohort change (faculty or semester) restarts the roster window today.
-        cohort_changed = (
-            (semester is not None and semester != student.semester)
-            or (faculty is not None and faculty.id != student.faculty_id)
-        )
-        if cohort_changed:
-            student.cohort_since = app_today()
+        # Rule §3a: a class change (faculty or semester) starts today and the old class is remembered,
+        # unless the admin says the old value was simply wrong.
+        new_faculty_id = faculty.id if faculty is not None else student.faculty_id
+        new_semester = semester if semester is not None else student.semester
+        if student_data.get('enrolled_on') and student.enrolled_on is not None:
+            await cohort_history.move_first_start(db, student.id, student.enrolled_on)
+        if (new_faculty_id, new_semester) != (student.faculty_id, student.semester):
+            if student_data.get('correct_mistake') is True:
+                student.faculty_id, student.semester = new_faculty_id, new_semester
+            else:
+                cohort_history.move_student(db, student, faculty_id=new_faculty_id, semester=new_semester,
+                                            on=app_today(), actor_id=current_user.id)
 
-        if semester is not None:
-            student.semester = semester
         if year is not None:
             student.year = year
         if batch is not None:
             student.batch = batch
         if faculty is not None:
-            student.faculty_id = faculty.id
             student.faculty = faculty.name  # keep the legacy name column in sync
         if new_student_number is not None:
             student.student_id = str(new_student_number)
