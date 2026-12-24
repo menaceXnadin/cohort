@@ -36,9 +36,9 @@ const LiveMonitoring: React.FC = () => {
   });
 
   // Fetch students data
-  const { data: students = [] } = useQuery({
-    queryKey: ['students'],
-    queryFn: () => api.students.getAll(),
+  const { data: students } = useQuery({
+    queryKey: ['students', 'summary'],
+    queryFn: () => api.students.getSummary(),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -57,7 +57,7 @@ const LiveMonitoring: React.FC = () => {
   const isLoading = healthLoading || metricsLoading;
 
   // Calculate real metrics
-  const totalStudents = students.length;
+  const totalStudents = students?.total ?? 0;
   const presentToday = todayAttendance.filter(r => r.status === 'present').length;
   const attendanceRate = totalStudents > 0 ? Math.round((presentToday / totalStudents) * 100) : 0;
   

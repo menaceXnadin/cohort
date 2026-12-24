@@ -29,9 +29,9 @@ const AttendanceAnalytics: React.FC<AttendanceAnalyticsProps> = ({ className = '
     refetchInterval: 30000,
   });
 
-  const { data: students = [] } = useQuery({
-    queryKey: ['students'],
-    queryFn: () => api.students.getAll(),
+  const { data: students } = useQuery({
+    queryKey: ['students', 'summary'],
+    queryFn: () => api.students.getSummary(),
   });
 
   const { data: attendanceSummary } = useQuery({

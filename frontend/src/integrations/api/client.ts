@@ -1153,6 +1153,55 @@ const appendIfDefined = (params: URLSearchParams, key: string, value: unknown) =
   if (value !== undefined && value !== null && value !== '') params.append(key, String(value));
 };
 
+/** Query of `GET /students/list`. */
+export interface StudentListQuery {
+  /** Name, student ID, email, phone number, faculty or batch. */
+  search?: string;
+  faculty_id?: number | string;
+  semester?: number[];
+  year?: number[];
+  batch?: number | string;
+  face?: 'registered' | 'not_registered' | 'reset' | 'deleted';
+  sort?: 'name' | 'semester' | 'year' | 'batch';
+  descending?: boolean;
+  skip?: number;
+  /** At most 200. */
+  limit?: number;
+}
+
+/** `GET /students/summary` */
+export interface StudentSummary {
+  total: number;
+  without_face: number;
+  by_faculty: Array<{ faculty_id: number | null; count: number }>;
+  batches: number[];
+}
+
+const toStudent = (student: Record<string, unknown>): Student => {
+  const user = (student.user as Record<string, unknown>) || {};
+  const studentId = student.student_id ? String(student.student_id) : '';
+  return {
+    id: student.id?.toString() || '',
+    name: user.full_name ? String(user.full_name) : '',
+    email: user.email ? String(user.email) : '',
+    rollNo: `R-${studentId}`,
+    studentId,
+    faculty: student.faculty ? String(student.faculty) : 'Unknown Faculty',
+    faculty_id: student.faculty_id ? Number(student.faculty_id) : 0,
+    semester: student.semester ? Number(student.semester) : 1,
+    year: student.year ? Number(student.year) : 1,
+    batch: student.batch ? Number(student.batch) : new Date().getFullYear(),
+    phone_number: student.phone_number?.toString() || '',
+    emergency_contact: student.emergency_contact?.toString() || '',
+    profileImage: student.profile_image_url?.toString() || '',
+    face_encoding: null,
+    face_registered: !!student.face_registered,
+    face_registered_at: (student.face_registered_at as string | null | undefined) ?? null,
+    graduated_on: (student.graduated_on as string | null | undefined) ?? null,
+    face_enrollment_status: (student.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
+  };
+};
+
 const withQuery = (path: string, params: URLSearchParams) => {
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path;
@@ -1407,60 +1456,27 @@ export const api = {
     runImport: async (csv: string, expected: number): Promise<StudentImportResult> =>
       apiRequest('/students/import', { method: 'POST', body: JSON.stringify({ csv, expected }) }),
 
-    getAll: async (): Promise<Student[]> => {
-      const response = await apiRequest('/students/?limit=1000');
-      if (!response || !Array.isArray(response)) return [];
-      return response.map((student: Record<string, unknown>) => {
-        const user = (student.user as Record<string, unknown>) || {};
-        const fullName = user?.full_name ? String(user.full_name) : '';
-        const email = user?.email ? String(user.email) : '';
-        const studentId = student.student_id ? String(student.student_id) : '';
-        const faculty = student.faculty ? String(student.faculty) : 'Unknown Faculty';
-        return {
-          id: student.id?.toString() || '',
-          name: fullName,
-          email,
-          rollNo: `R-${studentId}`,
-          studentId,
-          faculty,
-          faculty_id: student.faculty_id ? Number(student.faculty_id) : 0,
-          semester: student.semester ? Number(student.semester) : 1,
-          year: student.year ? Number(student.year) : 1,
-          batch: student.batch ? Number(student.batch) : new Date().getFullYear(),
-          phone_number: student.phone_number?.toString() || '',
-          emergency_contact: student.emergency_contact?.toString() || '',
-          profileImage: student.profile_image_url?.toString() || '',
-          face_encoding: null,
-          face_registered: !!student.face_registered,
-          face_registered_at: (student.face_registered_at as string | null | undefined) ?? null,
-          graduated_on: (student.graduated_on as string | null | undefined) ?? null,
-          face_enrollment_status: (student.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
-        } as Student;
-      });
+    /** One page of the students the user may see, searched and filtered by the server. */
+    list: async (query: StudentListQuery = {}): Promise<{ total: number; items: Student[] }> => {
+      const params = new URLSearchParams();
+      const { semester = [], year = [], ...rest } = query;
+      Object.entries(rest).forEach(([key, value]) => appendIfDefined(params, key, value));
+      semester.forEach((n) => params.append('semester', String(n)));
+      year.forEach((n) => params.append('year', String(n)));
+      const response = await apiRequest(withQuery('/students/list', params));
+      return { total: response.total, items: response.items.map(toStudent) };
     },
 
-    getById: async (id: string): Promise<Student> => {
-      const response = await apiRequest(`/students/${id}`);
-      return {
-        id: response.id.toString(),
-        name: response.user ? response.user.full_name : '',
-        email: response.user ? response.user.email : '',
-        rollNo: `R-${response.student_id}`,
-        studentId: response.student_id,
-        faculty: response.faculty || 'Unknown Faculty',
-        semester: response.semester || 1,
-        year: response.year || 1,
-        batch: response.batch || new Date().getFullYear(),
-        phone_number: response.phone_number || '',
-        emergency_contact: response.emergency_contact || '',
-        profileImage: response.profile_image_url || '',
-        face_encoding: null,
-        face_registered: !!response.face_registered,
-        face_registered_at: response.face_registered_at ?? null,
-        graduated_on: (response.graduated_on as string | null | undefined) ?? null,
-        face_enrollment_status: (response.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
-      } as Student;
+    /** Counts of the students the user may see. */
+    getSummary: async (): Promise<StudentSummary> => apiRequest('/students/summary'),
+
+    /** The logged-in student's own record. */
+    getMe: async (): Promise<Student | null> => {
+      const own = await apiRequest('/students/');
+      return own?.[0] ? toStudent(own[0]) : null;
     },
+
+    getById: async (id: string): Promise<Student> => toStudent(await apiRequest(`/students/${id}`)),
 
     /** The student's classes, the current one first. */
     classHistory: async (id: string | number): Promise<ClassPeriod[]> =>

@@ -131,9 +131,9 @@ const Dashboard: React.FC = () => {
   const { user } = useAuth();
 
   // Fetch summary data
-  const { data: students = [], isLoading: studentsLoading } = useQuery({
-    queryKey: ['students'],
-    queryFn: () => api.students.getAll(),
+  const { data: students, isLoading: studentsLoading } = useQuery({
+    queryKey: ['students', 'summary'],
+    queryFn: () => api.students.getSummary(),
     retry: false,
   });
 
@@ -170,7 +170,6 @@ const Dashboard: React.FC = () => {
 
   const { data: policy } = useAttendancePolicy();
 
-  const totalStudents = students.length;
   const today = readMetrics(summary?.today);
   const todayTone: MetricTone = metricTone(today, policy);
   const isLoading = studentsLoading || attendanceLoading || summaryLoading;
@@ -197,7 +196,7 @@ const Dashboard: React.FC = () => {
     const rows = faculties.map((f) => ({
       id: f.id,
       name: f.name,
-      count: students.filter((s) => s.faculty_id === f.id).length,
+      count: students?.by_faculty.find((row) => row.faculty_id === f.id)?.count ?? 0,
     }));
     return rows.sort((a, b) => b.count - a.count).slice(0, 6);
   }, [faculties, students]);
@@ -238,7 +237,7 @@ const Dashboard: React.FC = () => {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             label="Total Students"
-            value={isLoading ? '—' : totalStudents}
+            value={isLoading || !students ? '—' : students.total.toLocaleString()}
             hint="Active registered student roster"
             icon={<People20Regular aria-hidden />}
           />
@@ -413,7 +412,7 @@ const Dashboard: React.FC = () => {
                   <li key={f.id}>
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <span className="truncate text-body text-text-secondary">{f.name}</span>
-                      <span className="text-body-strong tabular-nums text-text-primary">{f.count}</span>
+                      <span className="text-body-strong tabular-nums text-text-primary">{f.count.toLocaleString()}</span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle">
                       <div

@@ -46,7 +46,9 @@ import {
   PersonCircle20Regular,
   Info16Regular,
 } from '@fluentui/react-icons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/integrations/api/client';
+import type { Student } from '@/integrations/api/types';
 import { useStudentNotes } from '@/hooks/useStudentNotes';
 import { useToast } from '@/hooks/use-toast';
 import AttendanceChart from '@/components/AttendanceChart';
@@ -62,16 +64,6 @@ import {
   useAttendancePolicy,
 } from '@/components/attendance-admin/metrics';
 import { DateField } from '@/components/fluent/fields';
-
-interface Student {
-  id: number;
-  student_id: string;
-  name: string;
-  email: string;
-  semester: number;
-  faculty: string;
-  faculty_id: number;
-}
 
 /** §13.12 metric fields the server may add next to the legacy ones. */
 interface MetricExtras {
@@ -196,8 +188,6 @@ const escapeHtml = (value: unknown): string =>
   String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const IndividualStudentAnalysis: React.FC = () => {
-  const [students, setStudents] = useState<Student[]>([]);
-  
   // Only persist selected student in sessionStorage (not the data)
   const [selectedStudent, setSelectedStudent] = useState<string>(() => {
     return sessionStorage.getItem('individualAnalysisSelectedStudent') || '';
@@ -223,36 +213,15 @@ const IndividualStudentAnalysis: React.FC = () => {
     due_date: '',
   });
   const [decisionRecords, setDecisionRecords] = useState<DecisionRecord[]>([]);
+  const queryClient = useQueryClient();
+  const { data: selectedStudentData } = useQuery({
+    queryKey: ['students', 'one', selectedStudent],
+    queryFn: () => api.students.getById(selectedStudent),
+    enabled: !!selectedStudent,
+  });
   const { data: teacherNotes = [] } = useStudentNotes(selectedStudent);
   const [isExporting, setIsExporting] = useState(false);
   const { toast } = useToast();
-
-  // Fetch students on component mount
-  useEffect(() => {
-    const fetchStudents = async () => {
-      try {
-        const response = await api.students.getAll();
-        setStudents(response.map(student => ({
-          id: parseInt(student.id),
-          student_id: student.studentId,
-          name: student.name,
-          email: student.email,
-          semester: student.semester || 1,
-          faculty: student.faculty || 'Unknown',
-          faculty_id: student.faculty_id || 0,
-        })));
-      } catch (error) {
-        console.error('Error fetching students:', error);
-        toast({
-          title: "Error",
-          description: "Failed to load students",
-          variant: "destructive",
-        });
-      }
-    };
-
-    fetchStudents();
-  }, [toast]);
 
   const fetchStudentAnalysis = useCallback(async (studentId: string) => {
     try {
@@ -341,14 +310,16 @@ const IndividualStudentAnalysis: React.FC = () => {
     }
   }, []);
 
-  const handleStudentSelect = useCallback((studentId: string) => {
+  const handleStudentSelect = useCallback((student: Student | null) => {
+    const studentId = student?.id ?? '';
     setSelectedStudent(studentId);
-    if (studentId) {
+    if (student) {
+      queryClient.setQueryData(['students', 'one', studentId], student);
       sessionStorage.setItem('individualAnalysisSelectedStudent', studentId);
     } else {
       sessionStorage.removeItem('individualAnalysisSelectedStudent');
     }
-  }, []);
+  }, [queryClient]);
 
   // Runs for a newly picked student and for one restored from sessionStorage after a reload.
   useEffect(() => {
@@ -636,7 +607,7 @@ const IndividualStudentAnalysis: React.FC = () => {
     return `
       <div class="header">
         <h1>Individual Student Analysis Report</h1>
-        <p><strong>Student:</strong> ${escapeHtml(selectedStudentData.name)} (${escapeHtml(selectedStudentData.student_id)})</p>
+        <p><strong>Student:</strong> ${escapeHtml(selectedStudentData.name)} (${escapeHtml(selectedStudentData.studentId)})</p>
         <p><strong>Faculty:</strong> ${escapeHtml(selectedStudentData.faculty)} | <strong>Semester:</strong> ${selectedStudentData.semester}</p>
         <p><strong>Generated:</strong> ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}</p>
       </div>
@@ -741,8 +712,6 @@ const IndividualStudentAnalysis: React.FC = () => {
     `;
   };
 
-  const selectedStudentData = students.find(s => s.id.toString() === selectedStudent);
-
   const getRiskBadgeColor = (risk: string) => {
     switch (risk) {
       case 'critical': return 'bg-status-error text-brand-on border-status-error';
@@ -827,8 +796,7 @@ const IndividualStudentAnalysis: React.FC = () => {
         </header>
         <div className="p-5">
           <EnhancedStudentSelector
-            students={students}
-            selectedStudentId={selectedStudent}
+            selectedStudent={selectedStudentData ?? null}
             onStudentSelect={handleStudentSelect}
           />
         </div>

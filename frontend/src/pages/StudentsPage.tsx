@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { ErrorState } from '@/components/feedback/ErrorState';
 import { FaceStatusButton } from '@/components/face-admin/FaceBadges';
 import StudentFaceDialog from '@/components/face-admin/StudentFaceDialog';
 import { resolveFaceStatus, type FaceStatusKey } from '@/components/face-admin/faceLabels';
@@ -38,10 +39,11 @@ import {
   DocumentArrowUp20Regular,
 } from '@fluentui/react-icons';
 import { useToast } from '@/hooks/use-toast';
-import { api } from '@/integrations/api/client';
-import { StudentCreateData } from '@/integrations/api/types';
+import { useDebounced } from '@/hooks/useDebounced';
+import { api, type StudentListQuery } from '@/integrations/api/client';
+import { Student, StudentCreateData } from '@/integrations/api/types';
 import { useAuth } from '@/contexts/useAuth';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { clearAuthToken } from '@/lib/authToken';
 import { SelectField } from '@/components/fluent/fields';
 import { confirmDialog } from '@/lib/confirmDialog';
@@ -88,6 +90,27 @@ type StudentRow = StudentFormData & {
   face_registered_at: string | null;
   graduated_on: string | null;
 };
+
+const PAGE = 50;
+
+const toRow = (student: Student): StudentRow => ({
+  id: student.id,
+  full_name: student.name || 'Unknown Name',
+  student_id: student.studentId || 'Unknown ID',
+  studentId: student.studentId || 'Unknown ID',
+  email: student.email,
+  faculty: student.faculty || 'Unknown Faculty',
+  faculty_id: student.faculty_id || 0,
+  semester: student.semester || 1,
+  year: student.year || 1,
+  batch: student.batch || new Date().getFullYear(),
+  phone_number: student.phone_number || '',
+  emergency_contact: student.emergency_contact || '',
+  face_registered: !!student.face_registered,
+  face_enrollment_status: resolveFaceStatus(student.face_enrollment_status, student.face_registered),
+  face_registered_at: student.face_registered_at ?? null,
+  graduated_on: student.graduated_on ?? null,
+});
 
 type SortField = 'name' | 'batch' | 'semester' | 'year';
 type FaceFilter = 'any' | 'registered' | 'not_registered' | 'reset' | 'deleted';
@@ -173,8 +196,14 @@ const StudentTable = ({
   sortBy,
   sortDir,
   onSortChange,
+  page,
+  total,
+  onPage,
 }: {
   students: StudentRow[];
+  page: number;
+  total: number;
+  onPage: (page: number) => void;
   onEdit: (student: StudentRow) => void;
   onDelete: (studentId: string) => void;
   onFace: (student: StudentRow) => void;
@@ -353,10 +382,13 @@ const StudentTable = ({
 
       {students.length > 0 && !isLoading && (
         <div className="flex items-center justify-between border-t border-border-subtle bg-surface-subtle px-4 py-2 text-caption text-text-muted">
-          <span>
-            Total: <strong className="font-semibold text-text-primary tabular-nums">{students.length}</strong> student
-            {students.length !== 1 ? 's' : ''}
+          <span className="tabular-nums">
+            {(page * PAGE + 1).toLocaleString()}–{(page * PAGE + students.length).toLocaleString()} of {total.toLocaleString()}
           </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={page === 0} onClick={() => onPage(page - 1)}>Previous</Button>
+            <Button variant="outline" size="sm" disabled={(page + 1) * PAGE >= total} onClick={() => onPage(page + 1)}>Next</Button>
+          </div>
         </div>
       )}
     </div>
@@ -374,7 +406,6 @@ const StudentsPage = () => {
   const [selectedSemesters, setSelectedSemesters] = useState<number[]>([]);
   const [selectedYears, setSelectedYears] = useState<number[]>([]);
   const [selectedBatch, setSelectedBatch] = useState<string>('');
-  const [hasEmail, setHasEmail] = useState<'any' | 'yes' | 'no'>('any');
   const [sortBy, setSortBy] = useState<'name' | 'batch' | 'semester' | 'year'>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -384,44 +415,34 @@ const StudentsPage = () => {
   const queryClient = useQueryClient();
 
   // Fetch faculties for filtering
-  const { data: allFaculties = [] } = useQuery({
+  const { data: faculties = [] } = useQuery({
     queryKey: ['faculties'],
     queryFn: () => api.faculties.getAll(),
   });
 
-  // Fetch students from our backend API
-  const { data: students = [], isLoading, refetch, error } = useQuery({
-    queryKey: ['students'],
+  const filters: StudentListQuery = {
+    search: useDebounced(searchStudentId.trim()),
+    faculty_id: selectedFaculty,
+    semester: selectedSemesters,
+    year: selectedYears,
+    batch: selectedBatch,
+    face: faceFilter === 'any' ? undefined : faceFilter,
+    sort: sortBy,
+    descending: sortDir === 'desc',
+  };
+  // Another search, filter or order starts at its first page.
+  const filterKey = JSON.stringify(filters);
+  const [position, setPosition] = useState({ filterKey, page: 0 });
+  const page = position.filterKey === filterKey ? position.page : 0;
+  const setPage = (next: number) => setPosition({ filterKey, page: next });
+
+  const { data, isLoading, isPlaceholderData, refetch, error } = useQuery({
+    queryKey: ['students', 'list', filters, page],
     queryFn: async () => {
-      const data = await api.students.getAll();
-      if (!data || data.length === 0) {
-        return [];
-      }
-      // Use the exact faculty value from backend response
-      return data.map(student => {
-        
-        const mapped: StudentRow = {
-          id: student.id || '',
-          full_name: student.name || 'Unknown Name',
-          student_id: student.studentId || 'Unknown ID',
-          studentId: student.studentId || 'Unknown ID',
-          email: student.email || 'unknown@example.com',
-          faculty: student.faculty || 'Unknown Faculty',
-          faculty_id: student.faculty_id || 0, // Use actual faculty_id from backend
-          semester: student.semester || 1,
-          year: student.year || 1,
-          batch: student.batch || new Date().getFullYear(),
-          phone_number: student.phone_number || '',
-          emergency_contact: student.emergency_contact || '',
-          face_registered: !!student.face_registered,
-          face_enrollment_status: resolveFaceStatus(student.face_enrollment_status, student.face_registered),
-          face_registered_at: student.face_registered_at ?? null,
-          graduated_on: student.graduated_on ?? null,
-        };
-        
-        return mapped;
-      });
+      const { total, items } = await api.students.list({ ...filters, skip: page * PAGE, limit: PAGE });
+      return { page, total, students: items.map(toRow) };
     },
+    placeholderData: keepPreviousData,
     staleTime: 30000,
     retry: (failureCount, error) => {
       if (error && error.message && (error.message.includes('authenticated') || error.message.includes('expired'))) {
@@ -430,108 +451,21 @@ const StudentsPage = () => {
       return failureCount < 3;
     }
   });
+  const students = data?.students ?? [];
+  const matching = data?.total ?? 0;
 
-  // Refetch students when switching to the list tab
+  // The last student of the last page is gone: show the page before it.
+  const beyondEnd = !!data && !isPlaceholderData && page > 0 && data.students.length === 0;
   React.useEffect(() => {
-    if (activeTab === 'list') {
-      refetch();
-    }
-  }, [activeTab, refetch]);
+    if (beyondEnd) setPosition({ filterKey, page: Math.max(0, Math.ceil(matching / PAGE) - 1) });
+  }, [beyondEnd, filterKey, matching]);
 
-  // Use all faculties from backend for dropdown - keep the full objects
-  const faculties = React.useMemo(() => {
-    return allFaculties; // Return full faculty objects with id and name
-  }, [allFaculties]);
-
-  // Derive dynamic options from loaded students
-  const batchOptions = React.useMemo(() => {
-    const set = new Set<number>();
-    students.forEach(s => {
-      if (s.batch) set.add(Number(s.batch));
-    });
-    return Array.from(set).sort((a, b) => b - a);
-  }, [students]);
-
-  // Enhanced filtering with multiple search criteria
-  const filteredStudents = React.useMemo(() => {
-    let filtered = students;
-    
-    // Filter by faculty if selected
-    if (selectedFaculty) {
-      filtered = filtered.filter(s => s.faculty_id === Number(selectedFaculty));
-    }
-    
-    // Enhanced search across multiple fields
-    if (searchStudentId.trim()) {
-      const query = searchStudentId.toLowerCase().trim();
-      filtered = filtered.filter(s => 
-        s.full_name?.toLowerCase().includes(query) ||
-        s.student_id?.toLowerCase().includes(query) ||
-        s.studentId?.toLowerCase().includes(query) ||
-        s.email?.toLowerCase().includes(query) ||
-        s.faculty?.toLowerCase().includes(query) ||
-        s.phone_number?.toLowerCase().includes(query) ||
-        String(s.batch || '').includes(query)
-      );
-    }
-
-    // Filter by semesters
-    if (selectedSemesters.length > 0) {
-      const set = new Set(selectedSemesters);
-      filtered = filtered.filter(s => set.has(Number(s.semester)));
-    }
-
-    // Filter by years
-    if (selectedYears.length > 0) {
-      const set = new Set(selectedYears);
-      filtered = filtered.filter(s => set.has(Number(s.year)));
-    }
-
-    // Filter by batch
-    if (selectedBatch) {
-      filtered = filtered.filter(s => Number(s.batch) === Number(selectedBatch));
-    }
-
-    // Filter by email availability
-    if (hasEmail !== 'any') {
-      filtered = filtered.filter(s => {
-        const has = !!(s.email && s.email !== 'unknown@example.com');
-        return hasEmail === 'yes' ? has : !has;
-      });
-    }
-
-    // Filter by face registration status
-    if (faceFilter !== 'any') {
-      filtered = filtered.filter(s => {
-        const status = faceStatusOf(s);
-        if (faceFilter === 'registered') return status === 'enrolled';
-        if (faceFilter === 'not_registered') return status !== 'enrolled';
-        return status === faceFilter;
-      });
-    }
-
-    // Sorting
-    const compare = (a: StudentFormData, b: StudentFormData) => {
-      let res = 0;
-      if (sortBy === 'name') {
-        res = (a.full_name || '').localeCompare(b.full_name || '');
-      } else if (sortBy === 'batch') {
-        res = Number(a.batch || 0) - Number(b.batch || 0);
-      } else if (sortBy === 'semester') {
-        res = Number(a.semester || 0) - Number(b.semester || 0);
-      } else if (sortBy === 'year') {
-        res = Number(a.year || 0) - Number(b.year || 0);
-      }
-      return sortDir === 'asc' ? res : -res;
-    };
-
-    return [...filtered].sort(compare);
-  }, [students, selectedFaculty, searchStudentId, selectedSemesters, selectedYears, selectedBatch, hasEmail, faceFilter, sortBy, sortDir]);
-
-  const notRegisteredCount = React.useMemo(
-    () => students.filter(s => faceStatusOf(s) !== 'enrolled').length,
-    [students]
-  );
+  const { data: summary } = useQuery({
+    queryKey: ['students', 'summary'],
+    queryFn: () => api.students.getSummary(),
+  });
+  const batchOptions = summary?.batches ?? [];
+  const notRegisteredCount = summary?.without_face ?? 0;
 
   // Add student mutation - now includes account creation with password
   const addStudentMutation = useMutation({
@@ -580,7 +514,6 @@ const StudentsPage = () => {
     },
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['students'] });
-      void refetch(); // Explicitly refetch students data
       setActiveTab('list');
       toast({
         title: "Student Added Successfully!",
@@ -631,7 +564,6 @@ const StudentsPage = () => {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       void queryClient.invalidateQueries({ queryKey: ['class-history'] });
-      void refetch(); // Explicitly refetch students data
       setSelectedStudent(undefined);
       setActiveTab('list');
       toast({
@@ -669,7 +601,6 @@ const StudentsPage = () => {
     onSuccess: (deletedStudentId) => {
       // Same pattern as add student - invalidate queries and show toast
       void queryClient.invalidateQueries({ queryKey: ['students'] });
-      void refetch(); // Explicitly refetch students data
       toast({
         title: "Student Removed",
         description: "The student can no longer sign in. Attendance records are kept.",
@@ -783,7 +714,6 @@ const StudentsPage = () => {
     selectedSemesters.length ||
     selectedYears.length ||
     selectedBatch ||
-    hasEmail !== 'any' ||
     faceFilter !== 'any'
   );
 
@@ -794,7 +724,6 @@ const StudentsPage = () => {
           onClose={() => setImporting(false)}
           onImported={() => {
             void queryClient.invalidateQueries({ queryKey: ['students'] });
-            void queryClient.invalidateQueries({ queryKey: ['sidebar-students'] });
           }}
         />
       )}
@@ -806,7 +735,7 @@ const StudentsPage = () => {
           </h1>
           <p className="mt-1 text-body text-text-muted">
             {activeTab === 'list'
-              ? `Manage and monitor ${students.length} registered students`
+              ? `Manage and monitor ${summary ? `${summary.total.toLocaleString()} ` : ''}registered students`
               : selectedStudent ? 'Update student information' : 'Register a new student'}
           </p>
         </div>
@@ -880,19 +809,6 @@ const StudentsPage = () => {
                   value={selectedBatch}
                   onChange={setSelectedBatch}
                   options={[{ value: '', label: 'All Batches' }, ...batchOptions.map((b) => ({ value: b, label: String(b) }))]}
-                />
-
-                <label className="sr-only" htmlFor="filter-email">Email Status</label>
-                <SelectField
-                  id="filter-email"
-                  className="w-44"
-                  value={hasEmail}
-                  onChange={(v) => setHasEmail(v as 'any' | 'yes' | 'no')}
-                  options={[
-                    { value: 'any', label: 'Any email status' },
-                    { value: 'yes', label: 'Has Email' },
-                    { value: 'no', label: 'Missing Email' },
-                  ]}
                 />
 
                 <label className="sr-only" htmlFor="filter-face">Face registration</label>
@@ -994,7 +910,6 @@ const StudentsPage = () => {
                         setSelectedSemesters([]);
                         setSelectedYears([]);
                         setSelectedBatch('');
-                        setHasEmail('any');
                         setFaceFilter('any');
                       }}
                     >
@@ -1037,13 +952,6 @@ const StudentsPage = () => {
                 {selectedBatch && (
                   <FilterTag label={`Batch: ${selectedBatch}`} onRemove={() => setSelectedBatch('')} ariaLabel="Remove batch filter" />
                 )}
-                {hasEmail !== 'any' && (
-                  <FilterTag
-                    label={hasEmail === 'yes' ? 'Has Email' : 'Missing Email'}
-                    onRemove={() => setHasEmail('any')}
-                    ariaLabel="Remove email filter"
-                  />
-                )}
                 {faceFilter !== 'any' && (
                   <FilterTag
                     label={FACE_FILTER_LABEL[faceFilter]}
@@ -1060,7 +968,6 @@ const StudentsPage = () => {
                     setSelectedSemesters([]);
                     setSelectedYears([]);
                     setSelectedBatch('');
-                    setHasEmail('any');
                     setFaceFilter('any');
                   }}
                   className="h-6 px-1.5"
@@ -1075,7 +982,10 @@ const StudentsPage = () => {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-caption text-text-muted">
               <People20Regular className="text-text-muted" aria-hidden />
-              <span>Showing <strong className="font-semibold text-text-primary tabular-nums">{filteredStudents.length}</strong> of <strong className="font-semibold text-text-primary tabular-nums">{students.length}</strong> students</span>
+              <span role="status">
+                <strong className="font-semibold text-text-primary tabular-nums">{matching.toLocaleString()}</strong>
+                {hasActiveFilters && summary && ` of ${summary.total.toLocaleString()}`} students
+              </span>
               {!isLoading && notRegisteredCount > 0 && faceFilter !== 'not_registered' && (
                 <>
                   <span aria-hidden>·</span>
@@ -1085,14 +995,20 @@ const StudentsPage = () => {
                     className="inline-flex items-center gap-1 rounded text-brand-foreground hover:text-brand-foreground-hover hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-primary"
                   >
                     <ScanPerson20Regular className="size-4" aria-hidden />
-                    <span className="tabular-nums">{notRegisteredCount}</span> without a registered face
+                    <span className="tabular-nums">{notRegisteredCount.toLocaleString()}</span> without a registered face
                   </button>
                 </>
               )}
             </div>
 
+            {error && !data ? (
+              <ErrorState title="Couldn't load the students" message={error.message} onRetry={() => void refetch()} />
+            ) : (
             <StudentTable
-              students={filteredStudents}
+              students={students}
+              page={data?.page ?? 0}
+              total={matching}
+              onPage={setPage}
               onEdit={handleEditStudent}
               onDelete={handleDeleteStudent}
               onFace={setFaceStudent}
@@ -1101,6 +1017,7 @@ const StudentsPage = () => {
               sortDir={sortDir}
               onSortChange={handleSort}
             />
+            )}
           </div>
         </TabsContent>
 

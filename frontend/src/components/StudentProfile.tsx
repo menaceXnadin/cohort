@@ -76,11 +76,7 @@ const StudentProfile: React.FC = () => {
   const { user } = useAuth();
   const { data: studentData, isLoading } = useQuery({
     queryKey: ['current-student-profile', user?.email],
-    queryFn: async () => {
-      if (!user?.email) return null;
-      const students = await api.students.getAll();
-      return students.find(s => s.email?.toLowerCase() === user.email?.toLowerCase()) || null;
-    },
+    queryFn: () => api.students.getMe(),
     enabled: !!user?.email,
   });
 

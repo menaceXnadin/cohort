@@ -112,13 +112,7 @@ const StudentDashboard: React.FC = () => {
     queryFn: async () => {
       if (!user?.email) return null;
       try {
-        const students = await api.students.getAll();
-        const found = students.find((s) => s.email === user.email);
-        if (!found) {
-          const foundInsensitive = students.find((s) => s.email?.toLowerCase() === user.email?.toLowerCase());
-          return foundInsensitive || null;
-        }
-        return found;
+        return await api.students.getMe();
       } catch (error) {
         console.error('Error fetching student data:', error);
         return null;

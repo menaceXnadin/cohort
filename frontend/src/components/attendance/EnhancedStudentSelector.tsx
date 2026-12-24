@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,23 +15,18 @@ import {
   PersonSwap16Regular,
 } from '@fluentui/react-icons';
 import { SelectField } from '@/components/fluent/fields';
-
-interface Student {
-  id: number;
-  student_id: string;
-  name: string;
-  email: string;
-  semester: number;
-  faculty: string;
-  faculty_id: number;
-}
+import { useDebounced } from '@/hooks/useDebounced';
+import { api } from '@/integrations/api/client';
+import type { Faculty, Student } from '@/integrations/api/types';
 
 interface EnhancedStudentSelectorProps {
-  students: Student[];
-  selectedStudentId: string;
-  onStudentSelect: (studentId: string) => void;
+  selectedStudent: Student | null;
+  onStudentSelect: (student: Student | null) => void;
   className?: string;
 }
+
+const LIMIT = 20;
+const SEMESTERS = Array.from({ length: 8 }, (_, i) => i + 1);
 
 const getInitials = (name: string) =>
   name
@@ -42,8 +38,7 @@ const getInitials = (name: string) =>
 
 
 const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
-  students,
-  selectedStudentId,
+  selectedStudent,
   onStudentSelect,
   className = ''
 }) => {
@@ -53,42 +48,24 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [showResults, setShowResults] = useState(false);
 
-  // Enhanced search and filtering logic
-  const filteredStudents = useMemo(() => {
-    let filtered = students;
-
-    // Text search across multiple fields
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase().trim();
-      filtered = filtered.filter(student =>
-        student.name.toLowerCase().includes(query) ||
-        student.student_id.toLowerCase().includes(query) ||
-        student.email.toLowerCase().includes(query) ||
-        student.faculty.toLowerCase().includes(query)
-      );
-    }
-
-    // Faculty filter
-    if (selectedFaculty) {
-      filtered = filtered.filter(s => s.faculty.toLowerCase().includes(selectedFaculty.toLowerCase()));
-    }
-
-    // Semester filter
-    if (selectedSemester) {
-      filtered = filtered.filter(s => s.semester === Number(selectedSemester));
-    }
-
-    return filtered.slice(0, 20); // Limit results for performance
-  }, [students, searchQuery, selectedFaculty, selectedSemester]);
-
-  // Get unique values for filters
-  const uniqueFaculties = useMemo(() =>
-    [...new Set(students.map(s => s.faculty))].sort(), [students]
-  );
-
-  const uniqueSemesters = useMemo(() =>
-    [...new Set(students.map(s => s.semester))].sort((a, b) => a - b), [students]
-  );
+  const search = useDebounced(searchQuery.trim());
+  const { data: faculties = [] } = useQuery<Faculty[]>({ queryKey: ['faculties'], queryFn: () => api.faculties.getAll() });
+  const query = {
+    search,
+    faculty_id: selectedFaculty,
+    semester: selectedSemester ? [Number(selectedSemester)] : [],
+    limit: LIMIT,
+  };
+  const found = useQuery({
+    queryKey: ['students', 'list', query],
+    queryFn: () => api.students.list(query),
+    placeholderData: keepPreviousData,
+  });
+  // The rows still answer the previous search: show them, but don't let anyone choose one.
+  const stale = searchQuery.trim() !== search || found.isPlaceholderData;
+  const students = found.data?.items ?? [];
+  const total = found.data?.total ?? 0;
+  const facultyName = faculties.find((f) => String(f.id) === selectedFaculty)?.name ?? '';
 
   const clearAllFilters = () => {
     setSearchQuery('');
@@ -97,10 +74,9 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
   };
 
   const hasActiveFilters = searchQuery || selectedFaculty || selectedSemester;
-  const selectedStudent = students.find(s => s.id.toString() === selectedStudentId);
 
   const handleStudentClick = (student: Student) => {
-    onStudentSelect(student.id.toString());
+    onStudentSelect(student);
     setShowResults(false);
     setSearchQuery(''); // Clear search after selection
   };
@@ -132,14 +108,14 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
             <div className="min-w-0">
               <h3 className="truncate text-body-strong text-text-primary">{selectedStudent.name}</h3>
               <p className="truncate text-caption text-text-muted">
-                {selectedStudent.student_id} • {selectedStudent.faculty} • Semester {selectedStudent.semester}
+                {selectedStudent.studentId} • {selectedStudent.faculty} • Semester {selectedStudent.semester}
               </p>
             </div>
           </div>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => onStudentSelect('')}
+            onClick={() => onStudentSelect(null)}
             className="self-start sm:self-auto"
           >
             <PersonSwap16Regular aria-hidden />
@@ -225,7 +201,7 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
                   id="student-picker-faculty"
                   value={selectedFaculty}
                   onChange={setSelectedFaculty}
-                  options={[{ value: '', label: 'All Faculties' }, ...uniqueFaculties.map((f) => ({ value: f, label: f }))]}
+                  options={[{ value: '', label: 'All Faculties' }, ...faculties.map((f) => ({ value: f.id, label: f.name }))]}
                 />
               </div>
 
@@ -236,7 +212,7 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
                   id="student-picker-semester"
                   value={selectedSemester}
                   onChange={setSelectedSemester}
-                  options={[{ value: '', label: 'All Semesters' }, ...uniqueSemesters.map((s) => ({ value: s, label: `Semester ${s}` }))]}
+                  options={[{ value: '', label: 'All Semesters' }, ...SEMESTERS.map((s) => ({ value: s, label: `Semester ${s}` }))]}
                 />
               </div>
             </div>
@@ -260,7 +236,7 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
               )}
               {selectedFaculty && (
                 <span className="inline-flex h-6 items-center gap-1 rounded-full bg-brand-subtle pl-2.5 pr-1 text-caption text-brand-foreground">
-                  Faculty: {selectedFaculty}
+                  Faculty: {facultyName}
                   <button
                     type="button"
                     onClick={() => setSelectedFaculty('')}
@@ -290,25 +266,29 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
           {/* Results Count */}
           <div className="flex items-center justify-between text-caption text-text-muted">
             <span className="tabular-nums">
-              {filteredStudents.length} student(s) found
-              {filteredStudents.length === 20 && ' (showing first 20)'}
+              {found.isError
+                ? `Couldn't load the students. ${found.error.message}`
+                : found.isLoading || stale
+                  ? 'Searching…'
+                  : `${total.toLocaleString()} student${total === 1 ? '' : 's'} found${total > LIMIT ? ` (showing the first ${LIMIT})` : ''}`}
             </span>
-            {filteredStudents.length > 0 && (
+            {students.length > 0 && (
               <span>Click on a student to select</span>
             )}
           </div>
 
           {/* Search Results */}
-          {(showResults || hasActiveFilters) && (
+          {(showResults || hasActiveFilters) && found.data && (
             <div
-              className="max-h-96 overflow-y-auto rounded-md border border-border-subtle bg-surface-default p-1 shadow-md"
+              className={`max-h-96 overflow-y-auto rounded-md border border-border-subtle bg-surface-default p-1 shadow-md ${stale ? 'pointer-events-none opacity-60' : ''}`}
+              aria-busy={stale}
               role="listbox"
               aria-label="Students"
               // Keep focus on the search box: its blur closes this list after 200 ms,
               // which would drop any click held longer than that.
               onMouseDown={(e) => e.preventDefault()}
             >
-              {filteredStudents.length === 0 ? (
+              {students.length === 0 ? (
                 <div className="flex flex-col items-center px-4 py-8 text-center">
                   <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-surface-subtle text-text-muted">
                     {hasActiveFilters ? <People24Regular aria-hidden /> : <Search24Regular aria-hidden />}
@@ -326,8 +306,8 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
                   )}
                 </div>
               ) : (
-                filteredStudents.map((student) => {
-                  const isSelected = selectedStudentId === student.id.toString();
+                students.map((student) => {
+                  const isSelected = selectedStudent?.id === student.id;
                   return (
                     <div
                       key={student.id}
@@ -359,7 +339,7 @@ const EnhancedStudentSelector: React.FC<EnhancedStudentSelectorProps> = ({
                           )}
                         </div>
                         <p className="truncate text-caption text-text-muted">
-                          ID: {student.student_id} • {student.email} • {student.faculty} • Semester {student.semester}
+                          ID: {student.studentId} • {student.email} • {student.faculty} • Semester {student.semester}
                         </p>
                       </div>
                     </div>

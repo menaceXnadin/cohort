@@ -131,7 +131,9 @@ superseded; 410 = retired.
 ### 2.2 Students — `routes/students.py` — `api.students`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| GET | /students/ | auth | `skip`,`limit` (1–1000). Admin: all. Teacher: only cohorts they teach. Student: only self |
+| GET | /students/ | auth | `skip`,`limit` (1–1000). Admin: all. Teacher: only cohorts they teach. Student: only self. Screens for staff use `/students/list` |
+| GET | /students/list | staff | One page `{total, items}`, items as in `GET /students/`. `search` (≤ 100; name, student ID, email, phone, faculty, batch), `faculty_id`, `semester` and `year` (repeatable), `batch`, `face` (`registered`, `not_registered`, `reset`, `deleted`), `sort` (`name`, `semester`, `year`, `batch`), `descending`, `skip`, `limit` (1–200, default 50). Teachers: only cohorts they teach |
+| GET | /students/summary | staff | `{total, without_face, by_faculty: [{faculty_id, count}], batches}` of the same students |
 | GET | /students/{student_id} | auth | One student. Teachers: only cohorts they teach. Students: only their own |
 | POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique |
 | POST | /students/import/check | perm:manage_students | `{csv}` (the file's text) → `{ready, existing, problem_count, problems: [{line, message}] (first 200), ignored_columns, classes: [{faculty, semester, students}], sample}`. Changes nothing. 422 `unreadable_file` |

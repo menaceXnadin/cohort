@@ -34,9 +34,9 @@ const RealTimeAnalytics: React.FC = () => {
   });
 
   // Fetch students for additional analytics
-  const { data: students = [] } = useQuery({
-    queryKey: ['students'],
-    queryFn: () => api.students.getAll(),
+  const { data: students } = useQuery({
+    queryKey: ['students', 'summary'],
+    queryFn: () => api.students.getSummary(),
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
 

@@ -59,8 +59,8 @@ const UnifiedAnalytics: React.FC<UnifiedAnalyticsProps> = ({ className = '' }) =
   });
 
   const { data: students = [] } = useQuery({
-    queryKey: ['students'],
-    queryFn: () => api.students.getAll(),
+    queryKey: ['students', 'first'],
+    queryFn: async () => (await api.students.list({ limit: 3 })).items,
   });
 
   const { data: attendanceSummary } = useQuery({

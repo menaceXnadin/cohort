@@ -1,12 +1,13 @@
 import logging
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, tuple_
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
-from typing import List, Optional
+from typing import List, Literal, Optional
 from datetime import date, datetime
 from app.core.clock import app_today, utc_now
 from app.core.database import get_db
@@ -28,6 +29,46 @@ _EMAIL = TypeAdapter(EmailStr)  # an invalid stored email would break that user'
 
 router = APIRouter(prefix="/students", tags=["students"])
 
+async def _visible_students(db: AsyncSession, user: User) -> list:
+    """WHERE conditions: admins see all students, teachers the cohorts they teach, students themselves."""
+    if has_role(user, "admin"):
+        return []
+    if has_role(user, "student"):
+        return [Student.user_id == user.id]
+    if has_role(user, "teacher"):
+        teacher = await get_teacher_for_user(db, user)
+        cohorts = await get_teacher_cohorts(db, teacher.id) if teacher else set()
+        return [tuple_(Student.faculty_id, Student.semester).in_(sorted(cohorts))]
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+
+
+def _student_out(student: Student) -> dict:
+    user = student.user
+    return {
+        "id": student.id,
+        "name": user.full_name if user else "Unknown",
+        "email": user.email if user else "unknown@example.com",
+        "student_id": student.student_id,
+        "faculty": student.faculty_rel.name if student.faculty_rel else (student.faculty or "Unknown Faculty"),
+        "faculty_id": student.faculty_id,
+        "semester": student.semester,
+        "year": student.year,
+        "batch": student.batch,
+        "graduated_on": student.graduated_on.isoformat() if student.graduated_on else None,
+        "phone_number": student.phone_number or "",
+        "emergency_contact": student.emergency_contact or "",
+        "profile_image_url": student.profile_image_url,
+        **face_store.face_fields(student),  # face_encoding is always None (§8)
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "role": user.role.value if hasattr(user.role, "value") else user.role,
+            "is_active": user.is_active,
+        } if user else None,
+    }
+
+
 @router.get("/")
 async def get_all_students(
     skip: int = Query(0, ge=0),
@@ -35,82 +76,97 @@ async def get_all_students(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """List students: admins see all, teachers the cohorts they teach, students only themselves."""
-    if has_role(current_user, "admin"):
-        # Admin can see all students
-        result = await db.execute(
-            select(Student).options(
-                selectinload(Student.user),
-                selectinload(Student.faculty_rel)
-            ).order_by(Student.id).offset(skip).limit(limit)
-        )
-    elif has_role(current_user, "student"):
-        # Students can only see themselves
-        result = await db.execute(
-            select(Student).options(
-                selectinload(Student.user),
-                selectinload(Student.faculty_rel)
-            ).where(Student.user_id == current_user.id)
-        )
-    elif has_role(current_user, "teacher"):
-        # Teachers read only the cohorts they teach (domain-rules §9).
-        teacher = await get_teacher_for_user(db, current_user)
-        cohorts = await get_teacher_cohorts(db, teacher.id) if teacher else set()
-        result = await db.execute(
-            select(Student).options(
-                selectinload(Student.user),
-                selectinload(Student.faculty_rel)
-            ).where(tuple_(Student.faculty_id, Student.semester).in_(sorted(cohorts)))
-            .order_by(Student.id).offset(skip).limit(limit)
-        )
-    else:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+    """List students by id: admins see all, teachers the cohorts they teach, students only
+    themselves. Screens use ``/students/list``, which can search and says how many there are."""
+    visible = await _visible_students(db, current_user)
+    rows = await db.execute(
+        select(Student).options(selectinload(Student.user), selectinload(Student.faculty_rel))
+        .where(*visible).order_by(Student.id).offset(skip).limit(limit)
+    )
+    return [_student_out(s) for s in rows.scalars()]
 
-    students = result.scalars().all()
-    
-    # Convert to simple dict format to avoid serialization issues
-    student_list = []
-    for student in students:
-        try:
-            user_data = None
-            if student.user:
-                user_data = {
-                    "id": student.user.id,
-                    "email": student.user.email,
-                    "full_name": student.user.full_name,
-                    "role": student.user.role.value if hasattr(student.user.role, 'value') else student.user.role,
-                    "is_active": student.user.is_active
-                }
-            
-            faculty_name = "Unknown Faculty"
-            if student.faculty_rel:
-                faculty_name = student.faculty_rel.name
-            elif hasattr(student, 'faculty') and student.faculty:
-                # Fallback for old string-based faculty
-                faculty_name = student.faculty
-                
-            student_data = {
-                "id": student.id,
-                "name": student.user.full_name if student.user else "Unknown",
-                "email": student.user.email if student.user else "unknown@example.com",
-                "student_id": student.student_id,
-                "faculty": faculty_name,
-                "faculty_id": student.faculty_id,  # Add faculty_id for filtering
-                "semester": getattr(student, "semester", 1),
-                "year": getattr(student, "year", 1),
-                "batch": getattr(student, "batch", 2025),
-                "graduated_on": student.graduated_on.isoformat() if student.graduated_on else None,
-                "phone_number": student.phone_number or "",
-                "emergency_contact": student.emergency_contact or "",
-                "profile_image_url": getattr(student, "profile_image_url", ""),
-                **face_store.face_fields(student),  # face_encoding is always None (§8)
-                "user": user_data
-            }
-            student_list.append(student_data)
-        except Exception:
-            logger.exception("Could not serialize student %s", student.id)
 
-    return student_list
+_FACE_FILTERS = {
+    "registered": Student.face_enrollment_status == "enrolled",
+    "not_registered": Student.face_enrollment_status != "enrolled",
+    "reset": Student.face_enrollment_status == "reset",
+    "deleted": Student.face_enrollment_status == "deleted",
+}
+_SORTS = {"name": User.full_name, "semester": Student.semester, "year": Student.year, "batch": Student.batch}
+
+
+@router.get("/list")
+async def list_students(
+    search: str = Query("", max_length=100),
+    faculty_id: Optional[int] = None,
+    semester: List[int] = Query([], max_length=8),
+    year: List[int] = Query([], max_length=8),
+    batch: Optional[int] = None,
+    face: Optional[Literal["registered", "not_registered", "reset", "deleted"]] = None,
+    sort: Literal["name", "semester", "year", "batch"] = "name",
+    descending: bool = False,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(require_teacher_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """One page of the students the caller may see: ``{total, items}``. ``search`` looks in the
+    name, student ID, email, phone number, faculty and batch."""
+    where = await _visible_students(db, current_user)
+    if term := search.strip():
+        # The few faculties are matched on their own, so that the scan of all students stays cheap.
+        faculties = (await db.execute(select(Faculty.id).where(Faculty.name.icontains(term, autoescape=True)))).scalars().all()
+        found = [c.icontains(term, autoescape=True) for c in (User.full_name, Student.student_id, User.email,
+                                                              Student.phone_number)]
+        if faculties:
+            found.append(Student.faculty_id.in_(faculties))
+        if re.fullmatch(r"[0-9]{4}", term):
+            found.append(Student.batch == int(term))
+        where.append(or_(*found))
+    if faculty_id is not None:
+        where.append(Student.faculty_id == faculty_id)
+    if semester:
+        where.append(Student.semester.in_(semester))
+    if year:
+        where.append(Student.year.in_(year))
+    if batch is not None:
+        where.append(Student.batch == batch)
+    if face:
+        where.append(_FACE_FILTERS[face])
+
+    def matching(what):
+        return what.select_from(Student).join(User, User.id == Student.user_id).where(*where)
+
+    total = (await db.execute(matching(select(func.count())))).scalar_one()
+    order = _SORTS[sort].desc() if descending else _SORTS[sort].asc()
+    rows = await db.execute(
+        matching(select(Student)).options(selectinload(Student.user), selectinload(Student.faculty_rel))
+        .order_by(order, User.full_name, Student.id).offset(skip).limit(limit))
+    return {"total": total, "items": [_student_out(s) for s in rows.scalars()]}
+
+
+@router.get("/summary")
+async def summarize_students(
+    current_user: User = Depends(require_teacher_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Counts of the students the caller may see: ``{total, without_face, by_faculty, batches}``."""
+    visible = await _visible_students(db, current_user)
+    rows = (await db.execute(
+        select(Student.faculty_id, Student.batch, func.count(),
+               func.count().filter(_FACE_FILTERS["not_registered"]))
+        .where(*visible).group_by(Student.faculty_id, Student.batch)
+    )).all()
+    by_faculty: dict = {}
+    for faculty, _, count, _ in rows:
+        by_faculty[faculty] = by_faculty.get(faculty, 0) + count
+    return {
+        "total": sum(by_faculty.values()),
+        "without_face": sum(r[3] for r in rows),
+        "by_faculty": [{"faculty_id": f, "count": n} for f, n in by_faculty.items()],
+        "batches": sorted({r[1] for r in rows}, reverse=True),
+    }
+
 
 class ImportFile(BaseModel):
     csv: str = Field(min_length=1, max_length=3_000_000)
@@ -177,7 +233,11 @@ async def get_student(
         "id": student.id,
         "student_id": student.student_id,
         "faculty": student.faculty_rel.name if student.faculty_rel else (student.faculty if hasattr(student, 'faculty') else "Unknown Faculty"),
+        "faculty_id": student.faculty_id,
+        "semester": student.semester,
         "year": student.year,
+        "batch": student.batch,
+        "graduated_on": student.graduated_on.isoformat() if student.graduated_on else None,
         "phone_number": student.phone_number,
         "emergency_contact": student.emergency_contact,
         "enrolled_on": student.enrolled_on.isoformat() if student.enrolled_on else None,

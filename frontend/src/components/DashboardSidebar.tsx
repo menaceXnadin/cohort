@@ -58,9 +58,9 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
   const { signOut, user } = useAuth();
 
   // Fetch students for count badge
-  const { data: students = [] } = useQuery({
-    queryKey: ['sidebar-students'],
-    queryFn: () => api.students.getAll(),
+  const { data: students } = useQuery({
+    queryKey: ['students', 'summary'],
+    queryFn: () => api.students.getSummary(),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -102,7 +102,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
       groupLabel: 'Navigation',
       items: [
         { label: 'Dashboard', to: '/app', icon: Home20Regular, activeIcon: Home20Filled, end: true },
-        { label: 'Students', to: '/app/students', icon: People20Regular, activeIcon: People20Filled, badge: students.length > 0 ? students.length.toString() : undefined },
+        { label: 'Students', to: '/app/students', icon: People20Regular, activeIcon: People20Filled, badge: students?.total ? students.total.toLocaleString() : undefined },
         { label: 'Teachers', to: '/app/teachers', icon: PeopleTeam20Regular, activeIcon: PeopleTeam20Filled, isNew: true },
         { label: 'Academic Calendar', to: '/app/calendar', icon: CalendarLtr20Regular, activeIcon: CalendarLtr20Filled, isNew: true },
         { label: 'Attendance', to: '/app/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled },

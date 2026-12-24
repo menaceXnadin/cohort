@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,10 @@ import DateSessionRegister from '@/components/attendance-admin/DateSessionRegist
 import StudentDayAttendance from '@/components/attendance-admin/StudentDayAttendance';
 import { getInitials, localToday } from '@/components/attendance-admin/shared';
 import { DateField } from '@/components/fluent/fields';
+import StudentPicker from '@/components/students/StudentPicker';
+import { useDebounced } from '@/hooks/useDebounced';
+
+const QUICK_LIMIT = 50;
 
 interface Faculty {
   id: number;
@@ -38,30 +42,6 @@ interface Subject {
   semester?: number;
 }
 
-interface StudentOption {
-  id: number;
-  student_id: string;
-  name: string;
-  email: string;
-  semester: number;
-  faculty_id: number;
-  faculty?: string;
-}
-
-const toOption = (s: Student): StudentOption => {
-  const raw = s as Student & { full_name?: string };
-  const id = Number(s.id);
-  return {
-    id: Number.isFinite(id) ? id : 0,
-    student_id: s.studentId || s.student_id || '—',
-    name: s.name || raw.full_name || 'Unknown',
-    email: s.email || '',
-    semester: Number(s.semester) || 1,
-    faculty_id: Number(s.faculty_id) || 0,
-    faculty: s.faculty,
-  };
-};
-
 /**
  * Admin attendance management (contract v1).
  * - By subject: resolves the class session(s) on the chosen date and opens the
@@ -76,16 +56,11 @@ const EnhancedAttendanceManagement = () => {
   const [selectedFaculty, setSelectedFaculty] = useState<string>('');
   const [selectedSemester, setSelectedSemester] = useState<string>('');
   const [selectedSubject, setSelectedSubject] = useState<string>('');
-  const [selectedStudent, setSelectedStudent] = useState<string>('');
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(localToday());
   const [viewMode, setViewMode] = useState<'subject' | 'student'>('subject');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
-    return () => clearTimeout(t);
-  }, [searchQuery]);
+  const debouncedSearch = useDebounced(searchQuery.trim());
 
   const facultiesQuery = useQuery({
     queryKey: ['faculties'],
@@ -102,81 +77,53 @@ const EnhancedAttendanceManagement = () => {
   });
   const subjects: Subject[] = Array.isArray(subjectsQuery.data) ? (subjectsQuery.data as Subject[]) : [];
 
-  // One student list serves both the cohort selector and the global quick search.
-  const studentsQuery = useQuery({
-    queryKey: ['students', 'all-for-attendance'],
-    queryFn: () => api.students.getAll(),
-    enabled: viewMode === 'student' || debouncedSearch.length > 0,
-    staleTime: 60_000,
+  const quickSearch = useQuery({
+    queryKey: ['students', 'list', { search: debouncedSearch, limit: QUICK_LIMIT }],
+    queryFn: () => api.students.list({ search: debouncedSearch, limit: QUICK_LIMIT }),
+    enabled: debouncedSearch !== '',
   });
-  const allStudents = useMemo<StudentOption[]>(
-    () => (Array.isArray(studentsQuery.data) ? studentsQuery.data.map(toOption) : []),
-    [studentsQuery.data]
-  );
-
-  const cohortStudents = useMemo(
-    () =>
-      allStudents.filter(
-        (s) => s.faculty_id === Number(selectedFaculty) && s.semester === Number(selectedSemester)
-      ),
-    [allStudents, selectedFaculty, selectedSemester]
-  );
-
-  const quickResults = useMemo(() => {
-    if (!debouncedSearch) return [];
-    const q = debouncedSearch.toLowerCase();
-    return allStudents
-      .filter(
-        (s) =>
-          s.name.toLowerCase().includes(q) ||
-          s.student_id.toLowerCase().includes(q) ||
-          s.email.toLowerCase().includes(q) ||
-          (s.faculty ?? '').toLowerCase().includes(q)
-      )
-      .slice(0, 50);
-  }, [allStudents, debouncedSearch]);
+  const quickResults = quickSearch.data?.items ?? [];
+  const quickTotal = quickSearch.data?.total ?? 0;
 
   const handleFacultyChange = (value: string) => {
     setSelectedFaculty(value);
     setSelectedSemester('');
     setSelectedSubject('');
-    setSelectedStudent('');
+    setSelectedStudent(null);
   };
 
   const handleSemesterChange = (value: string) => {
     setSelectedSemester(value);
     setSelectedSubject('');
-    setSelectedStudent('');
+    setSelectedStudent(null);
   };
 
   const handleViewModeChange = (mode: 'subject' | 'student') => {
     setViewMode(mode);
     setSelectedSubject('');
-    setSelectedStudent('');
+    setSelectedStudent(null);
   };
 
-  const pickFromSearch = (s: StudentOption) => {
+  const pickFromSearch = (s: Student) => {
     if (!s.faculty_id) return;
     setSelectedFaculty(String(s.faculty_id));
     setSelectedSemester(String(s.semester));
     setSelectedSubject('');
     setViewMode('student');
-    setSelectedStudent(String(s.id));
+    setSelectedStudent(s);
     setSearchQuery('');
-    setDebouncedSearch('');
   };
 
   const refreshAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['faculties'] });
     void queryClient.invalidateQueries({ queryKey: ['subjects'] });
-    void queryClient.invalidateQueries({ queryKey: ['students', 'all-for-attendance'] });
+    void queryClient.invalidateQueries({ queryKey: ['students'] });
     void queryClient.invalidateQueries({ queryKey: ['class-sessions'] });
     void queryClient.invalidateQueries({ queryKey: ['session-register'] });
   };
 
   const selectedFacultyName = faculties.find((f) => String(f.id) === selectedFaculty)?.name || '';
   const selectedSubjectName = subjects.find((s) => String(s.id) === selectedSubject)?.name || '';
-  const selectedStudentData = cohortStudents.find((s) => String(s.id) === selectedStudent);
 
   const chip = (label: string, value: React.ReactNode) => (
     <span className="rounded-full border border-border-subtle bg-surface-default px-2 py-0.5">
@@ -228,16 +175,20 @@ const EnhancedAttendanceManagement = () => {
                 <Dismiss16Regular aria-hidden />
               </button>
             )}
-            {studentsQuery.isFetching && debouncedSearch && (
+            {quickSearch.isFetching && (
               <div className="absolute right-9 top-1/2 -translate-y-1/2">
                 <ArrowSync16Regular className="animate-spin text-brand-foreground" aria-hidden />
               </div>
             )}
           </div>
 
-          {debouncedSearch && (
+          {debouncedSearch && searchQuery.trim() === debouncedSearch && !quickSearch.isLoading && (
             <div>
-              {quickResults.length === 0 && !studentsQuery.isFetching ? (
+              {quickSearch.isError ? (
+                <p className="py-6 text-center text-body text-text-muted" role="alert">
+                  Couldn't search the students. {quickSearch.error.message}
+                </p>
+              ) : quickResults.length === 0 ? (
                 <div className="flex flex-col items-center py-6 text-center">
                   <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-surface-subtle text-text-muted">
                     <People24Regular aria-hidden />
@@ -249,9 +200,11 @@ const EnhancedAttendanceManagement = () => {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-caption text-text-muted">
                     <span className="font-semibold tabular-nums">
-                      Found {quickResults.length} student{quickResults.length !== 1 ? 's' : ''}
+                      Found {quickTotal.toLocaleString()} student{quickTotal !== 1 ? 's' : ''}
                     </span>
-                    {quickResults.length === 50 && <span className="text-brand-foreground">Showing top 50 results</span>}
+                    {quickTotal > quickResults.length && (
+                      <span className="text-brand-foreground">Showing the first {quickResults.length}</span>
+                    )}
                   </div>
                   <div className="max-h-72 overflow-y-auto rounded-md border border-border-subtle bg-surface-default p-1">
                     {quickResults.map((student) => (
@@ -271,7 +224,7 @@ const EnhancedAttendanceManagement = () => {
                           <div className="min-w-0">
                             <p className="truncate text-body-strong text-text-primary">{student.name}</p>
                             <div className="flex items-center gap-2 text-caption text-text-muted">
-                              <span className="font-mono">{student.student_id}</span>
+                              <span className="font-mono">{student.studentId}</span>
                               {student.email && (
                                 <>
                                   <span aria-hidden>•</span>
@@ -398,28 +351,15 @@ const EnhancedAttendanceManagement = () => {
             ) : (
               <div className="flex flex-col gap-1">
                 <label className="text-caption-strong text-text-secondary">Student</label>
-                <Select value={selectedStudent || undefined} onValueChange={setSelectedStudent} disabled={!selectedSemester}>
-                  <SelectTrigger className="h-9" aria-label="Student">
-                    <SelectValue placeholder="Select Student" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {studentsQuery.isLoading ? (
-                      <SelectItem value="loading-students" disabled>
-                        Loading students...
-                      </SelectItem>
-                    ) : cohortStudents.length === 0 ? (
-                      <SelectItem value="no-students" disabled>
-                        No students available
-                      </SelectItem>
-                    ) : (
-                      cohortStudents.map((student) => (
-                        <SelectItem key={student.id} value={student.id.toString()}>
-                          {student.name} ({student.student_id})
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
+                <StudentPicker
+                  key={`${selectedFaculty}-${selectedSemester}`}
+                  aria-label="Student"
+                  facultyId={Number(selectedFaculty)}
+                  semester={Number(selectedSemester)}
+                  value={selectedStudent}
+                  onChange={setSelectedStudent}
+                  disabled={!selectedSemester}
+                />
               </div>
             )}
 
@@ -441,7 +381,7 @@ const EnhancedAttendanceManagement = () => {
               {chip('Faculty', selectedFacultyName)}
               {chip('Semester', selectedSemester)}
               {viewMode === 'subject' && selectedSubject && chip('Subject', selectedSubjectName)}
-              {viewMode === 'student' && selectedStudent && chip('Student', selectedStudentData?.name || 'Unknown')}
+              {viewMode === 'student' && selectedStudent && chip('Student', selectedStudent.name)}
               {chip('Date', selectedDate)}
             </div>
           )}
@@ -459,8 +399,8 @@ const EnhancedAttendanceManagement = () => {
         <StudentDayAttendance
           facultyId={Number(selectedFaculty)}
           semester={Number(selectedSemester)}
-          studentId={Number(selectedStudent)}
-          studentName={selectedStudentData?.name}
+          studentId={Number(selectedStudent.id)}
+          studentName={selectedStudent.name}
           date={selectedDate}
         />
       ) : (
