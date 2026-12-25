@@ -52,6 +52,8 @@ import { clearAuthToken } from '@/lib/authToken';
 import { SelectField } from '@/components/fluent/fields';
 import { confirmDialog } from '@/lib/confirmDialog';
 import { hasPermission } from '@/lib/permissions';
+import SetupLinkDialog, { type NewAccount } from '@/components/students/SetupLinkDialog';
+import { useConfirmAddress } from '@/hooks/useConfirmAddress';
 import GuardiansDialog from '@/components/students/GuardiansDialog';
 import AddPhotosDialog from '@/components/students/AddPhotosDialog';
 import ImportStudentsDialog from '@/components/students/ImportStudentsDialog';
@@ -451,6 +453,8 @@ const StudentsPage = () => {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [importing, setImporting] = useState(false);
   const [addingPhotos, setAddingPhotos] = useState(false);
+  const [added, setAdded] = useState<NewAccount | null>(null);
+  const confirmAddress = useConfirmAddress();
   const { toast } = useToast();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -514,7 +518,7 @@ const StudentsPage = () => {
   const removedCount = summary?.removed ?? 0;
   const everyone = showRemoved ? summary?.removed : summary?.total;
 
-  // Add student mutation - now includes account creation with password
+  // Add student mutation
   const addStudentMutation = useMutation({
     mutationFn: async (student: StudentFormData) => {
       try {
@@ -524,17 +528,8 @@ const StudentsPage = () => {
           throw new Error(`Admin access required. Current user role: ${user?.role || 'unknown'}`);
         }
         
-        // Validate required fields for account creation
-        if (!student.password) {
-          throw new Error("Password is required to create a student account");
-        }
-        
         if (!student.photo) {
           throw new Error("Add a photo of the student");
-        }
-        
-        if (student.password !== student.confirmPassword) {
-          throw new Error("Passwords do not match");
         }
         
         // Create student with proper backend structure
@@ -543,7 +538,6 @@ const StudentsPage = () => {
           name: student.full_name,
           email: student.email,
           // studentId: student.student_id,  // Removed - backend auto-generates
-          password: student.password,
           photo: student.photo,
           faculty_id: student.faculty_id, // Pass faculty_id directly
           semester: student.semester,
@@ -567,10 +561,11 @@ const StudentsPage = () => {
     onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       setActiveTab('list');
-      toast({
-        title: "Student Added Successfully!",
-        description: `Student ID ${data.studentId} has been auto-generated and assigned.`,
-        duration: 5000,
+      setAdded({
+        name: `${data.name} (${data.studentId})`,
+        email: data.email,
+        url: data.setup_url,
+        expiresAt: data.link_expires_at,
       });
     },
     onError: (error) => {
@@ -756,10 +751,10 @@ const StudentsPage = () => {
     }
   };
 
-  const onSubmit = (data: StudentFormData) => {
+  const onSubmit = async (data: StudentFormData) => {
     if (selectedStudent) {
       updateStudentMutation.mutate({ ...data, id: selectedStudent.id });
-    } else {
+    } else if (await confirmAddress(data.email, `sees ${data.full_name}'s classes, attendance, results and fees`)) {
       addStudentMutation.mutate(data);
     }
   };
@@ -802,6 +797,7 @@ const StudentsPage = () => {
 
   return (
     <div className="space-y-4">
+      <SetupLinkDialog account={added} onClose={() => setAdded(null)} />
       {importing && (
         <ImportStudentsDialog
           onClose={() => setImporting(false)}

@@ -83,6 +83,9 @@ async def register_student(
     current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS))
 ):
     """Register a new student (admin only)."""
+    if not student_data.user.password:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail="This older endpoint needs a password; POST /api/students/ doesn't")
     # Check if email already exists
     result = await db.execute(select(User).where(User.email == student_data.user.email))
     if result.scalar_one_or_none():

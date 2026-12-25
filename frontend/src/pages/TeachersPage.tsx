@@ -62,10 +62,12 @@ import {
   CheckmarkCircle20Regular,
   Filter20Regular,
 } from '@fluentui/react-icons';
+import SetupLinkDialog, { type NewAccount } from '@/components/students/SetupLinkDialog';
+import { useConfirmAddress } from '@/hooks/useConfirmAddress';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { LoadingState } from '@/components/feedback/LoadingState';
 import { useToast } from '@/hooks/use-toast';
-import { api } from '@/integrations/api/client';
+import { api, type AccountSetup } from '@/integrations/api/client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/fluent/fields';
@@ -138,8 +140,6 @@ interface Faculty {
 interface TeacherFormData {
   full_name: string;
   email: string;
-  password?: string;
-  confirmPassword?: string;
   teacher_id?: string;
   faculty_id?: number;
   department?: string;
@@ -224,14 +224,15 @@ const TeachersPage: React.FC = () => {
   const [formData, setFormData] = useState<TeacherFormData>({
     full_name: '',
     email: '',
-    password: '',
-    confirmPassword: '',
     teacher_id: undefined,
     faculty_id: undefined,
     department: '',
     phone_number: '',
     office_location: '',
   });
+
+  const [added, setAdded] = useState<NewAccount | null>(null);
+  const confirmAddress = useConfirmAddress();
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -311,24 +312,17 @@ const TeachersPage: React.FC = () => {
   // Create teacher mutation
   const createTeacherMutation = useMutation({
     mutationFn: async (data: TeacherFormData) => {
-      if (!data.password) {
-        throw new Error('Password is required');
-      }
-      if (data.password !== data.confirmPassword) {
-        throw new Error('Passwords do not match');
-      }
       const created = await api.teachers.create({
         user: {
           email: data.email,
           full_name: data.full_name,
-          password: data.password,
         },
         name: data.full_name,
         faculty_id: data.faculty_id,
         phone_number: data.phone_number,
         office_location: data.office_location,
       });
-      return created as unknown as Teacher;
+      return created as unknown as Teacher & AccountSetup;
     },
     onSuccess: async (newTeacher) => {
       if (selectedSubjectIds.length > 0) {
@@ -348,11 +342,13 @@ const TeachersPage: React.FC = () => {
         }
       }
 
-      toast({
-        title: 'Success',
-        description: 'Teacher created successfully',
-      });
       setIsAddDialogOpen(false);
+      setAdded({
+        name: newTeacher.name,
+        email: newTeacher.user.email,
+        url: newTeacher.setup_url,
+        expiresAt: newTeacher.link_expires_at,
+      });
       resetForm();
       queryClient.invalidateQueries({ queryKey: ['teachers'] });
     },
@@ -513,8 +509,6 @@ const TeachersPage: React.FC = () => {
     setFormData({
       full_name: '',
       email: '',
-      password: '',
-      confirmPassword: '',
       teacher_id: undefined,
       faculty_id: undefined,
       department: '',
@@ -590,8 +584,9 @@ const TeachersPage: React.FC = () => {
     setIsDeleteDialogOpen(true);
   };
 
-  const handleSubmitCreate = () => {
-    createTeacherMutation.mutate(formData);
+  const handleSubmitCreate = async () => {
+    const { email } = formData;
+    if (!email.trim() || await confirmAddress(email, 'can sign in as this teacher')) createTeacherMutation.mutate(formData);
   };
 
   const handleSubmitEdit = () => {
@@ -1055,6 +1050,8 @@ const TeachersPage: React.FC = () => {
         )}
       </section>
 
+      <SetupLinkDialog account={added} onClose={() => setAdded(null)} />
+
       {/* Add Teacher Dialog */}
       <Dialog
         open={isAddDialogOpen}
@@ -1074,11 +1071,11 @@ const TeachersPage: React.FC = () => {
           <DialogHeader>
             <DialogTitle className="text-section-title text-text-primary">Add New Teacher</DialogTitle>
             <DialogDescription className="text-body text-text-muted">
-              Create an authenticated teacher profile with credentials and optional subject assignments.
+              You get a link with which they choose their own password.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-5 py-1">
-            <FormSection title="Account" description="Sign-in credentials for the teacher portal.">
+            <FormSection title="Account" description="The teacher signs in with this email address.">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="full_name" className={fieldLabelClass}>Full Name<RequiredMark /></Label>
@@ -1103,24 +1100,6 @@ const TeachersPage: React.FC = () => {
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     placeholder="sarah.jenkins@university.edu"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="password" className={fieldLabelClass}>Initial Password<RequiredMark /></Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    value={formData.password}
-                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="confirmPassword" className={fieldLabelClass}>Confirm Password<RequiredMark /></Label>
-                  <Input
-                    id="confirmPassword"
-                    type="password"
-                    value={formData.confirmPassword}
-                    onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
                   />
                 </div>
               </div>

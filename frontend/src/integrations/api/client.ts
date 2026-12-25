@@ -149,6 +149,12 @@ export interface AdminAccount {
   user: { id: number; email: string; is_active: boolean };
 }
 
+/** One-time link with which a new person chooses their password; null when none was made. */
+export interface AccountSetup {
+  setup_url: string | null;
+  link_expires_at: string | null;
+}
+
 /** One row of the change log (`GET /audit-log`). */
 export interface AuditEntry {
   id: number;
@@ -1821,10 +1827,7 @@ export interface Guardian {
 }
 
 /** `setup_url` is shown once; null when the guardian already has an account. */
-export interface GuardianSetup {
-  setup_url: string | null;
-  link_expires_at: string | null;
-}
+export type GuardianSetup = AccountSetup;
 
 export type ApplicationStatus = 'submitted' | 'waitlisted' | 'accepted' | 'rejected' | 'withdrawn' | 'enrolled';
 export type AdmissionDecision = Extract<ApplicationStatus, 'accepted' | 'waitlisted' | 'rejected'>;
@@ -2307,14 +2310,13 @@ export const api = {
       return { success: !!response?.success, message: response?.message || '' };
     },
 
-    create: async (studentData: StudentCreateData): Promise<Student> => {
+    create: async (studentData: StudentCreateData): Promise<Student & AccountSetup> => {
       const response = await apiRequest('/students/', {
         method: 'POST',
         body: JSON.stringify({
           user: {
             email: studentData.email,
             full_name: studentData.name,
-            password: studentData.password,
           },
           student_id: studentData.studentId,
           faculty_id: studentData.faculty_id,
@@ -2338,7 +2340,9 @@ export const api = {
         year: response.year || studentData.year,
         batch: response.batch || studentData.batch,
         profileImage: response.profile_image_url || '',
-      } as Student;
+        setup_url: response.setup_url ?? null,
+        link_expires_at: response.link_expires_at ?? null,
+      } as Student & AccountSetup;
     },
 
     update: async (id: string, updateData: Record<string, unknown>) => {
@@ -3706,8 +3710,8 @@ export const api = {
       name: string;
       department?: string;
       permissions: string[];
-      user: { email: string; full_name: string; password: string };
-    }): Promise<AdminAccount> => apiRequest('/admins/', { method: 'POST', body: JSON.stringify(data) }),
+      user: { email: string; full_name: string };
+    }): Promise<AdminAccount & AccountSetup> => apiRequest('/admins/', { method: 'POST', body: JSON.stringify(data) }),
     /** Only the fields that are sent change. */
     update: async (
       id: number,
@@ -4180,7 +4184,7 @@ export const api = {
     },
 
     create: async (data: {
-      user: { email: string; full_name: string; password: string };
+      user: { email: string; full_name: string };
       teacher_id?: string; // optional: server will auto-generate when omitted
       name: string;
       faculty_id?: number;

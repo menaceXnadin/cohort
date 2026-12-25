@@ -19,17 +19,17 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { PasswordInput } from '@/components/ui/password-input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import SetupLinkDialog, { type NewAccount } from '@/components/students/SetupLinkDialog';
 import { useAuth } from '@/contexts/useAuth';
+import { useConfirmAddress } from '@/hooks/useConfirmAddress';
 import { useToast } from '@/hooks/use-toast';
 import { api, type AdminAccount } from '@/integrations/api/client';
 import { PERMISSIONS } from '@/lib/permissions';
 
 const ADMINS_KEY = ['admins'];
-const MIN_PASSWORD = 8; // same as the server
 
 const permissionSummary = (names: string[]) => {
   if (names.length === PERMISSIONS.length) return 'Everything';
@@ -37,32 +37,41 @@ const permissionSummary = (names: string[]) => {
   return PERMISSIONS.filter((p) => names.includes(p.name)).map((p) => p.label).join(', ');
 };
 
-const AdminDialog: React.FC<{ admin: AdminAccount | null; isSelf: boolean; onClose: () => void }> = ({
+const AdminDialog: React.FC<{ admin: AdminAccount | null; isSelf: boolean; onClose: () => void; onAdded: (account: NewAccount) => void }> = ({
   admin,
   isSelf,
   onClose,
+  onAdded,
 }) => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const confirmAddress = useConfirmAddress();
   const [name, setName] = useState(admin?.name ?? '');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [department, setDepartment] = useState(admin?.department ?? '');
   const [permissions, setPermissions] = useState<string[]>(admin?.permissions ?? []);
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const common = { name: name.trim(), department: department.trim(), permissions };
-      return admin
-        ? api.admins.update(admin.id, common)
-        : api.admins.create({ ...common, user: { email: email.trim(), full_name: common.name, password } });
+      if (admin) {
+        await api.admins.update(admin.id, common);
+        return null;
+      }
+      const made = await api.admins.create({ ...common, user: { email: email.trim(), full_name: common.name } });
+      return { name: made.name, email: made.user.email, url: made.setup_url, expiresAt: made.link_expires_at };
     },
-    onSuccess: (saved) => {
+    onSuccess: (added) => {
       queryClient.invalidateQueries({ queryKey: ADMINS_KEY });
-      toast({ title: admin ? 'Changes saved' : 'Administrator added', description: saved.name });
       onClose();
+      if (added) onAdded(added);
+      else toast({ title: 'Changes saved', description: name.trim() });
     },
   });
+
+  const submit = async () => {
+    if (admin || await confirmAddress(email, 'can sign in as this administrator')) save.mutate();
+  };
 
   const toggle = (permission: string, on: boolean) =>
     setPermissions((current) => (on ? [...current, permission] : current.filter((p) => p !== permission)));
@@ -74,7 +83,7 @@ const AdminDialog: React.FC<{ admin: AdminAccount | null; isSelf: boolean; onClo
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            save.mutate();
+            void submit();
           }}
         >
           <DialogHeader>
@@ -82,7 +91,7 @@ const AdminDialog: React.FC<{ admin: AdminAccount | null; isSelf: boolean; onClo
             <DialogDescription>
               {admin
                 ? 'Changes to permissions take effect right away.'
-                : 'They sign in with this email and password, and can change the password in Settings.'}
+                : 'You get a link with which they choose their own password.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -106,17 +115,6 @@ const AdminDialog: React.FC<{ admin: AdminAccount | null; isSelf: boolean; onClo
                     autoComplete="off"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="admin-password">First password</Label>
-                  <PasswordInput
-                    id="admin-password"
-                    required
-                    minLength={MIN_PASSWORD}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
                   />
                 </div>
               </>
@@ -178,6 +176,7 @@ const AdminsPage: React.FC = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<AdminAccount | 'new' | null>(null);
+  const [added, setAdded] = useState<NewAccount | null>(null);
   const [deactivating, setDeactivating] = useState<AdminAccount | null>(null);
 
   const { data: admins = [], isPending, isError, error, refetch } = useQuery({
@@ -277,8 +276,10 @@ const AdminsPage: React.FC = () => {
           admin={editing === 'new' ? null : editing}
           isSelf={editing !== 'new' && String(editing.user_id) === user?.id}
           onClose={() => setEditing(null)}
+          onAdded={setAdded}
         />
       )}
+      <SetupLinkDialog account={added} onClose={() => setAdded(null)} />
 
       <AlertDialog open={deactivating !== null} onOpenChange={(open) => !open && setDeactivating(null)}>
         <AlertDialogContent>

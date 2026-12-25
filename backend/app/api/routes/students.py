@@ -18,8 +18,7 @@ from app.api.dependencies import (
     require_admin_role, require_face_engine, require_permission, require_staff, require_teacher_or_admin, resolve_student_scope,
 )
 from app.core import permissions
-from app.core.security import aget_password_hash
-from app.services import audit_log, auth_sessions, cohort_history, face_enrollment, face_store, student_import, student_photos
+from app.services import account_setup, audit_log, auth_sessions, cohort_history, face_enrollment, face_store, student_import, student_photos
 from app.services.domain_errors import DomainError
 from app.utils import generate_student_id
 
@@ -352,7 +351,8 @@ async def create_student(
     current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):
-    """Create a new student (admin only). ``photo`` is compulsory: face registration is compared with it."""
+    """Create a new student (admin only). ``photo`` is compulsory: face registration is compared with it.
+    Without ``user.password`` the student chooses their own with ``setup_url``."""
     
     # Admin only
     if not has_role(current_user, "admin"):
@@ -398,7 +398,7 @@ async def create_student(
         user = User(
             email=student_data.user.email,
             full_name=student_data.user.full_name,
-            hashed_password=await aget_password_hash(student_data.user.password),
+            hashed_password=await account_setup.first_password_hash(student_data.user.password),
             role="student"
         )
         db.add(user)
@@ -436,6 +436,7 @@ async def create_student(
         db.add(student)
         await db.flush()
         await student_photos.save(db, student, photo, current_user)
+        link = None if student_data.user.password else await account_setup.new_link(db, user)
         await db.commit()
         await db.refresh(student)
         
@@ -450,6 +451,7 @@ async def create_student(
             "phone_number": student.phone_number or "",
             "emergency_contact": student.emergency_contact or "",
             **face_store.face_fields(student),
+            **account_setup.link_fields(link),
             "user": {
                 "id": student.user.id,
                 "email": student.user.email,

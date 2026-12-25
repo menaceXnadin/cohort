@@ -220,8 +220,10 @@ async def _setup(db: AsyncSession, user: User) -> Optional[EmailMessage]:
     db.add(row)
     await db.commit()  # the link must work before it is in someone's inbox
     school = (await university.get(db))["name"]
-    what = ("With it you see the attendance, results and fees of your student."
-            if user.role == UserRole.guardian else "With it you see your classes, attendance, results and fees.")
+    what = {UserRole.guardian: "With it you see the attendance, results and fees of your student.",
+            UserRole.faculty: "With it you see your timetable and take the registers of your classes.",
+            UserRole.admin: "With it you do the work of the office.",
+            }.get(user.role, "With it you see your classes, attendance, results and fees.")
     return compose(user, "Your new account", [
         f"{school or 'The university'} made an account for you in {settings.project_name}. {what}",
         f"Choose your password with the link below. It works once, for {auth_sessions.SETUP_LINK_LIFETIME.days} days. "

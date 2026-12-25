@@ -49,7 +49,13 @@ class UserBase(BaseModel):
     role: UserRole = UserRole.STUDENT
 
 class UserCreate(UserBase):
-    password: str = Field(..., min_length=8)
+    #: Leave it out: the person then chooses their own with the link in the response.
+    password: Optional[str] = Field(None, min_length=8)
+
+class SetupLinkFields(BaseModel):
+    """Only in the answer to creating an account without a password; can't be read again."""
+    setup_url: Optional[str] = None
+    link_expires_at: Optional[datetime] = None
 
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
@@ -143,6 +149,9 @@ class Admin(AdminBase):
     class Config:
         from_attributes = True
 
+class AdminCreated(Admin, SetupLinkFields):
+    pass
+
 # Teacher schemas
 class TeacherBase(BaseModel):
     # Optional on input; server will auto-generate when creating
@@ -180,6 +189,9 @@ class Teacher(TeacherBase):
     
     class Config:
         from_attributes = True
+
+class TeacherCreated(Teacher, SetupLinkFields):
+    pass
 
 # Teacher Assignment schemas
 class TeacherAssignmentResponse(BaseModel):

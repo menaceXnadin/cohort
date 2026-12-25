@@ -8,7 +8,6 @@ from __future__ import annotations
 import csv
 import io
 import re
-import secrets
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
@@ -19,9 +18,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import app_today, utc_now
-from app.core.security import aget_password_hash
 from app.models import Faculty, Student, User, UserRole
 from app.services import email_outbox
+from app.services.account_setup import first_password_hash
 from app.services.auth_sessions import SETUP_LINK_LIFETIME, new_reset_token, reset_url
 from app.services.domain_errors import DomainError
 from app.utils.student_id_generator import generate_faculty_code
@@ -247,7 +246,7 @@ async def create(db, rows: list[Row]) -> list[tuple[Student, str]]:
     gets the next one. ``IntegrityError`` when an email or ID was taken in the meantime."""
     await _number(db, rows)
     # Nobody knows this password; each student sets their own through the link. bcrypt is slow, so one hash for all.
-    locked = await aget_password_hash(secrets.token_urlsafe(32))
+    locked = await first_password_hash()
     students = []
     for r in rows:
         user = User(email=r.email, full_name=r.full_name, hashed_password=locked, role=UserRole.student, is_active=True)

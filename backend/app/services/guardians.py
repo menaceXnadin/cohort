@@ -6,41 +6,23 @@ with the first link and switched off when the last one goes. What a guardian may
 """
 from __future__ import annotations
 
-import secrets
-from datetime import datetime
-from typing import Any, NamedTuple, Optional
+from typing import Any, Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import utc_now
-from app.core.security import aget_password_hash
 from app.models import (
-    AttendanceRecord, AttendanceStatus, ClassSession, Faculty, GuardianLink, PasswordResetToken, SessionStatus, Student,
+    AttendanceRecord, AttendanceStatus, ClassSession, Faculty, GuardianLink, SessionStatus, Student,
     Subject, User, UserRole,
 )
 from app.services import audit_log, auth_sessions, email_outbox
+from app.services.account_setup import SetupLink, first_password_hash, new_link
 from app.services.domain_errors import conflict, not_found
 
 RELATIONS = ("father", "mother", "spouse", "guardian", "other")
 #: Shown in the class history. Only classes that were held are, without records left out of the percentages.
 STATUSES = ("present", "late", "absent", "excused")
-
-
-class SetupLink(NamedTuple):
-    url: str
-    expires_at: datetime
-
-
-async def _setup_link(db, user: User) -> SetupLink:
-    """A fresh link to choose a password, also sent by email; the ones given out before stop working."""
-    await db.execute(update(PasswordResetToken).where(
-        PasswordResetToken.user_id == user.id, PasswordResetToken.is_used.is_(False)).values(is_used=True))
-    token, raw = auth_sessions.new_reset_token(user.id, "setup")
-    db.add(token)
-    await db.flush()
-    await email_outbox.enqueue_setup_links(db, [user.id])
-    return SetupLink(auth_sessions.reset_url(raw), token.expires_at)
 
 
 async def _student(db, student_id: int) -> tuple[Student, User]:
@@ -65,19 +47,19 @@ async def add(db, student_id: int, *, full_name: str, email: str, relation: str,
     if guardian is None:
         # Nobody knows this password; the guardian sets their own through the link.
         guardian = User(email=email, full_name=full_name, role=UserRole.guardian, is_active=True,
-                        hashed_password=await aget_password_hash(secrets.token_urlsafe(32)))
+                        hashed_password=await first_password_hash())
         db.add(guardian)
         try:
             await db.flush()
         except IntegrityError:
             raise conflict("email_in_use", "An account with this email was just added. Try again.") from None
-        setup = await _setup_link(db, guardian)
+        setup = await new_link(db, guardian)
     elif guardian.role != UserRole.guardian:
         raise conflict("email_in_use", "This email belongs to an account of a student or of staff. Use another email.")
     elif not guardian.is_active:
         guardian.is_active, guardian.full_name = True, full_name
-        guardian.hashed_password = await aget_password_hash(secrets.token_urlsafe(32))
-        setup = await _setup_link(db, guardian)
+        guardian.hashed_password = await first_password_hash()
+        setup = await new_link(db, guardian)
     else:
         others = [name for _, name in (await db.execute(
             select(GuardianLink.student_id, User.full_name).join(Student, Student.id == GuardianLink.student_id)
@@ -121,7 +103,7 @@ async def new_setup_link(db, link_id: int) -> SetupLink:
     """For a guardian who lost the first link or forgot the password."""
     _, guardian = await _link(db, link_id)
     await audit_log.record(db, "reset_link_issued", guardian)
-    return await _setup_link(db, guardian)
+    return await new_link(db, guardian)
 
 
 async def of_student(db, student_id: int) -> list[dict[str, Any]]:

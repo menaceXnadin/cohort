@@ -10,10 +10,9 @@ from sqlalchemy.orm import selectinload
 from app.api.dependencies import get_current_admin, require_permission
 from app.core import permissions
 from app.core.database import get_db
-from app.core.security import aget_password_hash
 from app.models import Admin, User, UserRole
-from app.schemas import Admin as AdminSchema, AdminCreate, AdminUpdate
-from app.services import auth_sessions
+from app.schemas import Admin as AdminSchema, AdminCreate, AdminCreated, AdminUpdate
+from app.services import account_setup, auth_sessions
 
 router = APIRouter(prefix="/admins", tags=["admin management"])
 
@@ -77,27 +76,29 @@ async def get_admin(admin_id: int, _user: User = Depends(manage_admins), db: Asy
     return await _load(db, admin_id)
 
 
-@router.post("/", response_model=AdminSchema)
+@router.post("/", response_model=AdminCreated)
 async def create_admin(
     data: AdminCreate,
     _user: User = Depends(manage_admins),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create an administrator who can sign in with ``user.email`` and ``user.password``."""
+    """Create an administrator. Without ``user.password`` they choose their own with ``setup_url``."""
     email = data.user.email
     if (await db.execute(select(User.id).where(func.lower(User.email) == email.lower()))).first():
         raise _bad_request("Email already registered")
     if data.admin_id and (await db.execute(select(Admin.id).where(Admin.admin_id == data.admin_id))).first():
         raise _bad_request("Admin ID already exists")
     user = User(email=email, full_name=data.name, role=UserRole.admin, is_active=True,
-                hashed_password=await aget_password_hash(data.user.password))
+                hashed_password=await account_setup.first_password_hash(data.user.password))
     db.add(user)
     await db.flush()  # one commit for login + profile: never leave an admin login without a profile
     admin = Admin(user_id=user.id, admin_id=data.admin_id or f"ADM-U{user.id}", name=data.name,
                   department=data.department,
                   permissions=DEFAULT_PERMISSIONS if data.permissions is None else data.permissions)
     db.add(admin)
-    return await _save(db, admin)
+    link = None if data.user.password else await account_setup.new_link(db, user)
+    created = AdminCreated.model_validate(await _save(db, admin))
+    return created.model_copy(update=account_setup.link_fields(link))
 
 
 @router.put("/{admin_id}", response_model=AdminSchema)

@@ -8,15 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
-from app.services import audit_log
+from app.services import account_setup, audit_log
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
 from app.core.clock import app_today
 from app.core.database import get_db
 from app.services.class_sessions import studying_on
-from app.core.security import aget_password_hash
 from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student, AttendanceRecord
-from app.schemas import TeacherCreate, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
+from app.schemas import TeacherCreate, TeacherCreated, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
 from app.utils.teacher_id_generator import generate_teacher_id
 from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
 from app.core import permissions
@@ -57,14 +56,14 @@ async def _teacher_schedule_conflict(db: AsyncSession, teacher_id: int, schedule
     return next((c for c in conflicts if c["type"] == "teacher"), None)
 
 
-@router.post("/", response_model=TeacherSchema, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=TeacherCreated, status_code=status.HTTP_201_CREATED)
 async def create_teacher(
     teacher_data: TeacherCreate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(permissions.MANAGE_TEACHERS))
 ):
     """
-    Create a new teacher account (Admin only).
+    Create a new teacher account (Admin only). Without ``user.password`` they choose their own with ``setup_url``.
     Race condition protection: Uses retry mechanism for concurrent teacher creation.
     """
     # Check if email already exists
@@ -101,7 +100,7 @@ async def create_teacher(
             user = User(
                 email=teacher_data.user.email,
                 full_name=teacher_data.user.full_name,
-                hashed_password=await aget_password_hash(teacher_data.user.password),
+                hashed_password=await account_setup.first_password_hash(teacher_data.user.password),
                 role=UserRole.faculty,
                 is_active=True
             )
@@ -122,6 +121,7 @@ async def create_teacher(
                 office_location=teacher_data.office_location
             )
             db.add(teacher)
+            link = None if teacher_data.user.password else await account_setup.new_link(db, user)
             await db.commit()
             await db.refresh(teacher)
             
@@ -131,7 +131,7 @@ async def create_teacher(
             )
             teacher = result.scalar_one()
             
-            return teacher
+            return TeacherCreated.model_validate(teacher).model_copy(update=account_setup.link_fields(link))
             
         except Exception as e:
             await db.rollback()

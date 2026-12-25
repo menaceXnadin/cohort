@@ -120,7 +120,7 @@ superseded; 410 = retired.
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | POST | /auth/login | public | Email+password → token + user; starts a session. 401 "Incorrect email or password" / "Account is inactive". 429 + `Retry-After` after repeated failures |
-| POST | /auth/register-student | admin+ | DEPRECATED legacy student creation (does not set faculty_id/semester/batch). The UI uses `POST /students/` |
+| POST | /auth/register-student | admin+ | DEPRECATED legacy student creation (does not set faculty_id/semester/batch). Needs `user.password` (422 without). The UI uses `POST /students/` |
 | GET | /auth/me | signed in | Current user. For admins `permissions` lists what they may change (also in the login and refresh responses); `null` for other roles |
 | POST | /auth/logout | signed in | End this session |
 | POST | /auth/refresh-token | signed in | New token for the same session (same `Token` shape). 401 once the session has ended |
@@ -137,7 +137,7 @@ superseded; 410 = retired.
 | GET | /students/list | staff | One page `{total, items}`, items as in `GET /students/`. `search` (≤ 100; name, student ID, email, phone, faculty, batch), `faculty_id`, `semester` and `year` (repeatable), `batch`, `face` (`registered`, `not_registered`, `reset`, `deleted`), `without_photo` (`true` = only students without the office's photo), `removed` (`true` = only removed students; otherwise they are left out), `sort` (`name`, `semester`, `year`, `batch`), `descending`, `skip`, `limit` (1–200, default 50). Teachers: only cohorts they teach |
 | GET | /students/summary | staff | `{total, without_face, without_photo, by_faculty: [{faculty_id, count}], batches, removed}` of the same students. Removed students count only in `removed` (and their batch is listed) |
 | GET | /students/{student_id} | auth | One student. Teachers: only cohorts they teach. Students: only their own |
-| POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique. `photo` (base64 or data URL) is required: 422 `photo_required`, `photo_unreadable`, `photo_unclear` (`details.issues`) |
+| POST | /students/ | admin | Create user + student. Without `user.password` the response has `setup_url` and `link_expires_at` (shown once, `null` otherwise): the link with which the person chooses their own. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique. `photo` (base64 or data URL) is required: 422 `photo_required`, `photo_unreadable`, `photo_unclear` (`details.issues`) |
 | POST | /students/photos/check | perm:manage_students | `{photo}` → `{ok: true}`, or the same 422 errors. Saves nothing |
 | POST | /students/photos | perm:manage_students | `{student_id, photo}` with the student ID (`CSCI2026001`, not the row id): add or replace that student's photo → `{id, photo_at, matches_registered_face}` (null without a registered face). 404 `student_not_found` |
 | PUT | /students/{student_id}/photo | perm:manage_students | `{photo}`: the same for one student |
@@ -160,7 +160,7 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 |---|---|---|---|
 | GET | /admins/ | perm:manage_admins | List admins by name, deactivated ones included (`skip`,`limit`) |
 | GET | /admins/{admin_id} | perm:manage_admins | One admin |
-| POST | /admins/ | perm:manage_admins | `{name, user: {email, full_name, password}, admin_id?, department?, permissions?}`. `permissions` defaults to students, teachers, academics and attendance; an unknown name → 422 |
+| POST | /admins/ | perm:manage_admins | `{name, user: {email, full_name, password?}, admin_id?, department?, permissions?}`. `permissions` defaults to students, teachers, academics and attendance; an unknown name → 422. `setup_url` and `link_expires_at` as for `POST /students/` |
 | PUT | /admins/{admin_id} | perm:manage_admins | Changes only the fields sent: `name`, `department`, `admin_id`, `permissions`, `is_active`. 400 for your own permissions or deactivating yourself |
 | DELETE | /admins/{admin_id} | perm:manage_admins | Deactivate (profile kept, signed out everywhere). Undo with `PUT {is_active: true}` |
 | GET | /admins/me | admin+ | The caller's own admin profile (registered before `/{admin_id}`) |
@@ -168,7 +168,7 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 ### 2.4 Teachers (admin management) — `routes/teachers.py` — `api.teachers` (`/teachers/me` via `api.teacher`)
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
-| POST | /teachers/ | admin | Create teacher account (201) |
+| POST | /teachers/ | admin | Create teacher account (201). `setup_url` and `link_expires_at` as for `POST /students/` |
 | GET | /teachers/ | auth | List teachers (`skip`,`limit`,`faculty_id`,`search`: name or teacher ID, active accounts only). `phone_number` is null unless the caller is an admin or that teacher |
 | GET | /teachers/me | auth→faculty | Own teacher profile |
 | PUT | /teachers/me | auth→faculty | Update own contact fields (`phone_number`, `office_location`); other fields are ignored |

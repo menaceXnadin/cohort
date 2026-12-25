@@ -3,7 +3,6 @@ import { Controller, useForm } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +11,6 @@ import {
   Camera20Regular,
   HatGraduation20Regular,
   Call20Regular,
-  LockClosed20Regular,
   Save20Regular,
   ArrowReset20Regular,
   PersonAdd20Regular,
@@ -42,8 +40,6 @@ export interface StudentFormData {
   batch: number;
   phone_number?: string;
   emergency_contact?: string;
-  password?: string;
-  confirmPassword?: string;
   /** A newly chosen photo (data URL). */
   photo?: string;
   photo_at?: string | null;
@@ -452,53 +448,6 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                   </Field>
                 </div>
               </FormSection>
-
-              {/* Security Section - Password fields only shown when creating a new student */}
-              {!initialData && (
-                <FormSection
-                  icon={<LockClosed20Regular aria-hidden />}
-                  title="Security"
-                  description="Account password credentials"
-                >
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <Field
-                      id="password"
-                      label="Password"
-                      required
-                      hint="At least 8 characters"
-                      error={errors.password?.message}
-                    >
-                      <PasswordInput
-                        id="password"
-                        {...register('password', {
-                          required: initialData ? false : "Password is required",
-                          minLength: {
-                            value: 8,
-                            message: "Password must be at least 8 characters"
-                          }
-                        })}
-                        placeholder="••••••••"
-                        disabled={isLoading}
-                        aria-invalid={!!errors.password}
-                      />
-                    </Field>
-
-                    <Field id="confirmPassword" label="Confirm Password" required error={errors.confirmPassword?.message}>
-                      <PasswordInput
-                        id="confirmPassword"
-                        {...register('confirmPassword', {
-                          required: initialData ? false : "Please confirm password",
-                          validate: (value, formValues) =>
-                            value === formValues.password || "Passwords do not match"
-                        })}
-                        placeholder="••••••••"
-                        disabled={isLoading}
-                        aria-invalid={!!errors.confirmPassword}
-                      />
-                    </Field>
-                  </div>
-                </FormSection>
-              )}
             </CardContent>
 
             <CardFooter className="justify-end gap-2 border-t border-border-subtle bg-surface-subtle px-6 py-4">
