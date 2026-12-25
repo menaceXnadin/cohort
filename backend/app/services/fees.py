@@ -272,6 +272,27 @@ async def add_charge(db, student_id: int, actor: User, *, description: str, amou
     return charge
 
 
+async def charge_students(db, actor: User, amounts: Sequence[tuple[int, Decimal]], *, description: str, due_on: date) -> dict[int, int]:
+    """The same charge for many students, each with their own amount → student: charge. The caller logs it."""
+    made: dict[int, int] = {}
+    for i in range(0, len(amounts), 1000):
+        made.update((await db.execute(insert(FeeCharge).values([
+            {"student_id": student_id, "description": description, "amount": amount, "due_on": due_on, "created_by": actor.id}
+            for student_id, amount in amounts[i:i + 1000]]).returning(FeeCharge.student_id, FeeCharge.id))).tuples().all())
+    await _tell(db, actor, list(made), "New fee", f"{description}, due on {_day(due_on)}. See the amount under My Fees.")
+    return made
+
+
+async def cancel_charges(db, actor: User, charge_ids: Sequence[int], reason: str, *, what: str) -> int:
+    """Take back many charges at once, leaving out those already cancelled. The caller logs it."""
+    told = (await db.execute(
+        update(FeeCharge).where(in_ids(FeeCharge.id, charge_ids), FeeCharge.cancelled_at.is_(None))
+        .values(cancelled_at=app_now(), cancelled_by=actor.id, cancel_reason=reason).returning(FeeCharge.student_id)
+        .execution_options(synchronize_session=False))).scalars().all()
+    await _tell(db, actor, told, "Fee taken back", f"You no longer owe {what}. {reason}")
+    return len(told)
+
+
 async def cancel_charge(db, charge_id: int, actor: User, reason: str) -> None:
     """Take back a charge or discount made for one student. A class fee is waived with a discount instead,
     or the next charging of the class would bring it back."""

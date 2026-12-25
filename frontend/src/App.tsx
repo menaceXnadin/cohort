@@ -58,6 +58,8 @@ const StudentFeesPage = lazy(() => import("./pages/StudentFeesPage"));
 const LibraryPage = lazy(() => import("./pages/LibraryPage"));
 const StudentLibraryPage = lazy(() => import("./pages/StudentLibraryPage"));
 const TeacherLibraryPage = lazy(() => import("./pages/TeacherLibraryPage"));
+const HostelPage = lazy(() => import("./pages/HostelPage"));
+const StudentHostelPage = lazy(() => import("./pages/StudentHostelPage"));
 const GuardianPage = lazy(() => import("./pages/GuardianPage"));
 const FeeReceiptPage = lazy(() => import("./pages/FeeReceiptPage"));
 const LeavePage = lazy(() => import("./pages/LeavePage"));
@@ -219,6 +221,13 @@ const App = () => {
                   <ProtectedRoute>
                     <ApiErrorBoundary>
                       <StudentLibraryPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                <Route path="/student/hostel" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <StudentHostelPage />
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
@@ -440,6 +449,7 @@ const App = () => {
                   <Route path="admissions" element={adminPage(<AdmissionsPage />)} />
                   <Route path="fees" element={adminPage(<FeesPage />)} />
                   <Route path="library" element={adminPage(<LibraryPage />)} />
+                  <Route path="hostel" element={adminPage(<HostelPage />)} />
                   <Route path="materials" element={adminPage(<MaterialsPage />)} />
                   <Route path="assignments" element={adminPage(<AssignmentsPage />)} />
                   <Route path="exams" element={adminPage(<ExamsPage />)} />

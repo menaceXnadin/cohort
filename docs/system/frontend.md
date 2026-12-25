@@ -120,6 +120,8 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/student/fees` | `StudentFeesPage` | student |
 | `/app/library` | `LibraryPage` | admin with `manage_library` |
 | `/student/library`, `/teacher/library` | `StudentLibraryPage`, `TeacherLibraryPage` (both `MyLibrary`) | student, teacher |
+| `/app/hostel` | `HostelPage` | admin with `manage_hostel` |
+| `/student/hostel` | `StudentHostelPage` | student |
 | `/app/fees/receipts/:paymentId`, `/student/fees/receipts/:paymentId`, `/guardian/students/:studentId/receipts/:paymentId` | `FeeReceiptPage` (outside the shell, for printing) | admin with `manage_fees`, student, guardian |
 | `/guardian` (attendance), `/guardian/results`, `/guardian/fees`, `/guardian/account` | `GuardianPage` (`section`) | guardian |
 | `/teacher/leave`, `/student/leave` | `TeacherLeavePage`, `StudentLeavePage` | teacher, student |
@@ -223,6 +225,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `studentAttendance` | Logged-in student's `/student-attendance/{summary,subject-breakdown,analytics,goals}` |
 | `fees` | `getAll`, `add`, `change`, `remove`, `charge`, `undoCharges`, `getStudents`, `getAccount`, `adjust`, `cancelCharge`, `pay`, `cancelPayment`, `getPayments`, `getReceipt`, `getMine` |
 | `library` | Everyone: `getBooks`, `getMine`, `renewOwn`. Office: `getBook`, `addBook`, `changeBook`, `removeBook`, `addCopies`, `setCopyStatus`, `removeCopy`, `findBorrowers`, `getBorrower`, `getLoans`, `lend`, `renew`, `reportLost`, `takeBack`, `getRules`, `saveRules` |
+| `hostel` | Office: `getAll`, `get`, `save`, `remove`, `addRooms`, `changeRoom`, `removeRoom`, `findStudents`, `getStays`, `givePlace`, `move`, `endStay`, `getBills`, `previewBill`, `charge`, `undoBill`. Student: `getMine` |
 | `guardians` | `getForStudent`, `add`, `newSetupLink`, `remove`, `getMine` (the student's own list) |
 | `admissions` | Public: `getOpen`, `apply`, `getStatus`, `withdraw`. Office: `getRounds`, `saveRound`, `removeRound`, `getApplications`, `getApplication`, `getPhoto`, `downloadFile`, `decide`, `enroll` |
 | `guardian` | The guardian portal: `getStudents`, `getAttendance`, `getRecords`, `getResults`, `getFees`, `getReceipt` |
@@ -320,6 +323,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Exams: `components/exams/` (keys `['exams', ...]`). `ExamTimetable` and `ExamRoomsPanel` are the admin tabs; `ExamView` (the exam in `?exam=<id>`) serves admins and teachers and shows only what `can_edit` and `can_decide` allow; `TeacherPicker` searches teachers on the server.
 - Fees: `components/fees/` (keys `['fees', ...]`). `FeesPage` has the tabs Students, Class fees and Payments (`?tab=`), or one account (`?student=`, `AccountView`). `AccountTables` is shared with the student page. Show amounts with `money` and read typed ones with `readMoney` (`format.ts`). `PaymentDialog` makes its `request_id` once when it opens, so trying again is safe.
 - Library: `components/library/` (keys `['library', ...]`). `LibraryPage` has the tabs Desk, Books, Loans and Rules (`?tab=`), or one book (`?book=`, `BookView`). The desk works with a barcode scanner: it types a number and presses Enter, and the fields keep the focus. `BorrowerPicker` therefore never picks from results of older text. `Catalogue` and `LoanRow` are shared with `MyLibrary`.
+- Hostel: `components/hostel/` (keys `['hostel', ...]`). `HostelPage` has the tabs Hostels, Residents and Fees (`?tab=`), or one hostel (`?hostel=`, `HostelView`); with `tab=residents`, `?hostel=` filters the list. `PlaceDialog` gives a place and moves a student. `ChargeDialog` shows how many students and how much before charging.
 - Guardians: the office opens `GuardiansDialog` from a student's menu on `StudentsPage` (key `['guardians', studentId]`); the student sees `MyGuardiansCard` on their profile. The portal is `GuardianPage` with `components/guardian/` (keys `['guardian', ...]`); `?student=` picks the student when there are several. It reuses `ResultsView` and `AccountTables`. **Guardians get 403 from every other endpoint**, so nothing in the portal may use hooks such as `useAttendancePolicy`.
 - Admissions: `components/admissions/` (keys `['admissions', ...]`). `PublicPage` is the frame of the public pages and brings `FluentRoot`, which the rest of the website doesn't have. `EnrollAll` enrols the accepted one by one and saves their password links as a CSV. `SetupLink` (`components/students/`) shows a one-time password link, also for guardians.
 - Printable documents (transcript, admit card, sign-in sheet, payment receipt) use `components/PrintPage.tsx`: back and print buttons, light colours on paper, one `PrintSheet` per document.

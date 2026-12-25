@@ -61,6 +61,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `guardians.py` | Which guardian sees which student, their accounts, and the students' held classes |
 | `admissions.py` | Admission rounds, applications from the website, decisions, and enrolling the accepted (through `student_import.create`) |
 | `library.py` | Library catalogue, copies, loans, returns, rules and reminders; fines go through `fees.add_charge` |
+| `hostel.py` | Hostels, rooms, places of students and monthly fees; charges go through `fees.charge_students` and `fees.cancel_charges` |
 | `class_content.py` | Shared by materials and assignments: class lists, who may open or change a class, storing files. `api/class_content.py` has the matching route helpers |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |

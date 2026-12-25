@@ -109,7 +109,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; the library `manage_library`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees`, `/admissions` and `/library` (all but the catalogue).
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; the library `manage_library`; hostels `manage_hostel`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees`, `/admissions`, `/hostels` and `/library` (all but the catalogue).
 
 ## 2. Endpoints by router
 
@@ -345,6 +345,27 @@ Rules: domain-rules.md §16. "Office" means perm:manage_library, for reading too
 | POST | /library/returns | office | `{number, fine?: charge\|waive, note?}` → `{title, number, name, days_late, charged}`. 409 `fine_due` (details `name`, `title`, `number`, `days_late`, `fine`; send `fine`), `not_lent`; 422 `note_required` (waive) |
 | GET | /library/me | student, teacher | `{limit, days, max_renewals, fine_per_day, loans, history}` (the last 50) |
 | GET, PUT | /library/rules | office | `student_books`, `student_days`, `teacher_books`, `teacher_days`, `max_renewals`, `fine_per_day`, `max_fine` (null = no limit) |
+
+### 2.4k Hostels — `routes/hostel.py` — `api.hostel`
+Rules: domain-rules.md §17. All but `/hostels/me` need perm:manage_hostel, for reading too. A stay is `{id, hostel_id, hostel_name, room_id, room_number, floor, monthly_fee, moved_in, moved_out, has_begun}`. Refusals are 409 or 422 with `code` and `message`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /hostels | `{hostels: [{id, name, residents: women\|men\|everyone, address, warden_name, warden_phone, rooms, beds, taken}]}`; `beds` counts rooms in use |
+| POST | /hostels | Those first fields → `{id}`. 409 `hostel_exists` |
+| GET, PUT, DELETE | /hostels/{hostel_id} | The hostel with `room_list: [{id, number, floor, beds, monthly_fee, in_use, residents: [{student_id, name, moved_in}]}]`; change; delete (409 `hostel_has_rooms`, `hostel_was_charged`) |
+| POST | /hostels/{hostel_id}/rooms | `{numbers (≤ 100), floor?, beds (1–50), monthly_fee?}` → `{added}`. 409 `room_exists`, `too_many_rooms` (500 a hostel); 422 `number_twice` |
+| PUT, DELETE | /hostels/rooms/{room_id} | `{number, floor, beds, monthly_fee, in_use}`, 409 `room_exists`, `beds_taken`, `room_has_residents`; delete, 409 `room_was_used` |
+| GET | /hostels/students | `search`: up to 10 students with the `place` they have |
+| GET | /hostels/stays | `status` (`current`, `past`), `hostel_id`, `search`, `skip`, `limit` (≤ 200) → `{total, stays}`, each with `student: {id, student_number, name, semester, faculty_name, is_studying}` |
+| POST | /hostels/stays | `{student_id, room_id, moved_in}` → `{id}`. 409 `student_left`, `has_a_place`, `room_not_in_use`, `room_full`; 422 `invalid_date`, `overlaps` |
+| POST | /hostels/stays/{stay_id}/move | `{room_id, on}`. 409 `same_room`, `room_not_in_use`, `room_full`, `already_ended`; 422 `in_future`, `before_moving_in` |
+| POST | /hostels/stays/{stay_id}/end | `{on}`. 409 `already_ended`; 422 `in_future`, `before_moving_in` |
+| GET | /hostels/bills | `hostel_id`, `skip`, `limit` (≤ 100) → `{total, bills: [{id, hostel_id, hostel_name, month, due_on, students, amount}]}`, without cancelled charges |
+| GET | /hostels/bills/preview | `hostel_id`, `month` (its first day) → `{students, amount, due_on}`: what charging would do now. 422 `invalid_month` |
+| POST | /hostels/bills | `{hostel_id, month, due_on}` → `{charged}`. 409 `nobody_to_charge`; 422 `invalid_month`, `invalid_due_date` |
+| POST | /hostels/bills/{bill_id}/undo | `{reason}` → `{cancelled}` |
+| GET | /hostels/me | student: `{place, history}`; `place` is a stay with `address`, `warden_name` and `warden_phone`, or null |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

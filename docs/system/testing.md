@@ -66,6 +66,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_guardians.py` | Guardians: every endpoint they can reach (walks all routes), only their own students, the same numbers as the student, one account for several students, removing the last one, password links |
 | `tests/test_admissions.py` | Admissions: from application to signed-in student, what is refused, open days, limits per address, withdrawing, seats, rounds, permission, no promotion before classes start |
 | `tests/test_library.py` | Library: catalogue and copy numbers, lending and returning, fines on the fee account, waiving, limits, renewing, lost and withdrawn copies, reminders sent once, who sees what |
+| `tests/test_hostel.py` | Hostels: rooms, giving places, moving and correcting, moving out, monthly fees charged once, taken back and charged again, who may see what |
 | `tests/test_route_guards.py` | Fails if any write endpoint lacks auth (allowlist: login, forgot/reset password, applying) |
 | `tests/test_student_photos.py` | The office's photo: compulsory for a new student, what is refused, who may see it, adding by student ID, and face registration by another person |
 | `tests/test_student_import.py` | Importing students: problems by line, all or nothing, repeating a file, set-up links, a full file of 5,000 |

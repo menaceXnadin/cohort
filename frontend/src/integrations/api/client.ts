@@ -1549,6 +1549,69 @@ export interface LibraryRules {
   max_fine: number | null;
 }
 
+export interface Hostel {
+  id: number;
+  name: string;
+  /** A reminder for the office; students' gender isn't stored. */
+  residents: 'women' | 'men' | 'everyone';
+  address: string | null;
+  warden_name: string | null;
+  warden_phone: string | null;
+}
+
+/** Beds of rooms out of use don't count. */
+export type HostelSummary = Hostel & { rooms: number; beds: number; taken: number };
+
+export interface HostelRoom {
+  id: number;
+  number: string;
+  floor: string | null;
+  beds: number;
+  /** Per student; null = free of charge. */
+  monthly_fee: number | null;
+  in_use: boolean;
+  residents: { student_id: number; name: string; moved_in: string }[];
+}
+
+type RoomValues = Pick<HostelRoom, 'floor' | 'beds' | 'monthly_fee'>;
+
+export interface HostelStudent {
+  id: number;
+  student_number: string;
+  name: string;
+  semester: number;
+  faculty_name: string | null;
+  /** The place they already have. */
+  place: string | null;
+}
+
+export interface HostelStay {
+  id: number;
+  hostel_id: number;
+  hostel_name: string;
+  room_id: number;
+  room_number: string;
+  floor: string | null;
+  monthly_fee: number | null;
+  moved_in: string;
+  moved_out: string | null;
+  /** False while the day of moving in is still to come. */
+  has_begun: boolean;
+}
+
+export type HostelResident = HostelStay & { student: FeeStudentInfo & { is_studying: boolean } };
+
+export interface HostelBill {
+  id: number;
+  hostel_id: number;
+  hostel_name: string;
+  /** First day of the month. */
+  month: string;
+  due_on: string;
+  students: number;
+  amount: number;
+}
+
 export interface FeeStudentsPage {
   total: number;
   owed: number;
@@ -2868,6 +2931,41 @@ export const api = {
     renewOwn: async (loanId: number): Promise<{ due_on: string }> => apiRequest(`/library/me/loans/${loanId}/renew`, { method: 'POST' }),
     getRules: async (): Promise<LibraryRules> => apiRequest('/library/rules'),
     saveRules: async (rules: LibraryRules): Promise<void> => apiRequest('/library/rules', { method: 'PUT', body: JSON.stringify(rules) }),
+  },
+  hostel: {
+    getAll: async (): Promise<HostelSummary[]> => (await apiRequest('/hostels')).hostels,
+    get: async (id: number): Promise<Hostel & { room_list: HostelRoom[] }> => apiRequest(`/hostels/${id}`),
+    save: async (id: number | null, hostel: Omit<Hostel, 'id'>): Promise<{ id: number }> =>
+      apiRequest(id === null ? '/hostels' : `/hostels/${id}`, { method: id === null ? 'POST' : 'PUT', body: JSON.stringify(hostel) }),
+    remove: async (id: number): Promise<void> => apiRequest(`/hostels/${id}`, { method: 'DELETE' }),
+    addRooms: async (hostelId: number, rooms: RoomValues & { numbers: string[] }): Promise<{ added: number }> =>
+      apiRequest(`/hostels/${hostelId}/rooms`, { method: 'POST', body: JSON.stringify(rooms) }),
+    changeRoom: async (id: number, room: RoomValues & Pick<HostelRoom, 'number' | 'in_use'>): Promise<void> =>
+      apiRequest(`/hostels/rooms/${id}`, { method: 'PUT', body: JSON.stringify(room) }),
+    removeRoom: async (id: number): Promise<void> => apiRequest(`/hostels/rooms/${id}`, { method: 'DELETE' }),
+    findStudents: async (search: string): Promise<HostelStudent[]> =>
+      (await apiRequest(withQuery('/hostels/students', definedParams({ search })))).students,
+    getStays: async (params: Record<string, string | number | undefined>): Promise<{ total: number; stays: HostelResident[] }> =>
+      apiRequest(withQuery('/hostels/stays', definedParams(params))),
+    givePlace: async (studentId: number, roomId: number, movedIn: string): Promise<{ id: number }> =>
+      apiRequest('/hostels/stays', { method: 'POST', body: JSON.stringify({ student_id: studentId, room_id: roomId, moved_in: movedIn }) }),
+    move: async (stayId: number, roomId: number, on: string): Promise<void> =>
+      apiRequest(`/hostels/stays/${stayId}/move`, { method: 'POST', body: JSON.stringify({ room_id: roomId, on }) }),
+    /** Moves out, or cancels a place that hasn't begun. */
+    endStay: async (stayId: number, on: string): Promise<void> => apiRequest(`/hostels/stays/${stayId}/end`, { method: 'POST', body: JSON.stringify({ on }) }),
+    getBills: async (params: Record<string, string | number | undefined>): Promise<{ total: number; bills: HostelBill[] }> =>
+      apiRequest(withQuery('/hostels/bills', definedParams(params))),
+    /** Whom charging the month would reach now; `due_on` is set when others are already charged. */
+    previewBill: async (hostelId: number, month: string): Promise<{ students: number; amount: number; due_on: string | null }> =>
+      apiRequest(withQuery('/hostels/bills/preview', definedParams({ hostel_id: hostelId, month }))),
+    charge: async (bill: { hostel_id: number; month: string; due_on: string }): Promise<{ charged: number }> =>
+      apiRequest('/hostels/bills', { method: 'POST', body: JSON.stringify(bill) }),
+    undoBill: async (id: number, reason: string): Promise<{ cancelled: number }> =>
+      apiRequest(`/hostels/bills/${id}/undo`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    getMine: async (): Promise<{
+      place: (HostelStay & Pick<Hostel, 'address' | 'warden_name' | 'warden_phone'>) | null;
+      history: HostelStay[];
+    }> => apiRequest('/hostels/me'),
   },
   admissions: {
     getOpen: async (): Promise<OpenAdmissions> => apiRequest('/admissions/open', { skipAuth: true }),

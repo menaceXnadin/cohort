@@ -13,6 +13,7 @@ MANAGE_RESULTS = "manage_results"
 MANAGE_EXAMS = "manage_exams"
 MANAGE_FEES = "manage_fees"
 MANAGE_LIBRARY = "manage_library"
+MANAGE_HOSTEL = "manage_hostel"
 MANAGE_SETTINGS = "manage_settings"
 SEND_NOTIFICATIONS = "send_notifications"
 VIEW_AUDIT_LOG = "view_audit_log"
@@ -30,6 +31,7 @@ PERMISSIONS: dict[str, str] = {
     MANAGE_EXAMS: "manage exams",
     MANAGE_FEES: "see or manage fees and payments",
     MANAGE_LIBRARY: "manage the library or see who borrows what",
+    MANAGE_HOSTEL: "manage hostels or see who lives in them",
     MANAGE_SETTINGS: "change settings",
     SEND_NOTIFICATIONS: "send notifications",
     VIEW_AUDIT_LOG: "see the change log",

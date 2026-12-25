@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AcademicEvent, Admin, AdmissionPlace, AdmissionRound, Application, Assignment, AssignmentMark, AttendanceThreshold, Book, BookCopy, ClassSchedule, CourseMaterial, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty, Fee, FeeCharge, FeePayment,
-    GuardianLink, ResultSheet, SemesterConfiguration,
+    GuardianLink, Hostel, HostelBill, HostelRoom, HostelStay, ResultSheet, SemesterConfiguration,
     Student, StudentResult, Subject, SubjectRetake, SystemSetting, Teacher, User,
 )
 from app.models.audit import AuditLog
@@ -38,7 +38,7 @@ _IGNORED = {"id", "created_at", "updated_at", "updated_by", "created_by", "is_cu
             # Results: calculated from the marks when a sheet is published
             "percentage", "letter", "grade_points", "passed", "rules", "sheet_id",
             "marked_by", "marked_at", "submitted_by", "decided_by", "decided_at", "submitted_at", "published_by", "published_at",
-            "received_by", "request_id", "cancelled_by"}
+            "received_by", "request_id", "cancelled_by", "ended_by"}
 _PASSWORD = "hashed_password"
 
 
@@ -90,6 +90,11 @@ TRACKED: dict[type, Tracked] = {
     Book: Tracked("book", "book", lambda r: r.get("title")),
     # Loans aren't logged: the loan itself says who lent it and took it back.
     BookCopy: Tracked("book_copy", "copy", lambda r: r.get("audit_name")),
+    Hostel: Tracked("hostel", "hostel", lambda r: r.get("name")),
+    HostelRoom: Tracked("hostel_room", "hostel room", lambda r: r.get("audit_name")),
+    HostelStay: Tracked("hostel_stay", "hostel place of", lambda r: r.get("audit_name")),
+    # One entry for the whole month, not one per student
+    HostelBill: Tracked("hostel_bill", "hostel fees of", lambda r: r.get("audit_name")),
     AdmissionRound: Tracked("admission_round", "admission round", lambda r: r.get("name")),
     AdmissionPlace: Tracked("admission_place", "places for", lambda r: r.get("audit_name")),
     # Applying isn't logged; what happens to the application is.

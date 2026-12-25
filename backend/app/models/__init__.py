@@ -41,6 +41,7 @@ from .assignments import Assignment, AssignmentMark, AssignmentSubmission, Submi
 from .fees import Fee, FeeCharge, FeePayment
 from .guardians import GuardianLink
 from .library import Book, BookCopy, BookLoan
+from .hostel import Hostel, HostelBill, HostelBillLine, HostelRoom, HostelStay
 from .admissions import AdmissionPlace, AdmissionRound, Application, ApplicationFile, PublicRequest
 
 # Face verification (docs/system/face-verification.md)

@@ -25,6 +25,7 @@ Where the code implements each part:
 | Guardians and what they may see | `backend/app/services/guardians.py` |
 | Applications of new students | `backend/app/services/admissions.py` |
 | Library books, loans and rules | `backend/app/services/library.py` |
+| Hostels, rooms, places and monthly hostel fees | `backend/app/services/hostel.py` |
 | What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -242,7 +243,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Who teaches a class comes from the timetable of the term the date belongs to. A teacher sees the students of the cohorts they teach in the current term; between terms, of the term that just ended and the next one (`teaching_term_ids`). Older timetables give no access.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
-- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except applications, leave requests, fees, library loans, administrators and the change log); what they can change depends on their permissions:
+- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except applications, leave requests, fees, library loans, hostels, administrators and the change log); what they can change depends on their permissions:
 
   | Permission | Allows |
   |---|---|
@@ -256,6 +257,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_exams` | Exam timetable, exam rooms, deciding who may sit |
   | `manage_fees` | Seeing and setting fees, charging classes, payments, discounts |
   | `manage_library` | The catalogue, lending and returns, who has which book, library rules |
+  | `manage_hostel` | Hostels and rooms, who lives where, charging hostel fees |
   | `manage_settings` | Attendance policy and bands, face policy |
   | `send_notifications` | Sending and deleting notifications |
   | `view_audit_log` | Reading the change log |
@@ -375,3 +377,18 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Lost:** the loan is closed, the copy is marked lost, and a student can be charged an amount (the book's price is suggested). A late fine isn't added.
 - **Reminders** are sent once from two days before the due date and once when it has passed, by the scheduler; a renewal starts them again.
 - **Change log:** books, copies and the rules. A loan isn't logged; it says itself who lent it and who took it back.
+
+## 17. Hostels (`hostel`)
+- **A hostel has rooms, a room has beds, and a student has a place in a room.** `services/hostel.py` is the only writer of the `hostel*` tables. Everything needs `manage_hostel`, reading too; a student sees only their own places. Beds have no numbers.
+- **Who a hostel is for** (women, men, everyone) is only shown to the office, because Cohort doesn't store gender.
+- **Rooms:** a number once per hostel in any capitals, 1 to 50 beds, a fee per student and month or none. A room can't get fewer beds than are taken, or go out of use while somebody has a bed there. A room somebody had a place in can't be deleted, only taken out of use; a hostel can be deleted when it has no rooms and no charged month.
+- **Giving a place** is for active students who haven't graduated and have no place. The day they move in may be up to a year away, but the bed is taken from the moment it is given. Two people can't get the last bed: the room is locked.
+- **Moving** ends the old place and begins a new one on the same day, today or earlier. On the day they moved in, or before it, moving only corrects the room.
+- **Moving out** is recorded on the day itself or later, never ahead. A place that hasn't begun is deleted instead. Whoever graduates or is deactivated keeps the bed until the office moves them out; the list marks them.
+- **Fees** are charged by hand for one hostel and month: one of the last 12, this one or the next. They go on the fee account (§13) through `fees.charge_students`; the hostel office doesn't need `manage_fees`.
+  - Everyone who lives there during the month pays the full fee of the room they lived in last. There are no part months; the fees office gives a discount instead. Moving out on the 1st costs nothing for that month.
+  - A student is charged once a month, whichever hostels they lived in. Charging a month again reaches only those who weren't charged. A charge the fees office cancelled isn't made again.
+  - Taking a month back needs a reason and cancels all its charges; payments stay as credit. It can then be charged again.
+  - A room's new fee counts from the next charging.
+- **Notifications** go to the student for a new place, a move, moving out, and fees charged or taken back.
+- **Change log:** hostels, rooms, places, and one entry for each charged month.
