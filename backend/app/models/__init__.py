@@ -38,6 +38,7 @@ from .exams import Exam, ExamDecision, ExamRoom, ExamRoomBooking, ExamSeat
 from .leave import LeaveRequest
 from .materials import CourseMaterial
 from .assignments import Assignment, AssignmentMark, AssignmentSubmission, SubmissionFile
+from .fees import Fee, FeeCharge, FeePayment
 
 # Face verification (docs/system/face-verification.md)
 from .face import (

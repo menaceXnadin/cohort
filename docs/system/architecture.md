@@ -57,6 +57,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `report_cache.py` | School-wide reports at a large school (500,000+ attendance records): built in a worker thread, kept in memory and refreshed in the background. Smaller schools get live figures |
 | `materials.py` | Course materials and their files in `UPLOAD_DIR` |
 | `assignments.py` | Assignments, what students hand in, marks and feedback |
+| `fees.py` | Fees of classes, students' accounts, payments and receipts |
 | `class_content.py` | Shared by materials and assignments: class lists, who may open or change a class, storing files. `api/class_content.py` has the matching route helpers |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |

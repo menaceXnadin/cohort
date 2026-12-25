@@ -38,6 +38,9 @@ const ENTITY_LABELS: Record<string, string> = {
   course_material: 'Course materials',
   assignment: 'Assignments',
   assignment_mark: 'Assignment marks',
+  fee: 'Fees',
+  fee_charge: 'Fee entries of one student',
+  fee_payment: 'Payments',
   setting: 'Settings',
   attendance_threshold: 'Attendance bands',
 };
@@ -50,6 +53,8 @@ const ACTION_LABELS: Record<string, string> = {
   reactivated: 'Reactivated',
   password_changed: 'Password changed',
   reset_link_issued: 'Reset link issued',
+  charged: 'Class charged',
+  charges_undone: 'Charges taken back',
 };
 
 const ACTION_VARIANT: Record<string, React.ComponentProps<typeof Badge>['variant']> = {

@@ -114,6 +114,9 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app/teachers`, `/app/faculties` | `TeachersPage`, `FacultiesPage` | admin |
 | `/app/promotion` | `PromotionPage` | admin |
 | `/app/leave` | `LeavePage` | admin with `manage_leave` |
+| `/app/fees` | `FeesPage` | admin with `manage_fees` |
+| `/student/fees` | `StudentFeesPage` | student |
+| `/app/fees/receipts/:paymentId`, `/student/fees/receipts/:paymentId` | `FeeReceiptPage` (outside the shell, for printing) | admin with `manage_fees`, student |
 | `/teacher/leave`, `/student/leave` | `TeacherLeavePage`, `StudentLeavePage` | teacher, student |
 | `/app/exams` | `ExamsPage` | admin |
 | `/app/results` | `ResultsPage` | admin |
@@ -213,6 +216,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `attendance` | `recordSingle` (admin `POST /attendance`), `getStudentCalendar`, `getMyCalendar`, `getStudentSubjectBreakdown`, plus older list and summary calls |
 | `teacher` | Teacher portal: `getDashboard`, `getSchedule`, `getSubjectStudentsWithAttendance` (roster with `can_edit`, `edit_block_reason`, `session`), `bulkMarkAttendance` (`/teacher/attendance/bulk-mark`, takes the same `confirm_held` and `mark_remaining_absent` options), `cancelClass` and `uncancelClass`, and notifications (`getInbox`, `markRead`, `sendNotification`, ...) |
 | `studentAttendance` | Logged-in student's `/student-attendance/{summary,subject-breakdown,analytics,goals}` |
+| `fees` | `getAll`, `add`, `change`, `remove`, `charge`, `undoCharges`, `getStudents`, `getAccount`, `adjust`, `cancelCharge`, `pay`, `cancelPayment`, `getPayments`, `getReceipt`, `getMine` |
 | `leave` | `getMine`, `request`, `withdraw`, `getAll`, `get`, `decide`, `cancel` |
 | `materials` | `getClasses`, `getClass`, `getMine`, `add` (sends a `FormData`), `change`, `remove`, `download` (a `Blob`; `apiRequest` option `asBlob`) |
 | `assignments` | `getClasses`, `getClass`, `add`, `change`, `remove`, `getSubmissions`, `getWork`, `mark`, `unmark`, `getMine`, `handIn`, `downloadTask`, `downloadWork` |
@@ -305,7 +309,8 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Class lists of materials and assignments: `components/classes/ClassPicker.tsx` shows the filters and the list, or its children for the class in `?class=`.
 - Assignments: `components/assignments/` (keys `['assignments', ...]`). `ClassAssignmentsView` lists a class's assignments, `SubmissionsView` (`?assignment=`) who handed in, and `MarkDialog` one student's work; students use `StudentAssignmentsPage` and `HandInDialog`. Show due and hand-in times with `showMoment` from `format.ts`: it keeps campus time in any browser time zone. `FilePicker` opens the file window without showing the browser's control.
 - Exams: `components/exams/` (keys `['exams', ...]`). `ExamTimetable` and `ExamRoomsPanel` are the admin tabs; `ExamView` (the exam in `?exam=<id>`) serves admins and teachers and shows only what `can_edit` and `can_decide` allow; `TeacherPicker` searches teachers on the server.
-- Printable documents (transcript, admit card, sign-in sheet) use `components/PrintPage.tsx`: back and print buttons, light colours on paper, one `PrintSheet` per document.
+- Fees: `components/fees/` (keys `['fees', ...]`). `FeesPage` has the tabs Students, Class fees and Payments (`?tab=`), or one account (`?student=`, `AccountView`). `AccountTables` is shared with the student page. Show amounts with `money` and read typed ones with `readMoney` (`format.ts`). `PaymentDialog` makes its `request_id` once when it opens, so trying again is safe.
+- Printable documents (transcript, admit card, sign-in sheet, payment receipt) use `components/PrintPage.tsx`: back and print buttons, light colours on paper, one `PrintSheet` per document.
 - Results: `components/results/` (keys `['results', ...]`). `ResultClasses` (class list, and the sheet of the class in `?class=term-faculty-semester-subject`) serves both admins and teachers; `ResultSheetEditor` shows only the actions the server allows (`can_edit`, `can_publish`, `can_return`) and shows a grade only once the marks are saved. `StudentResults` serves the student's page and the admin's student form. `/app/results` has the tabs Classes, Retakes (`RetakesPanel`) and Grading rules. `TranscriptPage` prints in the light colours whatever the theme is.
 - Promotion: `pages/PromotionPage.tsx` (key `['promotion', facultyId, ...]`). Choose a faculty, set its length, tick who repeats per class, accept any warnings, then promote.
 - Change log: `pages/ChangeLogPage.tsx` (key `['audit-log', filters, q]`). Read-only list with search, area, action and date filters; "Details" shows old and new values (permissions by their label).

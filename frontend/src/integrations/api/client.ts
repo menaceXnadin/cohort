@@ -1383,6 +1383,105 @@ const toStudent = (student: Record<string, unknown>): Student => {
   };
 };
 
+export type PaymentMethod = 'cash' | 'bank' | 'online' | 'cheque' | 'other';
+
+/** A fee of one class. Students owe it only after the class was charged. */
+export interface ClassFee {
+  id: number;
+  faculty_id: number;
+  faculty_name: string;
+  semester: number;
+  name: string;
+  amount: number;
+  due_on: string;
+  charged: number;
+  /** Students in the class who aren't charged yet; null before the term starts. */
+  to_charge: number | null;
+}
+
+export interface FeePage {
+  term_id: number | null;
+  terms: { id: number; name: string }[];
+  total: number;
+  /** Set while the term hasn't started: its classes can't be charged before this day. */
+  starts_on: string | null;
+  fees: ClassFee[];
+}
+
+export type FeeValues = Pick<ClassFee, 'name' | 'amount' | 'due_on'>;
+
+export interface FeeStudentInfo {
+  id: number;
+  student_number: string;
+  name: string;
+  semester: number;
+  faculty_name: string | null;
+}
+
+export interface FeePayment {
+  id: number;
+  receipt_no: number;
+  amount: number;
+  method: PaymentMethod;
+  reference: string | null;
+  paid_on: string;
+  cancelled: boolean;
+  cancel_reason: string | null;
+  /** Staff only */
+  received_by?: string | null;
+  cancelled_by?: string | null;
+}
+
+export interface FeeCharge {
+  id: number;
+  description: string;
+  /** Negative: a discount. */
+  amount: number;
+  due_on: string | null;
+  /** What is still to pay of it. */
+  open: number;
+  is_overdue: boolean;
+  added_on: string;
+  /** Staff only */
+  added_by?: string | null;
+  can_cancel?: boolean;
+  cancelled?: boolean;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
+}
+
+/** `GET /fees/students/{id}` and `GET /fees/me`. */
+export interface FeeAccount {
+  /** Campus date */
+  today: string;
+  student: FeeStudentInfo;
+  charged: number;
+  discounts: number;
+  paid: number;
+  /** Negative: credit for later fees. */
+  balance: number;
+  overdue: number;
+  next_due: { due_on: string; amount: number } | null;
+  charges: FeeCharge[];
+  payments: FeePayment[];
+}
+
+export interface FeeStudentsPage {
+  total: number;
+  owed: number;
+  overdue: number;
+  students: (FeeStudentInfo & { is_studying: boolean; balance: number; overdue: number })[];
+}
+
+export interface FeePaymentsPage {
+  from: string;
+  to: string;
+  total: number;
+  amount: number;
+  by_method: { method: PaymentMethod; amount: number }[];
+  payments: (FeePayment & { student_id: number; student_number: string; name: string })[];
+}
+
 const definedParams = (values: Record<string, string | number | undefined>) => {
   const params = new URLSearchParams();
   Object.entries(values).forEach(([name, value]) => value !== undefined && params.set(name, String(value)));
@@ -2438,6 +2537,42 @@ export const api = {
     /** Take back approved leave; what it excused counts as absent again. */
     cancel: async (leaveId: number, reason: string): Promise<LeaveResult> =>
       apiRequest(`/leave/${leaveId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  },
+
+  /** Fees of classes, students' accounts and payments received. */
+  fees: {
+    getAll: async (params: Record<string, string | number | undefined>): Promise<FeePage> => apiRequest(withQuery('/fees', definedParams(params))),
+    add: async (fee: FeeValues & { term_id: number; faculty_ids: number[]; semesters: number[] }): Promise<{ added: number }> =>
+      apiRequest('/fees', { method: 'POST', body: JSON.stringify(fee) }),
+    change: async (id: number, fee: FeeValues): Promise<void> => apiRequest(`/fees/${id}`, { method: 'PUT', body: JSON.stringify(fee) }),
+    remove: async (id: number): Promise<void> => apiRequest(`/fees/${id}`, { method: 'DELETE' }),
+    /** Charges everyone in the class who isn't charged yet. */
+    charge: async (id: number): Promise<{ charged: number }> => apiRequest(`/fees/${id}/charge`, { method: 'POST' }),
+    undoCharges: async (id: number, reason: string): Promise<{ cancelled: number }> =>
+      apiRequest(`/fees/${id}/undo`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    getStudents: async (params: Record<string, string | number | undefined>): Promise<FeeStudentsPage> =>
+      apiRequest(withQuery('/fees/students', definedParams(params))),
+    getAccount: async (studentId: number): Promise<FeeAccount> => apiRequest(`/fees/students/${studentId}`),
+    /** 409 `more_than_owed` when a discount is larger than the debt, unless `allow_credit`. */
+    adjust: async (
+      studentId: number,
+      entry: { kind: 'charge' | 'discount'; description: string; amount: number; due_on: string | null; allow_credit: boolean },
+    ): Promise<{ id: number }> => apiRequest(`/fees/students/${studentId}/charges`, { method: 'POST', body: JSON.stringify(entry) }),
+    cancelCharge: async (id: number, reason: string): Promise<void> =>
+      apiRequest(`/fees/charges/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    /** Sending the same `request_id` again records nothing new. 409 `more_than_owed` unless `allow_credit`. */
+    pay: async (
+      studentId: number,
+      payment: Pick<FeePayment, 'amount' | 'method' | 'reference' | 'paid_on'> & { request_id: string; allow_credit: boolean },
+    ): Promise<{ id: number; receipt_no: number }> =>
+      apiRequest(`/fees/students/${studentId}/payments`, { method: 'POST', body: JSON.stringify(payment) }),
+    cancelPayment: async (id: number, reason: string): Promise<void> =>
+      apiRequest(`/fees/payments/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    getPayments: async (params: Record<string, string | number | undefined>): Promise<FeePaymentsPage> =>
+      apiRequest(withQuery('/fees/payments', definedParams(params))),
+    getReceipt: async (id: number, own: boolean): Promise<FeePayment & { student: FeeStudentInfo }> =>
+      apiRequest(`/fees/${own ? 'me/' : ''}payments/${id}`),
+    getMine: async (): Promise<FeeAccount> => apiRequest('/fees/me'),
   },
 
   /** Files and links teachers share with a class. */

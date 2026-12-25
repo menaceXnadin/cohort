@@ -21,6 +21,7 @@ Where the code implements each part:
 | Exams (timetable, rooms, seats, who may sit) | `backend/app/services/exams.py` |
 | Course materials | `backend/app/services/materials.py` |
 | Assignments, handed-in work and its marks | `backend/app/services/assignments.py` |
+| Fees, students' accounts, payments and receipts | `backend/app/services/fees.py` |
 | What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -238,7 +239,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Who teaches a class comes from the timetable of the term the date belongs to. A teacher sees the students of the cohorts they teach in the current term; between terms, of the term that just ended and the next one (`teaching_term_ids`). Older timetables give no access.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
-- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except leave requests, administrators and the change log); what they can change depends on their permissions:
+- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except leave requests, fees, administrators and the change log); what they can change depends on their permissions:
 
   | Permission | Allows |
   |---|---|
@@ -249,6 +250,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_leave` | Reading and deciding on leave requests |
   | `manage_results` | Entering, publishing and sending back marks; grading rules |
   | `manage_exams` | Exam timetable, exam rooms, deciding who may sit |
+  | `manage_fees` | Seeing and setting fees, charging classes, payments, discounts |
   | `manage_settings` | Attendance policy and bands, face policy |
   | `send_notifications` | Sending and deleting notifications |
   | `view_audit_log` | Reading the change log |
@@ -324,3 +326,16 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Notifications:** the class and those retaking the subject are told about a new assignment and a changed due time, and a student about the first mark. Nothing is sent for a term that hasn't started, or for a corrected mark.
 - At most 100 assignments per class. One with handed-in work or marks can't be deleted, and neither can its subject or faculty.
 - Assignments and marks are in the change log; what students hand in is not.
+
+## 13. Fees (`fees`)
+- **Cohort records fees; it doesn't take payments.** `services/fees.py` is the only writer of `fees`, `fee_charges` and `fee_payments`. Everything needs `manage_fees`, reading too; a student sees only their own account.
+- **A fee is set for a class** (faculty and semester) in a term: name, amount, due date. One form can add it to many classes; semesters a faculty doesn't have are left out. Two fees of a class can't share a name. Setting a fee charges nobody.
+- **Charging a class** charges every active student in it today (in a finished term: on its last day) who isn't charged with that fee yet. Doing it again only reaches newcomers. It isn't possible before the term starts, because students move to their next semester only then.
+- **After charging,** only the due date can change, and that moves it for everyone charged. For anything else the charges are taken back first, with a reason. A fee with charges can't be deleted, and neither can a faculty with fees.
+- **One student:** the office can add a charge, or a discount with its reason (a scholarship). Both can be cancelled. A class fee can't be cancelled for one student; give a discount instead, or the next charging would bring it back.
+- **Balance** = charges − discounts − payments, without cancelled ones. A payment isn't tied to one fee: discounts and payments cover the oldest due date first. **Overdue** is what is still open of fees due before today; the due day itself is in time. A negative balance is credit, used for later fees.
+- **A payment** has an amount, a method (cash, bank, online, cheque, other), an optional reference, and a date that isn't in the future. Receipts are numbered 1, 2, 3… without gaps, and a number is never used again. More than is owed (also for a discount) needs a second yes (`more_than_owed`). A form sent twice (`request_id`) records one payment.
+- **Nothing is deleted or rewritten.** A wrong payment is cancelled with a reason and its receipt then says so. Money given back to a student has no entry of its own.
+- **Moving class, graduating or leaving** doesn't change what a student owes; they stay on the list.
+- **Notifications** go to each student concerned: charged, due date changed, charges taken back, a discount, a payment, a cancellation (with the reason).
+- **Change log:** fees, payments and entries for one student; charging a class or taking it back is one entry about the fee. Fees don't affect attendance, exams or results.

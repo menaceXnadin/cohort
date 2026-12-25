@@ -50,6 +50,9 @@ const TeacherAssignmentsPage = lazy(() => import("./pages/TeacherAssignmentsPage
 const MaterialsPage = lazy(() => import("./pages/MaterialsPage"));
 const StudentMaterialsPage = lazy(() => import("./pages/StudentMaterialsPage"));
 const TeacherMaterialsPage = lazy(() => import("./pages/TeacherMaterialsPage"));
+const FeesPage = lazy(() => import("./pages/FeesPage"));
+const StudentFeesPage = lazy(() => import("./pages/StudentFeesPage"));
+const FeeReceiptPage = lazy(() => import("./pages/FeeReceiptPage"));
 const LeavePage = lazy(() => import("./pages/LeavePage"));
 const StudentLeavePage = lazy(() => import("./pages/StudentLeavePage"));
 const TeacherLeavePage = lazy(() => import("./pages/TeacherLeavePage"));
@@ -189,6 +192,20 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
+                <Route path="/student/fees" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <StudentFeesPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                <Route path="/student/fees/receipts/:paymentId" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <FeeReceiptPage own />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
                 <Route path="/student/leave" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -218,6 +235,15 @@ const App = () => {
                   </ProtectedRoute>
                 } />
                 {/* Outside the admin shell, so only the document is on the page when printing */}
+                <Route path="/app/fees/receipts/:paymentId" element={
+                  <ProtectedRoute>
+                    <AdminRoute>
+                      <ApiErrorBoundary>
+                        <FeeReceiptPage />
+                      </ApiErrorBoundary>
+                    </AdminRoute>
+                  </ProtectedRoute>
+                } />
                 <Route path="/app/exams/:examId/sign-in" element={
                   <ProtectedRoute>
                     <AdminRoute>
@@ -370,6 +396,7 @@ const App = () => {
                   <Route path="faculties" element={adminPage(<FacultiesPage />)} />
                   <Route path="promotion" element={adminPage(<PromotionPage />)} />
                   <Route path="leave" element={adminPage(<LeavePage />)} />
+                  <Route path="fees" element={adminPage(<FeesPage />)} />
                   <Route path="materials" element={adminPage(<MaterialsPage />)} />
                   <Route path="assignments" element={adminPage(<AssignmentsPage />)} />
                   <Route path="exams" element={adminPage(<ExamsPage />)} />

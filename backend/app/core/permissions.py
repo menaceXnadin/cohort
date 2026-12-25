@@ -10,6 +10,7 @@ MANAGE_ATTENDANCE = "manage_attendance"
 MANAGE_LEAVE = "manage_leave"
 MANAGE_RESULTS = "manage_results"
 MANAGE_EXAMS = "manage_exams"
+MANAGE_FEES = "manage_fees"
 MANAGE_SETTINGS = "manage_settings"
 SEND_NOTIFICATIONS = "send_notifications"
 VIEW_AUDIT_LOG = "view_audit_log"
@@ -24,6 +25,7 @@ PERMISSIONS: dict[str, str] = {
     MANAGE_LEAVE: "see or decide on leave requests",
     MANAGE_RESULTS: "publish results or change grading rules",
     MANAGE_EXAMS: "manage exams",
+    MANAGE_FEES: "see or manage fees and payments",
     MANAGE_SETTINGS: "change settings",
     SEND_NOTIFICATIONS: "send notifications",
     VIEW_AUDIT_LOG: "see the change log",

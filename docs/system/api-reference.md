@@ -107,7 +107,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log` and `/leave`.
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave` and `/fees`.
 
 ## 2. Endpoints by router
 
@@ -266,6 +266,28 @@ Rules: domain-rules.md §12. An assignment is `{id, title, instructions, due_at,
 | POST | /assignments/{assignment_id}/submission | student of the class | Multipart form: `text`, `files` (repeated), `keep` (repeated: ids of earlier files to keep). Replaces earlier work. Refused with `too_late`, `already_marked`, `term_not_started`, `term_closed`, `nothing_to_hand_in`, `too_many_files`, `file_too_large`, `text_too_long` |
 | GET | /assignments/{assignment_id}/file | the class's students and staff | The task's file as a download. 404 `assignment_not_found`, `no_file`, `file_missing` |
 | GET | /assignments/files/{file_id} | the student who handed it in, class staff | A handed-in file. 404 `file_not_found` (also for other students), `file_missing` |
+
+### 2.4g Fees — `routes/fees.py` — `api.fees`
+Rules: domain-rules.md §13. "Admin" means perm:manage_fees, for reading too. Amounts are rupees with at most 2 decimals. A payment is `{id, receipt_no, amount, method, reference, paid_on, cancelled, cancel_reason}`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /fees | admin | `term_id` (default: the timetable in use), `faculty_id`, `semester`, `skip`, `limit` (≤ 100). `{term_id, terms, total, starts_on, fees: [{id, faculty_id, faculty_name, semester, name, amount, due_on, charged, to_charge}]}`; `starts_on` is set and `to_charge` is `null` before the term starts |
+| POST | /fees | admin | `{term_id, faculty_ids, semesters, name, amount, due_on}` → `{added}`. 409 `fee_exists`; 422 `invalid_due_date`, `no_such_class` |
+| PUT | /fees/{fee_id} | admin | `{name, amount, due_on}`. 409 `fee_charged` (name or amount), `fee_exists` |
+| DELETE | /fees/{fee_id} | admin | 409 `fee_charged` |
+| POST | /fees/{fee_id}/charge | admin | Charge those in the class who aren't yet → `{charged}`. 409 `term_not_started` |
+| POST | /fees/{fee_id}/undo | admin | `{reason}` → `{cancelled}`. 409 `not_charged` |
+| GET | /fees/students | admin | `status` (`owing`, `overdue`, `credit`; none = everyone), `faculty_id`, `semester`, `search`, `skip`, `limit` (≤ 200). `{total, owed, overdue, students: [{id, student_number, name, semester, faculty_name, is_studying, balance, overdue}]}`; the sums are for everyone the filters match |
+| GET | /fees/students/{student_id} | admin | `{today, student, charged, discounts, paid, balance, overdue, next_due: {due_on, amount}\|null, charges: [{id, description, amount, due_on, open, is_overdue, added_on, added_by, can_cancel, cancelled, cancel_reason, cancelled_by}], payments: [{…payment, received_by, cancelled_by}]}`. A discount has a negative `amount`; `open` is what is still to pay |
+| POST | /fees/students/{student_id}/charges | admin | `{kind: charge\|discount, description, amount, due_on?, allow_credit?}` → `{id}`. 409 `more_than_owed` (discount, unless `allow_credit`); 422 `due_date_required`, `invalid_due_date` |
+| POST | /fees/charges/{charge_id}/cancel | admin | `{reason}`. 409 `class_fee`, `already_cancelled` |
+| POST | /fees/students/{student_id}/payments | admin | `{amount, method, reference?, paid_on, request_id, allow_credit?}` → `{id, receipt_no}`. `request_id` is a UUID made once per form; the same one returns the same payment. 409 `more_than_owed` (details `balance`), `already_recorded`; 422 `paid_in_future` |
+| GET | /fees/payments | admin | `from`, `to` (default today), `method`, `search` (name, ID or exact receipt number), `skip`, `limit` (≤ 200). `{from, to, total, amount, by_method, payments: [{…payment, student_id, student_number, name}]}`; the sums leave out cancelled ones |
+| GET | /fees/payments/{payment_id} | admin | The receipt: `{…payment, received_by, student}` |
+| POST | /fees/payments/{payment_id}/cancel | admin | `{reason}`. 409 `already_cancelled` |
+| GET | /fees/me | student | Own account, without the staff names and cancelled charges |
+| GET | /fees/me/payments/{payment_id} | student | Own receipt. 404 `payment_not_found` for another's |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

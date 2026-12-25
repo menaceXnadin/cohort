@@ -25,6 +25,8 @@ import {
   CalendarCancel20Regular,
   DocumentText20Regular,
   BookOpen20Regular,
+  Receipt20Regular,
+  Receipt20Filled,
   ClipboardEdit20Regular,
   ClipboardEdit20Filled,
   BookOpen20Filled,
@@ -85,6 +87,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     if (path.includes('/app/faculties')) return { title: 'Faculties', description: 'Manage faculties, semesters, and classes' };
     if (path.includes('/app/promotion')) return { title: 'Promotion', description: 'Move classes to the next semester' };
     if (path.includes('/app/materials')) return { title: 'Course materials', description: 'Files and links shared with classes' };
+    if (path.includes('/app/fees')) return { title: 'Fees', description: 'Class fees, student accounts and payments' };
     if (path.includes('/app/leave')) return { title: 'Leave', description: 'Leave requests of students and teachers' };
     if (path.includes('/app/exams')) return { title: 'Exams', description: 'Exam timetable, rooms and who may sit' };
     if (path.includes('/app/results')) return { title: 'Results', description: 'Marks, grades and publishing' };
@@ -118,6 +121,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Assignments', to: '/app/assignments', icon: ClipboardEdit20Regular, activeIcon: ClipboardEdit20Filled },
         { label: 'Exams', to: '/app/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },
         { label: 'Results', to: '/app/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },
+        { label: 'Fees', to: '/app/fees', icon: Receipt20Regular, activeIcon: Receipt20Filled },
         { label: 'Schedules', to: '/app/schedules', icon: Clock20Regular, activeIcon: Clock20Filled },
       ]
     },

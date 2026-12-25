@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.models import (
-    AcademicEvent, Admin, Assignment, AssignmentMark, AttendanceThreshold, ClassSchedule, CourseMaterial, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty,
+    AcademicEvent, Admin, Assignment, AssignmentMark, AttendanceThreshold, ClassSchedule, CourseMaterial, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty, Fee, FeeCharge, FeePayment,
     ResultSheet, SemesterConfiguration,
     Student, StudentResult, Subject, SubjectRetake, SystemSetting, Teacher, User,
 )
@@ -37,7 +37,8 @@ _IGNORED = {"id", "created_at", "updated_at", "updated_by", "created_by", "is_cu
             "face_enrollment_status", "face_registered_at", "face_model", "face_consent_at", "audit_name", "stored_name",
             # Results: calculated from the marks when a sheet is published
             "percentage", "letter", "grade_points", "passed", "rules", "sheet_id",
-            "marked_by", "marked_at", "submitted_by", "decided_by", "decided_at", "submitted_at", "published_by", "published_at"}
+            "marked_by", "marked_at", "submitted_by", "decided_by", "decided_at", "submitted_at", "published_by", "published_at",
+            "received_by", "request_id", "cancelled_by"}
 _PASSWORD = "hashed_password"
 
 
@@ -81,12 +82,17 @@ TRACKED: dict[type, Tracked] = {
     CourseMaterial: Tracked("course_material", "course material", lambda r: r.get("title")),
     Assignment: Tracked("assignment", "assignment", lambda r: r.get("title")),
     AssignmentMark: Tracked("assignment_mark", "assignment marks of", lambda r: r.get("audit_name")),
+    Fee: Tracked("fee", "fee", lambda r: r.get("audit_name")),
+    # Only those of one student; charging a class is one entry about its fee.
+    FeeCharge: Tracked("fee_charge", "fee entry", lambda r: r.get("audit_name")),
+    FeePayment: Tracked("fee_payment", "payment", lambda r: f"receipt {r.get('audit_name')}"),
     AttendanceThreshold: Tracked("attendance_threshold", "attendance band", lambda r: r.get("label") or r.get("name")),
 }
 ENTITY_TYPES = tuple(t.entity_type for t in TRACKED.values())
 _VERBS = {"created": "Added", "updated": "Changed", "deleted": "Deleted", "deactivated": "Deactivated",
           "reactivated": "Reactivated", "password_changed": "Changed the password of",
-          "reset_link_issued": "Issued a password reset link for"}
+          "reset_link_issued": "Issued a password reset link for",
+          "charged": "Charged the class with", "charges_undone": "Took back the charges of"}
 ACTIONS = tuple(_VERBS)
 
 
