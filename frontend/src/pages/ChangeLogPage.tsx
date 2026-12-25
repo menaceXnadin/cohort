@@ -41,6 +41,8 @@ const ENTITY_LABELS: Record<string, string> = {
   fee: 'Fees',
   fee_charge: 'Fee entries of one student',
   fee_payment: 'Payments',
+  book: 'Library books',
+  book_copy: 'Copies of library books',
   guardian_link: 'Guardians of students',
   admission_round: 'Admission rounds',
   admission_place: 'Seats in admission rounds',

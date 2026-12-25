@@ -14,6 +14,7 @@ WITHOUT_PERMISSION = {
     ("PUT", "/api/teachers/me"): "own profile",
     ("POST", "/api/leave"): "own leave",
     ("POST", "/api/leave/{leave_id}/withdraw"): "own leave",
+    ("POST", "/api/library/me/loans/{loan_id}/renew"): "own loan",
     ("PUT", "/api/calendar/settings"): "own calendar view",
     ("POST", "/api/calendar/settings"): "own calendar view",
     ("POST", "/api/calendar/events/{event_id}/attendance"): "students mark themselves; refuses everyone else",

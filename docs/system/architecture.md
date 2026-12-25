@@ -60,6 +60,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `fees.py` | Fees of classes, students' accounts, payments and receipts |
 | `guardians.py` | Which guardian sees which student, their accounts, and the students' held classes |
 | `admissions.py` | Admission rounds, applications from the website, decisions, and enrolling the accepted (through `student_import.create`) |
+| `library.py` | Library catalogue, copies, loans, returns, rules and reminders; fines go through `fees.add_charge` |
 | `class_content.py` | Shared by materials and assignments: class lists, who may open or change a class, storing files. `api/class_content.py` has the matching route helpers |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
@@ -102,6 +103,7 @@ Conventions:
 - **Reset links.** Only the SHA-256 of a reset token is stored, so a link is shown once, when an admin generates it. `forgot-password` emails a link when email is on, and otherwise adds the user to the admins' list.
 - The scheduler also prepares the slow school-wide reports at a large school (`report_cache.warm`: shortly after a start, then when they are 6 hours old).
 - The scheduler deletes old `login_failures` and ended sessions on each run, so they pile up while it is off.
+- The scheduler sends the library's reminders on each run (`library.send_reminders`; each loan remembers which it got).
 - `get_signed_in_user` rejects a token whose role differs from the user's role in the database.
 - Roles are `admin`, `faculty` (the teacher role; the profile lives in `teachers`) and `student`. Use `has_role(user, "teacher")`, which also matches faculty.
 - A missing token returns 403 (FastAPI `HTTPBearer`); an invalid token returns 401.

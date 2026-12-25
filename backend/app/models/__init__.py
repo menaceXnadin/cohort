@@ -40,6 +40,7 @@ from .materials import CourseMaterial
 from .assignments import Assignment, AssignmentMark, AssignmentSubmission, SubmissionFile
 from .fees import Fee, FeeCharge, FeePayment
 from .guardians import GuardianLink
+from .library import Book, BookCopy, BookLoan
 from .admissions import AdmissionPlace, AdmissionRound, Application, ApplicationFile, PublicRequest
 
 # Face verification (docs/system/face-verification.md)

@@ -1466,6 +1466,89 @@ export interface FeeAccount {
   payments: FeePayment[];
 }
 
+export interface Book {
+  id: number;
+  title: string;
+  authors: string;
+  isbn: string | null;
+  publisher: string | null;
+  edition: string | null;
+  published_year: number | null;
+  category: string | null;
+  shelf: string | null;
+  price: number | null;
+  /** Copies the library still has (not lost or withdrawn), and how many of them are in. */
+  copies: number;
+  available: number;
+}
+
+export type BookValues = Omit<Book, 'id' | 'copies' | 'available'>;
+
+export interface BookCopy {
+  id: number;
+  number: string;
+  status: 'held' | 'lost' | 'withdrawn';
+  lent: { to: string; due_on: string } | null;
+}
+
+export interface Borrower {
+  user_id: number;
+  name: string;
+  /** Student or teacher ID. */
+  number: string;
+  is_student: boolean;
+  faculty_name: string | null;
+  semester: number | null;
+  is_here: boolean;
+}
+
+export interface Loan {
+  id: number;
+  book_id: number;
+  title: string;
+  authors: string;
+  number: string;
+  lent_on: string;
+  due_on: string;
+  closed_on: string | null;
+  outcome: 'returned' | 'lost' | null;
+  renewals: number;
+  days_late: number;
+  /** Open: the fine so far. Closed: what is on the fee account. */
+  fine: number;
+  can_renew: boolean;
+  /** Only for the office. */
+  price?: number | null;
+  note?: string | null;
+}
+
+export interface MyLoans {
+  limit: number;
+  days: number;
+  max_renewals: number;
+  fine_per_day: number;
+  loans: Loan[];
+  history: Loan[];
+}
+
+export interface ReturnedBook {
+  title: string;
+  number: string;
+  name: string;
+  days_late: number;
+  charged: number;
+}
+
+export interface LibraryRules {
+  student_books: number;
+  student_days: number;
+  teacher_books: number;
+  teacher_days: number;
+  max_renewals: number;
+  fine_per_day: number;
+  max_fine: number | null;
+}
+
 export interface FeeStudentsPage {
   total: number;
   owed: number;
@@ -2752,6 +2835,40 @@ export const api = {
   },
 
   /** Applying to the university. The first four work without an account. */
+  library: {
+    getBooks: async (params: Record<string, string | number | undefined>): Promise<{ total: number; categories: string[]; books: Book[] }> =>
+      apiRequest(withQuery('/library/books', definedParams(params))),
+    getBook: async (id: number): Promise<Book & { copy_list: BookCopy[] }> => apiRequest(`/library/books/${id}`),
+    /** The copies get the next free numbers (`count`) or these `numbers`. */
+    addBook: async (book: BookValues & { count?: number; numbers?: string[] }): Promise<{ id: number; numbers: string[] }> =>
+      apiRequest('/library/books', { method: 'POST', body: JSON.stringify(book) }),
+    changeBook: async (id: number, book: BookValues): Promise<void> => apiRequest(`/library/books/${id}`, { method: 'PUT', body: JSON.stringify(book) }),
+    removeBook: async (id: number): Promise<void> => apiRequest(`/library/books/${id}`, { method: 'DELETE' }),
+    addCopies: async (id: number, copies: { count?: number; numbers?: string[] }): Promise<{ numbers: string[] }> =>
+      apiRequest(`/library/books/${id}/copies`, { method: 'POST', body: JSON.stringify(copies) }),
+    setCopyStatus: async (id: number, status: BookCopy['status']): Promise<void> =>
+      apiRequest(`/library/copies/${id}`, { method: 'PUT', body: JSON.stringify({ status }) }),
+    removeCopy: async (id: number): Promise<void> => apiRequest(`/library/copies/${id}`, { method: 'DELETE' }),
+    findBorrowers: async (search: string): Promise<Borrower[]> =>
+      (await apiRequest(withQuery('/library/borrowers', definedParams({ search })))).borrowers,
+    getBorrower: async (userId: number): Promise<Borrower & { limit: number; loans: Loan[] }> => apiRequest(`/library/borrowers/${userId}`),
+    getLoans: async (
+      params: Record<string, string | number | undefined>,
+    ): Promise<{ total: number; open: number; overdue: number; loans: (Loan & { borrower: Borrower })[] }> =>
+      apiRequest(withQuery('/library/loans', definedParams(params))),
+    lend: async (userId: number, number: string): Promise<{ id: number; due_on: string }> =>
+      apiRequest('/library/loans', { method: 'POST', body: JSON.stringify({ user_id: userId, number }) }),
+    renew: async (loanId: number): Promise<{ due_on: string }> => apiRequest(`/library/loans/${loanId}/renew`, { method: 'POST' }),
+    reportLost: async (loanId: number, body: { amount: number; note: string | null }): Promise<void> =>
+      apiRequest(`/library/loans/${loanId}/lost`, { method: 'POST', body: JSON.stringify(body) }),
+    /** 409 `fine_due` when it is late, until `fine` says what to do. */
+    takeBack: async (body: { number: string; fine?: 'charge' | 'waive'; note?: string | null }): Promise<ReturnedBook> =>
+      apiRequest('/library/returns', { method: 'POST', body: JSON.stringify(body) }),
+    getMine: async (): Promise<MyLoans> => apiRequest('/library/me'),
+    renewOwn: async (loanId: number): Promise<{ due_on: string }> => apiRequest(`/library/me/loans/${loanId}/renew`, { method: 'POST' }),
+    getRules: async (): Promise<LibraryRules> => apiRequest('/library/rules'),
+    saveRules: async (rules: LibraryRules): Promise<void> => apiRequest('/library/rules', { method: 'PUT', body: JSON.stringify(rules) }),
+  },
   admissions: {
     getOpen: async (): Promise<OpenAdmissions> => apiRequest('/admissions/open', { skipAuth: true }),
     apply: async (application: ApplicationForm, photo: Blob, files: File[]): Promise<{ reference: string }> => {

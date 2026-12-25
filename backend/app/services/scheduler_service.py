@@ -20,7 +20,7 @@ from typing import Optional
 from app.core.clock import app_now
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.services import admissions, auth_sessions, email_outbox, report_cache
+from app.services import admissions, auth_sessions, email_outbox, library, report_cache
 from app.services.auto_absent_service import auto_absent_service
 
 logger = logging.getLogger(__name__)
@@ -98,6 +98,7 @@ class SchedulerService:
                     break
                 await self._run_auto_absent_task()
                 await self._purge_old_rows()
+                await self._remind_borrowers()
                 await self._warm_reports()
             except asyncio.CancelledError:
                 logger.info("Scheduler task cancelled")
@@ -135,6 +136,14 @@ class SchedulerService:
                 await admissions.purge(db)
         except Exception:
             logger.exception("Error purging old rows")
+
+    async def _remind_borrowers(self) -> None:
+        """Library books that are due soon or overdue."""
+        try:
+            async with AsyncSessionLocal() as db:
+                await library.send_reminders(db)
+        except Exception:
+            logger.exception("Error sending library reminders")
 
     async def _warm_reports(self) -> None:
         """At a large school: prepare the slow school-wide reports before somebody opens them."""

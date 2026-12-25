@@ -109,7 +109,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees` and `/admissions`.
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; the library `manage_library`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees`, `/admissions` and `/library` (all but the catalogue).
 
 ## 2. Endpoints by router
 
@@ -325,6 +325,26 @@ Rules: domain-rules.md §15. `status`: `submitted`, `waitlisted`, `accepted`, `r
 | GET | /admissions/applications/{application_id}/photo, /admissions/files/{file_id} | perm:manage_admissions | The photo (JPEG); one document as a download |
 | POST | /admissions/applications/{application_id}/decision | perm:manage_admissions | `{decision, note?, over_seats?}`. 409 `no_seats_left` (details `seats`, `taken`; send `over_seats: true` to confirm), `not_open`; 422 `note_required` |
 | POST | /admissions/applications/{application_id}/enroll | perm:manage_admissions | Makes the student → `{student_id, student_number, full_name, email, faculty_name, setup_url, link_expires_at}`; `setup_url` is shown once. 409 `not_accepted`, `email_in_use`, `students_changed`; 422 `photo_unclear` |
+
+### 2.4j Library — `routes/library.py` — `api.library`
+Rules: domain-rules.md §16. "Office" means perm:manage_library, for reading too. A loan is `{id, book_id, title, authors, number, lent_on, due_on, closed_on, outcome, renewals, days_late, fine, can_renew}`; for the office also `note`, `price` and `borrower: {user_id, name, is_student, number, faculty_name, semester, is_here}`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /library/books | any (not guardians) | `search` (title, author, ISBN, exact copy number), `category`, `available`, `skip`, `limit` (≤ 100). `{total, categories, books: [{id, title, authors, isbn, publisher, edition, published_year, category, shelf, price, copies, available}]}` |
+| POST | /library/books | office | Those fields plus `count` or `numbers` (≤ 100) for its copies → `{id, numbers}`. 409 `book_exists`, `number_exists`; 422 `invalid_isbn`, `invalid_year`, `number_twice` |
+| GET, PUT, DELETE | /library/books/{book_id} | office | The book with `copy_list: [{id, number, status, lent: {to, due_on}\|null}]`; change; delete (409 `book_was_lent`) |
+| POST | /library/books/{book_id}/copies | office | Either `count` or `numbers` → `{numbers}`. 409 `number_exists`, `too_many_copies` (500 a book) |
+| PUT, DELETE | /library/copies/{copy_id} | office | `{status: held\|lost\|withdrawn}`, 409 `copy_is_lent`; delete, 409 `copy_was_lent` |
+| GET | /library/borrowers | office | `search`: up to 10 students and teachers, an exact ID first |
+| GET | /library/borrowers/{user_id} | office | The person with `limit` and their open `loans` |
+| GET | /library/loans | office | `status` (`open`, `overdue`, `closed`), `search`, `skip`, `limit` (≤ 200) → `{total, open, overdue, loans}` |
+| POST | /library/loans | office | `{user_id, number}` → `{id, due_on}`. 409 `copy_is_lent`, `copy_not_held`, `has_overdue`, `limit_reached`, `borrower_left`; 404 `copy_not_found` |
+| POST | /library/loans/{loan_id}/renew, /library/me/loans/{loan_id}/renew | office; the borrower | `{due_on}`. 409 `is_overdue`, `no_renewals_left`, `too_early`, `already_closed`, `borrower_left` |
+| POST | /library/loans/{loan_id}/lost | office | `{amount, note?}`; 0 charges nothing. 409 `already_closed`; 422 `no_fee_account` (a teacher) |
+| POST | /library/returns | office | `{number, fine?: charge\|waive, note?}` → `{title, number, name, days_late, charged}`. 409 `fine_due` (details `name`, `title`, `number`, `days_late`, `fine`; send `fine`), `not_lent`; 422 `note_required` (waive) |
+| GET | /library/me | student, teacher | `{limit, days, max_renewals, fine_per_day, loans, history}` (the last 50) |
+| GET, PUT | /library/rules | office | `student_books`, `student_days`, `teacher_books`, `teacher_days`, `max_renewals`, `fine_per_day`, `max_fine` (null = no limit) |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

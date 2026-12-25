@@ -16,6 +16,8 @@ import {
   CalendarCancel20Regular,
   DocumentText20Regular,
   BookOpen20Regular,
+  Library20Regular,
+  Library20Filled,
   Receipt20Regular,
   Receipt20Filled,
   ClipboardEdit20Regular,
@@ -67,6 +69,7 @@ const StudentSidebar = ({ children }: StudentSidebarProps) => {
     if (path.includes('/student/materials')) return { title: 'Course materials', description: 'Files and links from your teachers' };
     if (path.includes('/student/assignments')) return { title: 'Assignments', description: 'Work to hand in, and your marks' };
     if (path.includes('/student/fees')) return { title: 'My Fees', description: 'What you owe, and your payments' };
+    if (path.includes('/student/library')) return { title: 'Library', description: 'Your books and the catalogue' };
     if (path.includes('/student/leave')) return { title: 'Leave', description: 'Your leave requests' };
     if (path.includes('/student/exams')) return { title: 'My Exams', description: 'Exam dates, rooms and seats' };
     if (path.includes('/student/results')) return { title: 'My Results', description: 'Marks, grades and GPA' };
@@ -92,6 +95,7 @@ const StudentSidebar = ({ children }: StudentSidebarProps) => {
         { label: 'My Exams', to: '/student/exams', icon: DocumentText20Regular, activeIcon: DocumentText20Filled },
         { label: 'My Results', to: '/student/results', icon: Certificate20Regular, activeIcon: Certificate20Filled },
         { label: 'My Fees', to: '/student/fees', icon: Receipt20Regular, activeIcon: Receipt20Filled },
+        { label: 'Library', to: '/student/library', icon: Library20Regular, activeIcon: Library20Filled },
         { label: 'Academic Calendar', to: '/student/calendar', icon: CalendarLtr20Regular, activeIcon: CalendarLtr20Filled },
         { label: 'Notifications', to: '/student/notifications', icon: Alert20Regular, activeIcon: Alert20Filled },
         { label: 'My Profile', to: '/student/profile', icon: PersonCircle20Regular, activeIcon: PersonCircle20Filled },

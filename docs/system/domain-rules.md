@@ -24,6 +24,7 @@ Where the code implements each part:
 | Fees, students' accounts, payments and receipts | `backend/app/services/fees.py` |
 | Guardians and what they may see | `backend/app/services/guardians.py` |
 | Applications of new students | `backend/app/services/admissions.py` |
+| Library books, loans and rules | `backend/app/services/library.py` |
 | What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -241,7 +242,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Who teaches a class comes from the timetable of the term the date belongs to. A teacher sees the students of the cohorts they teach in the current term; between terms, of the term that just ended and the next one (`teaching_term_ids`). Older timetables give no access.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
-- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except applications, leave requests, fees, administrators and the change log); what they can change depends on their permissions:
+- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except applications, leave requests, fees, library loans, administrators and the change log); what they can change depends on their permissions:
 
   | Permission | Allows |
   |---|---|
@@ -254,6 +255,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_results` | Entering, publishing and sending back marks; grading rules |
   | `manage_exams` | Exam timetable, exam rooms, deciding who may sit |
   | `manage_fees` | Seeing and setting fees, charging classes, payments, discounts |
+  | `manage_library` | The catalogue, lending and returns, who has which book, library rules |
   | `manage_settings` | Attendance policy and bands, face policy |
   | `send_notifications` | Sending and deleting notifications |
   | `view_audit_log` | Reading the change log |
@@ -362,3 +364,14 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Deciding:** accepted, waiting list or rejected (needs a note). It can be changed until the person is enrolled or withdraws. Accepted and enrolled people take a seat. Accepting more than the seats needs a second yes (`no_seats_left`). Nobody moves up from the waiting list by itself.
 - **Enrolling** an accepted applicant makes a student with what they filled in: first semester, the next student ID, batch and `enrolled_on` from the day classes start, the guardian's phone as emergency contact, and the photo as the office's photo (checked again). The office gets a link (14 days, shown once) with which the student chooses a password. An email that already has an account is refused (`email_in_use`). Until classes start the student can sign in, isn't on registers and isn't promoted (§3b).
 - **Change log:** rounds, seats, decisions, enrolments and withdrawals (by "Applicant"). Applying itself isn't logged, so the change log holds no copy of the personal data.
+
+## 16. Library (`library`)
+- **A book is a title; what is lent is a copy with a number on it.** `services/library.py` is the only writer of `books`, `book_copies` and `book_loans`. The office needs `manage_library`, also to see who has what. Every student, teacher and admin sees the catalogue; borrowers see their own loans.
+- **Copies** get the next free number (`000001`…) or keep the number or barcode they already have. A number belongs to one copy for good, in any capitals. An ISBN must be valid and belongs to one book. A copy is held, lost or withdrawn; lost and withdrawn ones can be put back. What was ever lent stays on record, so only books and copies nobody borrowed can be deleted. Students and teachers don't see a book without a held copy.
+- **Lending** is for active students who haven't graduated, and active teachers. It is refused when the copy is lent or not held, when the person has an overdue book, or when they have as many books as they may.
+- **Rules** (setting `library_rules`): a student may have 4 books for 14 days, a teacher 10 for 60 days, 2 renewals, a fine of Rs. 5 a day and at most Rs. 500 for a book. New days count from the next loan or renewal; the fine also counts for books already late.
+- **Renewing** gives a full new period from today. The borrower or the office can do it, but not when the book is overdue, no renewals are left, or it would give no more time.
+- **Late** starts the day after the due date; every calendar day counts, holidays too. When a student returns a late book, the office charges the fine or writes why not (`fine_due`). The fine goes on the fee account (§13) through `fees.add_charge`, due in 14 days; the librarian doesn't need `manage_fees`. If the fees office cancels it, the library shows no fine. Teachers have no fee account and are never fined.
+- **Lost:** the loan is closed, the copy is marked lost, and a student can be charged an amount (the book's price is suggested). A late fine isn't added.
+- **Reminders** are sent once from two days before the due date and once when it has passed, by the scheduler; a renewal starts them again.
+- **Change log:** books, copies and the rules. A loan isn't logged; it says itself who lent it and who took it back.
