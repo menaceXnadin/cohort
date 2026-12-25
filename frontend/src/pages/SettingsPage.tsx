@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { Card } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
@@ -9,8 +9,10 @@ import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/useAuth';
 import { cn } from '@/lib/utils';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
+import UniversityForm from '@/components/university/UniversityForm';
 import FacePolicySettingsCard from '@/components/face-admin/FacePolicySettingsCard';
 import {
+  BuildingBank20Regular,
   ChevronRight16Regular,
   LockClosed20Regular,
   Options20Regular,
@@ -50,10 +52,12 @@ const navTriggerClass =
 
 const SettingsPage = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('system');
+  const [params] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(params.get('tab') === 'university' ? 'university' : 'system');
 
   const categories = [
     { value: 'system', label: 'System', icon: Options20Regular },
+    { value: 'university', label: 'University', icon: BuildingBank20Regular },
     { value: 'face', label: 'Face verification', icon: ScanPerson20Regular },
     { value: 'account', label: 'Account', icon: People20Regular },
   ];
@@ -126,6 +130,10 @@ const SettingsPage = () => {
                 </Link>
 
               </SettingsCard>
+            </TabsContent>
+
+            <TabsContent value="university" className="mt-0 space-y-4 animate-fade-in-up">
+              <UniversityForm />
             </TabsContent>
 
             <TabsContent value="face" className="mt-0 space-y-4 animate-fade-in-up">

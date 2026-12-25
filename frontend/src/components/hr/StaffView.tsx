@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft16Regular, Delete16Regular, Edit16Regular } from '@fluentui/react-icons';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +17,7 @@ import LinkAccountDialog from './LinkAccountDialog';
 import { ContractsCard, Facts, LeaveCard, PayslipsCard } from './RecordCards';
 import RecordLeaveDialog from './RecordLeaveDialog';
 import StaffDialog from './StaffDialog';
+import StaffPhoto from './StaffPhoto';
 import { STATES, STATE_VARIANTS, period } from './format';
 
 type Open = { kind: 'change' | 'account' | 'leave' | 'new-contract' } | { kind: 'contract'; contract: StaffContract } | { kind: 'cancel-leave'; leave: StaffRecord['leave'][number] };
@@ -68,17 +70,23 @@ const StaffView: React.FC<{ staffId: number; onBack: () => void }> = ({ staffId,
       ) : (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="break-words text-page-title text-text-primary">{s.name}</h1>
-                <Badge variant={STATE_VARIANTS[s.state]}>{STATES[s.state]}</Badge>
-                {s.account === 'deactivated' && <Badge variant="warning">Account deactivated</Badge>}
+            <div className="flex min-w-0 gap-4">
+              <StaffPhoto staff={s} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="break-words text-page-title text-text-primary">{s.name}</h1>
+                  <Badge variant={STATE_VARIANTS[s.state]}>{STATES[s.state]}</Badge>
+                  {s.account === 'deactivated' && <Badge variant="warning">Account deactivated</Badge>}
+                </div>
+                <p className="break-words text-body text-text-muted">{[s.number, s.email ?? 'No account'].join(' · ')}</p>
               </div>
-              <p className="break-words text-body text-text-muted">{[s.number, s.email ?? 'No account'].join(' · ')}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {s.payslips.length === 0 && s.leave.length === 0 && <Button variant="outline" disabled={remove.isPending} onClick={() => void askRemove()}>Delete</Button>}
               {!s.account && <Button variant="outline" onClick={() => setOpen({ kind: 'account' })}>Connect account</Button>}
+              {s.photo_at && (s.state === 'working' || s.state === 'starting') && (
+                <Button asChild variant="outline"><Link to={`/app/staff/id-cards?staff=${s.id}`}>ID card</Link></Button>
+              )}
               <Button variant="outline" onClick={() => setOpen({ kind: 'change' })}>Change</Button>
             </div>
           </div>

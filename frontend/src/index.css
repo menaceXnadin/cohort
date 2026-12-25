@@ -12,7 +12,8 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* `paper`: things that look the same in dark mode, because they are printed */
+  :root, .paper {
     /* ---------- shadcn compatibility tokens (HSL triplets) — Light ---------- */
     --background: 0 0% 96%;            /* #F5F5F5 */
     --foreground: 0 0% 14%;            /* #242424 */
@@ -395,5 +396,12 @@ input::-ms-reveal {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Paper is white; the canvas colour belongs to the screen */
+@media print {
+  html, body, #root {
+    background: none !important;
   }
 }

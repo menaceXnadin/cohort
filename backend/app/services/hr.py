@@ -6,17 +6,19 @@ flush; the caller commits.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+import asyncio
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, NamedTuple, Optional, Sequence
 
 from sqlalchemy import and_, func, or_, select, update
 
-from app.core.clock import app_today
+from app.core.clock import app_now, app_today
 from app.core.sql_utils import in_ids
-from app.models import Admin, LeaveRequest, PayExtra, PayRun, Payslip, Staff, StaffContract, Teacher, User, UserRole
+from app.models import Admin, LeaveRequest, PayExtra, PayRun, Payslip, Staff, StaffContract, StaffPhoto, Teacher, User, UserRole
 from app.services import leave, leave_balance
 from app.services.domain_errors import conflict, invalid, not_found
+from app.services.student_photos import to_jpeg
 
 SOON = timedelta(days=60)
 LEAVE_SHOWN = 50
@@ -122,6 +124,26 @@ async def add_teachers(db) -> int:
     return len(rows)
 
 
+async def set_photo(db, staff_id: int, data: str, actor: User) -> datetime:
+    """Add or replace the photo for the ID card. Faces of staff aren't analysed."""
+    image = await asyncio.to_thread(to_jpeg, data)
+    staff, _ = await _find(db, staff_id)
+    row = await db.get(StaffPhoto, staff_id)
+    if row is None:
+        row = StaffPhoto(staff_id=staff_id)
+        db.add(row)
+    row.image, row.uploaded_by, staff.photo_at = image, actor.id, app_now()
+    await db.flush()
+    return staff.photo_at
+
+
+async def photo_of(db, staff_id: int) -> bytes:
+    image = (await db.execute(select(StaffPhoto.image).where(StaffPhoto.staff_id == staff_id))).scalar()
+    if image is None:
+        raise not_found("photo")
+    return image
+
+
 async def change_staff(db, staff_id: int, values: StaffValues, full_name: Optional[str]) -> None:
     """The name of somebody with an account is changed on the account."""
     staff, _ = await _find(db, staff_id)
@@ -186,7 +208,7 @@ async def find_accounts(db, search: str) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------- contracts
 
 
-async def _contracts(db, staff_ids: Sequence[int]) -> dict[int, list[StaffContract]]:
+async def contracts_of(db, staff_ids: Sequence[int]) -> dict[int, list[StaffContract]]:
     found: dict[int, list[StaffContract]] = {i: [] for i in staff_ids}
     for contract in (await db.execute(select(_C).where(in_ids(_C.staff_id, staff_ids)).order_by(_C.starts_on))).scalars():
         found[contract.staff_id].append(contract)
@@ -211,7 +233,7 @@ async def add_contract(db, staff_id: int, values: ContractValues) -> StaffContra
     """New terms from a day on. A contract that would still run then ends the day before."""
     staff, _ = await _find(db, staff_id)
     _check_dates(values)
-    contracts = (await _contracts(db, [staff_id]))[staff_id]
+    contracts = (await contracts_of(db, [staff_id]))[staff_id]
     for old in contracts:
         if old.starts_on < values.starts_on and (old.ends_on is None or old.ends_on >= values.starts_on):
             old.audit_name = staff.audit_name
@@ -249,7 +271,7 @@ async def change_contract(db, contract_id: int, values: ContractValues) -> None:
     _check_dates(values)
     if _was_paid(contract, await _paid_months(db, staff.id)) and any(getattr(contract, f) != getattr(values, f) for f in PAID_FIELDS):
         raise conflict("was_paid", "Salaries were already finished with this contract. Add a new contract with the new terms instead")
-    _refuse_overlap(values, [c for c in (await _contracts(db, [staff.id]))[staff.id] if c.id != contract_id])
+    _refuse_overlap(values, [c for c in (await contracts_of(db, [staff.id]))[staff.id] if c.id != contract_id])
     for column, value in values._asdict().items():
         if getattr(contract, column) != value:
             setattr(contract, column, value)
@@ -304,6 +326,11 @@ def state_of(contracts: Sequence[StaffContract], today: date) -> tuple[str, Opti
     return ("left", contracts[-1]) if contracts else ("no_contract", None)
 
 
+def has_contract_from(today: date):
+    """Condition: works here today, or will."""
+    return select(_C.id).where(_C.staff_id == Staff.id, or_(_C.ends_on.is_(None), _C.ends_on >= today)).exists()
+
+
 def _with_states(show: str, today: date):
     """Condition for the list; the same meaning as ``state_of``."""
     def some(*where: Any):
@@ -329,7 +356,7 @@ async def list_staff(db, *, show: Optional[str], search: Optional[str], skip: in
     base = select(Staff, name_of.label("name"), User.is_active, User.role).outerjoin(User, User.id == Staff.user_id).where(*where)
     total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
     rows = (await db.execute(base.order_by(name_of, Staff.id).offset(skip).limit(limit))).all()
-    contracts = await _contracts(db, [r.Staff.id for r in rows])
+    contracts = await contracts_of(db, [r.Staff.id for r in rows])
     out = []
     for r in rows:
         state, c = state_of(contracts[r.Staff.id], today)
@@ -349,7 +376,7 @@ def _account_kind(role: Any, is_active: Optional[bool]) -> Optional[str]:
 
 
 async def _record_view(db, staff: Staff, name: str) -> dict[str, Any]:
-    contracts, paid = (await _contracts(db, [staff.id]))[staff.id], await _paid_months(db, staff.id)
+    contracts, paid = (await contracts_of(db, [staff.id]))[staff.id], await _paid_months(db, staff.id)
     state, current = state_of(contracts, app_today())
     person = await _person(db, staff)
     leaves = (await db.execute(select(LeaveRequest).where(person.mine).order_by(LeaveRequest.start_date.desc(), LeaveRequest.id.desc())
@@ -359,7 +386,7 @@ async def _record_view(db, staff: Staff, name: str) -> dict[str, Any]:
     user = person.user
     return {
         "id": staff.id, "name": name, **{f: getattr(staff, f) for f in StaffValues._fields},
-        "email": user.email if user else None, "account": _account_kind(user.role, user.is_active) if user else None, "state": state,
+        "email": user.email if user else None, "account": _account_kind(user.role, user.is_active) if user else None, "state": state, "photo_at": staff.photo_at,
         "contract_id": current.id if current else None, "contracts": [_contract_view(c, paid) for c in reversed(contracts)],
         "leave_year": app_today().year, "balance": await leave_balance.balance(db, person.mine, app_today().year),
         # Without the reasons, which can be medical

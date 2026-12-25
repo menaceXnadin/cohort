@@ -4,6 +4,7 @@ import { ArrowLeft16Regular, Print16Regular } from '@fluentui/react-icons';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import UniversityHead from '@/components/university/UniversityHead';
 
 /** Print with the light colours, whatever theme is on screen. */
 const usePrintInLight = () =>
@@ -65,6 +66,7 @@ export const PrintPage: React.FC<PrintPageProps> = ({ back, query, children }) =
 /** One document. Several on a page each start on new paper. */
 export const PrintSheet: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <article className="space-y-6 rounded-lg border border-border-subtle bg-surface-default p-8 text-text-primary print:border-0 print:p-0 print:[&:not(:last-child)]:break-after-page">
+    <UniversityHead />
     {children}
   </article>
 );

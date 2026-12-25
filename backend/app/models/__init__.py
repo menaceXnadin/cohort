@@ -15,7 +15,7 @@ from .calendar import AcademicEvent, EventAttendance, CalendarSetting, AcademicY
 from .schedule import ClassSchedule, DayOfWeek
 
 # Import system settings models
-from .system_settings import SystemSetting, AttendanceThreshold
+from .system_settings import SystemSetting, AttendanceThreshold, UniversityLogo
 
 # Class sessions, audit log, job runs (attendance redesign)
 from .attendance_sessions import (
@@ -42,7 +42,7 @@ from .fees import Fee, FeeCharge, FeePayment
 from .guardians import GuardianLink
 from .library import Book, BookCopy, BookLoan
 from .hostel import Hostel, HostelBill, HostelBillLine, HostelRoom, HostelStay
-from .hr import PayExtra, PayRun, Payslip, Staff, StaffContract
+from .hr import PayExtra, PayRun, Payslip, Staff, StaffContract, StaffPhoto
 from .admissions import AdmissionPlace, AdmissionRound, Application, ApplicationFile, PublicRequest
 
 # Face verification (docs/system/face-verification.md)

@@ -17,7 +17,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `p20270109_hr`) |
+| `backend/alembic/` | Migrations (head `q20270110_id_cards`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build, server images on pushes to `master` and on pull requests |
 | `deploy/` | One-server setup: `docker-compose.yml`, `init.sh`; the images are `backend/Dockerfile` and `frontend/Dockerfile` + `Caddyfile` ([guide](docs/system/deployment.md)) |
@@ -53,7 +53,8 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
    - `admissions.py` is the only writer of admission rounds and applications;
    - `library.py` is the only writer of library books, copies and loans;
    - `hostel.py` is the only writer of hostels, rooms, places and monthly hostel fees;
-   - `hr.py` is the only writer of staff records and contracts, and `payroll.py` of salaries and payslips; `leave_balance.py` decides which leave of staff is paid.
+   - `hr.py` is the only writer of staff records and contracts, and `payroll.py` of salaries and payslips; `leave_balance.py` decides which leave of staff is paid;
+   - `university.py` is the only writer of the university's name and logo; `id_cards.py` decides who gets an ID card.
 2. **The unit of attendance is a class session** (`class_sessions`: one timetable slot on one date). There are no per-student "cancelled" rows; cancellation lives on the session.
 3. **No fabricated absences.** Automatic absences apply only to sessions that were held, after `end + grace`, and never before `tracking_start_date`. Sessions nobody recorded are surfaced as *unrecorded*.
 4. **Never silently overwrite or delete attendance.** Changes go through the recording service, which writes `attendance_audit_log`. Deleting people deactivates `users.is_active`. Foreign keys to attendance use RESTRICT. Everything else (people, settings, terms, timetables, events) is recorded in `audit_log` automatically when changed through the ORM; for a Core `DELETE` on those tables use `audit_log.delete_rows`, and don't use Core `UPDATE`/`INSERT` on them.

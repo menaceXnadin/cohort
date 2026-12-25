@@ -4,7 +4,7 @@ Created by alembic revision ``p20270109_hr``; keep the models in sync with it.
 Written by ``app.services.hr`` (people, contracts) and ``app.services.payroll`` (salaries) only
 (docs/system/domain-rules.md §18).
 """
-from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 
@@ -29,6 +29,7 @@ class Staff(Base):
     pan_number = Column(String(20), nullable=True)
     bank_name = Column(String(100), nullable=True)
     bank_account = Column(String(40), nullable=True)
+    photo_at = Column(DateTime(timezone=True), nullable=True)  # when the photo (staff_photos) was added
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     __table_args__ = (
@@ -36,6 +37,15 @@ class Staff(Base):
         UniqueConstraint("user_id", name="uq_staff_user"),
         Index("uq_staff_number", text("lower(number)"), unique=True),
     )
+
+
+class StaffPhoto(Base):
+    """For the ID card. Apart from ``staff`` so that lists never load it."""
+    __tablename__ = "staff_photos"
+
+    staff_id = Column(Integer, ForeignKey("staff.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    image = Column(LargeBinary, nullable=False)  # JPEG
+    uploaded_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
 class StaffContract(Base):

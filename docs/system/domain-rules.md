@@ -29,6 +29,8 @@ Where the code implements each part:
 | Staff records and contracts | `backend/app/services/hr.py` |
 | Salaries and payslips | `backend/app/services/payroll.py` |
 | Paid and unpaid leave of staff | `backend/app/services/leave_balance.py` |
+| The university's name and logo | `backend/app/services/university.py` |
+| What is printed on ID cards | `backend/app/services/id_cards.py` |
 | What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -264,7 +266,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_library` | The catalogue, lending and returns, who has which book, library rules |
   | `manage_hostel` | Hostels and rooms, who lives where, charging hostel fees |
   | `manage_hr` | Seeing and changing staff records, contracts, salaries and paid leave; recording leave of staff |
-  | `manage_settings` | Attendance policy and bands, face policy |
+  | `manage_settings` | Attendance policy and bands, face policy, the university's name and logo |
   | `send_notifications` | Sending and deleting notifications |
   | `view_audit_log` | Reading the change log |
   | `manage_admins` | Reading and changing administrators, and resetting their password |
@@ -404,6 +406,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **A staff record** belongs to a teacher's or admin's account, or to a named person without one (a guard, a cleaner). Its number is unique in any capitals. All active teachers can be added at once, with their teacher ID as the number.
   - A person without an account can be connected to one later. Their leave then belongs to the teacher. This can't be undone, and is refused when both sides already have leave.
   - A record can be deleted only without payslips, one-off pay and leave.
+  - The photo of staff is only for the ID card (§19). No face is looked for or analysed in it.
 - **Contracts** are `permanent`, `fixed_term` (needs a last day) or `part_time`, with a job, a basic salary a month, and fixed allowances and deductions a month.
   - A person's contracts never overlap. A new one ends the running one the day before; deleting it doesn't open the earlier one again.
   - Once a finished month used a contract, its kind, first day and pay can't change and it can't be deleted. A raise is a new contract.
@@ -419,3 +422,11 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - The bank list (CSV) has the accounts and amounts of a finished month.
 - **No tax.** Cohort doesn't calculate income tax or social security; the office enters them as deductions.
 - **Change log:** records, contracts, months and one-off pay. Salaries, amounts, bank accounts, PAN, addresses and emergency contacts are logged only as "changed".
+
+## 19. The university and ID cards (`university`, `id_cards`)
+- **The university's name, address, contact details and logo** are printed on receipts, payslips, transcripts, exam documents and ID cards. An empty field isn't printed. They are public, and an admin with `manage_settings` changes them. The logo is read as a PNG, JPG or WebP and saved anew as a small PNG; SVG is refused, because it can contain scripts.
+- **ID cards** are made for printing, for students (`manage_students`: a class or one student) and staff (`manage_hr`: everybody or one person).
+  - **Who gets one:** students who aren't removed or graduated, and staff with a contract that is running or starts later. Both need a photo; the page names those without one.
+  - **Valid until** is chosen when printing (suggested: a year from today). A staff card ends with the person's last contract if that is earlier.
+  - The QR code holds only the student ID or staff number. It proves nothing by itself: anybody can make one, so the photo has to be compared.
+  - Cohort keeps no list of printed, lost or replaced cards.

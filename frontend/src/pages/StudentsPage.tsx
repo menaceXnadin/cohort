@@ -40,6 +40,7 @@ import {
   DocumentArrowUp20Regular,
   ImageMultiple20Regular,
   Image20Regular,
+  ContactCard20Regular,
 } from '@fluentui/react-icons';
 import { useToast } from '@/hooks/use-toast';
 import { useDebounced } from '@/hooks/useDebounced';
@@ -226,6 +227,7 @@ const StudentTable = ({
   onSortChange?: (field: SortField) => void;
 }) => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const sortProps = { sortBy, sortDir, onSortChange };
 
   return (
@@ -381,6 +383,12 @@ const StudentTable = ({
                               <PeopleTeam20Regular className="text-text-muted" aria-hidden />
                               Guardians…
                             </DropdownMenuItem>
+                            {!student.removed && hasPermission(user, 'manage_students') && (
+                              <DropdownMenuItem disabled={!student.id} onSelect={() => navigate(`/app/students/id-cards?student=${student.id}`)} className="gap-2">
+                                <ContactCard20Regular className="text-text-muted" aria-hidden />
+                                ID card
+                              </DropdownMenuItem>
+                            )}
                             {!student.removed && (
                               <>
                                 <DropdownMenuSeparator />
@@ -444,6 +452,7 @@ const StudentsPage = () => {
   const [importing, setImporting] = useState(false);
   const [addingPhotos, setAddingPhotos] = useState(false);
   const { toast } = useToast();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -826,6 +835,18 @@ const StudentsPage = () => {
             <Button variant="outline" onClick={() => setAddingPhotos(true)}>
               <ImageMultiple20Regular aria-hidden />
               Add photos
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const shown = new URLSearchParams();
+                if (selectedFaculty) shown.set('faculty', selectedFaculty);
+                if (selectedSemesters.length === 1) shown.set('semester', String(selectedSemesters[0]));
+                navigate(`/app/students/id-cards?${shown}`);
+              }}
+            >
+              <ContactCard20Regular aria-hidden />
+              ID cards
             </Button>
             <Button variant="outline" onClick={() => setImporting(true)}>
               <DocumentArrowUp20Regular aria-hidden />

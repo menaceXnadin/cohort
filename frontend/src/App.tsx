@@ -65,6 +65,7 @@ const StaffPage = lazy(() => import("./pages/StaffPage"));
 const EmploymentPage = lazy(() => import("./pages/EmploymentPage"));
 const TeacherEmploymentPage = lazy(() => import("./pages/TeacherEmploymentPage"));
 const PayslipPage = lazy(() => import("./pages/PayslipPage"));
+const IdCardsPage = lazy(() => import("./pages/IdCardsPage"));
 const FeeReceiptPage = lazy(() => import("./pages/FeeReceiptPage"));
 const LeavePage = lazy(() => import("./pages/LeavePage"));
 const StudentLeavePage = lazy(() => import("./pages/StudentLeavePage"));
@@ -269,6 +270,24 @@ const App = () => {
                     <AdminRoute>
                       <ApiErrorBoundary>
                         <FeeReceiptPage />
+                      </ApiErrorBoundary>
+                    </AdminRoute>
+                  </ProtectedRoute>
+                } />
+                <Route path="/app/students/id-cards" element={
+                  <ProtectedRoute>
+                    <AdminRoute>
+                      <ApiErrorBoundary>
+                        <IdCardsPage key="student" kind="student" />
+                      </ApiErrorBoundary>
+                    </AdminRoute>
+                  </ProtectedRoute>
+                } />
+                <Route path="/app/staff/id-cards" element={
+                  <ProtectedRoute>
+                    <AdminRoute>
+                      <ApiErrorBoundary>
+                        <IdCardsPage key="staff" kind="staff" />
                       </ApiErrorBoundary>
                     </AdminRoute>
                   </ProtectedRoute>

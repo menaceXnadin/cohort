@@ -109,7 +109,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; the library `manage_library`; hostels `manage_hostel`; staff and salaries `manage_hr`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees`, `/admissions`, `/hostels`, `/hr` and `/library` (all but the catalogue).
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; the library `manage_library`; hostels `manage_hostel`; staff and salaries `manage_hr`; decisions on leave `manage_leave`; settings, thresholds and the university `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees`, `/admissions`, `/hostels`, `/hr`, `/id-cards` and `/library` (all but the catalogue).
 
 ## 2. Endpoints by router
 
@@ -378,7 +378,8 @@ Rules: domain-rules.md §18. All but `/hr/me*` need perm:manage_hr, for reading 
 | POST | /hr/staff | `{number, user_id? or full_name?, phone?, home_address?, emergency_contact?, pan_number?, bank_name?, bank_account?}` → `{id}`. 404 `account_not_found`; 409 `number_exists`, `account_used`; 422 `name_or_account` |
 | POST | /hr/staff/teachers | A record for each active teacher without one → `{added}` |
 | GET | /hr/accounts | `search`: up to 10 teachers and admins without a record |
-| GET, PUT, DELETE | /hr/staff/{staff_id} | The record with `contracts`, `contract_id` (the one that counts today), `leave_year`, `balance`, `leave`, `payslips`; change (409 `number_exists`, 422 `name_needed`); delete (409 `staff_in_use`) |
+| GET, PUT, DELETE | /hr/staff/{staff_id} | The record with `contracts`, `contract_id` (the one that counts today), `leave_year`, `balance`, `leave`, `payslips`, `photo_at`; change (409 `number_exists`, 422 `name_needed`); delete (409 `staff_in_use`) |
+| GET, PUT | /hr/staff/{staff_id}/photo | JPEG (404 `photo_not_found`); save `{photo}` (base64 or data URL) → `{photo_at}`, 422 `photo_unreadable` |
 | POST | /hr/staff/{staff_id}/account | `{user_id}`: connect an account. 409 `has_an_account`, `account_used`, `both_have_leave` |
 | POST | /hr/staff/{staff_id}/contracts | A contract → `{id}`. 409 `overlaps`, `was_paid`; 422 `end_needed`, `invalid_dates` |
 | PUT, DELETE | /hr/contracts/{contract_id} | Change, delete. 409 `was_paid`, `overlaps` |
@@ -396,6 +397,18 @@ Rules: domain-rules.md §18. All but `/hr/me*` need perm:manage_hr, for reading 
 | PUT | /hr/salaries/{run_id}/paid | `{paid_on}` or null to take it back. 409 `not_finished`; 422 `invalid_date` |
 | GET | /hr/salaries/{run_id}/transfers | Bank accounts and amounts. 409 `not_finished` |
 | GET | /hr/payslips/{payslip_id} | One payslip |
+
+### 2.4m University and ID cards — `routes/university.py` — `api.university`, `api.idCards`
+Rules: domain-rules.md §19.
+
+| Method | Path | Guard | Notes |
+|---|---|---|---|
+| GET | /university | public | `{name, address, phone, email, website, card_signer, logo_at}`; empty texts when not set |
+| PUT | /university | perm:manage_settings | The words above, without `logo_at` → the same as GET |
+| GET | /university/logo | public | PNG; add `?v={logo_at}` so a new one isn't hidden by the cache. 404 `logo_not_found` |
+| PUT, DELETE | /university/logo | perm:manage_settings | Form with `file` (≤ 2 MB) → the same as GET. 413 `file_too_large`; 422 `logo_unreadable`, `logo_too_large` (pixels) |
+| GET | /id-cards/students | perm:manage_students | `student_id`, or `faculty_id` and `semester`; `skip`, `limit` (≤ 100) → `{issued_on, suggested_until, total, without_photo: {total, people: [{number, name}] (first 20)}, cards: [{id, number, name, title, detail, ends_on, photo (data URL)}]}`. 422 `class_or_student` |
+| GET | /id-cards/staff | perm:manage_hr | `staff_id?`, `skip`, `limit` → the same |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

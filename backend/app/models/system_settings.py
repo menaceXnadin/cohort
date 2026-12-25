@@ -2,7 +2,7 @@
 System Settings Model
 Stores configurable system-wide settings including attendance thresholds
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, JSON, Float
+from sqlalchemy import CheckConstraint, Column, Integer, LargeBinary, String, DateTime, Boolean, Text, JSON, Float
 from sqlalchemy.sql import func
 from app.core.database import Base
 
@@ -24,6 +24,16 @@ class SystemSetting(Base):
     updated_by = Column(Integer, nullable=True)  # User ID who last updated
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class UniversityLogo(Base):
+    """The one logo. When it was added is in the setting ``university``."""
+    __tablename__ = "university_logo"
+
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    image = Column(LargeBinary, nullable=False)  # PNG
+
+    __table_args__ = (CheckConstraint("id = 1", name="ck_university_logo_one"),)
 
 
 class AttendanceThreshold(Base):

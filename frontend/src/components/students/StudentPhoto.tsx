@@ -2,15 +2,8 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Person48Regular } from '@fluentui/react-icons';
 import { api } from '@/integrations/api/client';
+import { asDataUrl } from '@/lib/photo';
 import { cn } from '@/lib/utils';
-
-const asDataUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
 
 /** A frame with the picture, or an outline of a person. */
 export const PhotoFrame: React.FC<{ src?: string; alt: string; className?: string }> = ({ src, alt, className }) => (

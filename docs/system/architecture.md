@@ -65,6 +65,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `hr.py` | Staff records and contracts, leave the office records, everybody's own record |
 | `payroll.py` | Months of salaries: the live draft, one-off pay, payslips, the bank list |
 | `leave_balance.py` | Paid days of leave, days taken, unpaid days |
+| `university.py`, `id_cards.py` | The university's name and logo; what is printed on ID cards |
 | `class_content.py` | Shared by materials and assignments: class lists, who may open or change a class, storing files. `api/class_content.py` has the matching route helpers |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |

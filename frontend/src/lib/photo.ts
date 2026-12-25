@@ -1,6 +1,14 @@
 const MAX_SIDE = 1000;
 const MAX_BYTES = 25_000_000;
 
+export const asDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
 /** Reads a picture file as a small upright JPEG (data URL), so that camera photos of many MB upload quickly. */
 export const readPhoto = async (file: File): Promise<string> => {
   if (file.size > MAX_BYTES) throw new Error('This picture is larger than 25 MB. Choose a smaller one.');

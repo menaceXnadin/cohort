@@ -1686,6 +1686,8 @@ export interface StaffRecord extends StaffDetails {
   balance: LeaveBalance[];
   leave: Pick<LeaveRequest, 'id' | 'leave_type' | 'start_date' | 'end_date' | 'days' | 'status'>[];
   payslips: { id: number; month: string; net: number; paid_on: string | null }[];
+  /** When the photo for the ID card was added. */
+  photo_at: string | null;
 }
 
 /** A teacher or admin without a staff record. */
@@ -1749,6 +1751,45 @@ export interface Payslip {
   gross: number;
   deductions: number;
   net: number;
+}
+
+/** What is printed about the university; an empty text is left out. */
+export interface UniversityWords {
+  name: string;
+  address: string;
+  phone: string;
+  email: string;
+  website: string;
+  /** Who signs ID cards, e.g. "Registrar". */
+  card_signer: string;
+}
+
+export interface University extends UniversityWords {
+  /** When the logo was added; null when there is none. */
+  logo_at: string | null;
+}
+
+export interface IdCard {
+  id: number;
+  number: string;
+  name: string;
+  /** The faculty of a student, the job of staff. */
+  title: string;
+  detail: string | null;
+  /** The last day of somebody's contracts. */
+  ends_on: string | null;
+  /** Data URL. */
+  photo: string;
+}
+
+export interface IdCardsPage {
+  issued_on: string;
+  suggested_until: string;
+  /** People with a photo; `cards` is one page of them. */
+  total: number;
+  /** `people`: the first 20. */
+  without_photo: { total: number; people: { number: string; name: string }[] };
+  cards: IdCard[];
 }
 
 export interface FeeStudentsPage {
@@ -3107,6 +3148,23 @@ export const api = {
     }> => apiRequest('/hostels/me'),
   },
 
+  /** Name, address and logo of the university; reading is public. */
+  university: {
+    get: async (): Promise<University> => apiRequest('/university', { skipAuth: true }),
+    logoUrl: (logoAt: string) => `${API_BASE}/university/logo?v=${encodeURIComponent(logoAt)}`,
+    save: async (words: UniversityWords): Promise<University> => apiRequest('/university', { method: 'PUT', body: JSON.stringify(words) }),
+    setLogo: async (file: File): Promise<University> => {
+      const form = new FormData();
+      form.set('file', file);
+      return apiRequest('/university/logo', { method: 'PUT', body: form });
+    },
+    removeLogo: async (): Promise<University> => apiRequest('/university/logo', { method: 'DELETE' }),
+  },
+  idCards: {
+    getStudents: async (params: Record<string, number | undefined>): Promise<IdCardsPage> => apiRequest(withQuery('/id-cards/students', definedParams(params))),
+    getStaff: async (params: Record<string, number | undefined>): Promise<IdCardsPage> => apiRequest(withQuery('/id-cards/staff', definedParams(params))),
+  },
+
   /** Staff records, contracts and salaries. */
   hr: {
     getStaff: async (params: Record<string, string | number | undefined>): Promise<{ total: number; staff: StaffRow[]; teachers_without_record: number }> =>
@@ -3121,6 +3179,10 @@ export const api = {
     change: async (id: number, staff: StaffDetails & { full_name: string | null }): Promise<void> =>
       apiRequest(`/hr/staff/${id}`, { method: 'PUT', body: JSON.stringify(staff) }),
     remove: async (id: number): Promise<void> => apiRequest(`/hr/staff/${id}`, { method: 'DELETE' }),
+    getPhoto: async (id: number): Promise<Blob> => apiRequest(`/hr/staff/${id}/photo`, { asBlob: true }),
+    /** `photo`: a data URL. */
+    setPhoto: async (id: number, photo: string): Promise<{ photo_at: string }> =>
+      apiRequest(`/hr/staff/${id}/photo`, { method: 'PUT', body: JSON.stringify({ photo }) }),
     linkAccount: async (id: number, userId: number): Promise<void> =>
       apiRequest(`/hr/staff/${id}/account`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
     addContract: async (staffId: number, contract: ContractValues): Promise<{ id: number }> =>

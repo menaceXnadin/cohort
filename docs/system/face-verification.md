@@ -11,7 +11,7 @@ This document is the spec for face enrolment, face check-in, liveness and proof 
   - **Liveness:** passive anti-spoofing (MiniFASNet) plus an active random head turn.
   - **Proof of presence:** a rotating session code shown in the classroom, and optionally the campus network.
   - **Rate limit and audit:** every attempt is logged and repeated failures lock check-in temporarily.
-- **No camera images are stored.** Of the photos a student takes here, only embeddings (templates) and numeric measurements are kept. The one stored picture is the photo the office adds of each student (§8b).
+- **No camera images are stored.** Of the photos a student takes here, only embeddings (templates) and numeric measurements are kept. The one stored picture is the photo the office adds of each student (§8b). It is also printed on the ID card (domain-rules.md §19).
 - **Students never see similarity scores on failure.** The legacy `confidence_score` field is `0.0` unless the result is a match.
 
 ## 2. Models

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { Add16Regular } from '@fluentui/react-icons';
 import { Badge } from '@/components/ui/badge';
@@ -87,6 +88,7 @@ const StaffList: React.FC<{ onOpen: (id: number) => void }> = ({ onOpen }) => {
           {missing > 0 && (
             <Button variant="outline" disabled={addTeachers.isPending} onClick={() => void askTeachers()}>Add {count(missing, 'teacher')}</Button>
           )}
+          <Button asChild variant="outline"><Link to="/app/staff/id-cards">ID cards</Link></Button>
           <Button onClick={() => setAdding(true)}><Add16Regular aria-hidden /> Add a person</Button>
         </div>
       </Card>

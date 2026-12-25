@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +49,10 @@ class StaffBody(BaseModel):
 
 class NewStaffBody(StaffBody):
     user_id: Optional[int] = None
+
+
+class PhotoBody(BaseModel):
+    photo: str = Field(max_length=3_000_000)  # base64, or a data: URL
 
 
 class AccountBody(BaseModel):
@@ -189,6 +193,17 @@ async def change_staff(staff_id: int, body: StaffBody, _: User = Depends(manage_
 async def delete_staff(staff_id: int, _: User = Depends(manage_hr), db: AsyncSession = Depends(get_db)):
     await _commit(db, hr.delete_staff(db, staff_id))
     return {"message": "Staff record deleted"}
+
+
+@router.put("/staff/{staff_id}/photo")
+async def set_photo(staff_id: int, body: PhotoBody, admin: User = Depends(manage_hr), db: AsyncSession = Depends(get_db)):
+    return {"photo_at": await _commit(db, hr.set_photo(db, staff_id, body.photo, admin))}
+
+
+@router.get("/staff/{staff_id}/photo")
+async def get_photo(staff_id: int, _: User = Depends(manage_hr), db: AsyncSession = Depends(get_db)):
+    return Response(await _read(hr.photo_of(db, staff_id)), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/staff/{staff_id}/account")

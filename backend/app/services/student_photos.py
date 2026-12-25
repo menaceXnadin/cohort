@@ -54,7 +54,8 @@ def as_frame(image: bytes) -> str:
     return base64.b64encode(image).decode("ascii")
 
 
-def _to_jpeg(data: str) -> bytes:
+def to_jpeg(data: str) -> bytes:
+    """The picture (base64 or data URL) as it is kept."""
     try:
         picture = downscale(decode_frame(data), MAX_SIDE)
     except FrameError:
@@ -86,7 +87,7 @@ async def check(db, data: Optional[str]) -> CheckedPhoto:
     if not (data or "").strip():
         raise _error("photo_required", "Add a recent photo of the student.")
     policy = await get_face_policy(db)
-    image = await asyncio.to_thread(_to_jpeg, data)
+    image = await asyncio.to_thread(to_jpeg, data)
     await db.commit()  # gives the connection back while waiting for the engine
     result = (await insightface_service.aprocess_frames([as_frame(image)], with_liveness=False))[0]
     if issues := _problems(result, policy):
