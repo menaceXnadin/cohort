@@ -85,7 +85,7 @@ const ApplicationDialog: React.FC<{ applicationId: number; onClose: () => void }
   const askEnroll = async () => {
     const sure = await confirmDialog({
       title: `Enrol ${d?.full_name}?`,
-      description: 'This makes a student account with the photo and details from the application. The decision can no longer be changed.',
+      description: `This makes a student account with the photo and details from the application${d?.emails_applicant ? ', and emails them a link to choose a password' : ''}. The decision can no longer be changed.`,
       action: 'Enrol',
     });
     if (sure) enroll.mutate();

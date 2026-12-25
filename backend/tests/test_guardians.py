@@ -9,6 +9,8 @@ from fastapi.routing import APIRoute
 from sqlalchemy import select, text
 
 from app.models import AuditLog, User
+from app.services import email_outbox
+from tests.test_email import _text, mail  # noqa: F401
 from tests.test_route_guards import PUBLIC_MUTATING_ROUTES, PUBLIC_READ_ROUTES, _dependency_calls
 
 #: Everything a guardian may call. Adding to this list shows it to every guardian.
@@ -178,6 +180,18 @@ async def test_new_setup_link_replaces_the_first(school, client):
     old = await client.post("/api/auth/reset-password", json={"token": made["setup_url"].split("token=")[1], "new_password": PASSWORD})
     assert old.status_code == 400
     assert (await s.sign_in(fresh)).status_code == 200
+
+
+async def test_the_link_is_emailed_and_a_new_one_replaces_it(school, client, db, mail):  # noqa: F811
+    s = school
+    made = (await s.add(s.ana)).json()
+    await s.send("POST", f"/guardians/{made['id']}/setup-link")
+    await s.add(s.bo, use_existing=True)  # has an account, so no link
+    await email_outbox.send_due(db)
+    [message] = mail.sent
+    assert message["To"] == "Sita Rai <sita@example.com>"
+    assert "Ana" not in _text(message)  # the address may be mistyped
+    assert (await s.sign_in(_text(message).split("Choose your password:\n")[1].split()[0])).status_code == 200
 
 
 async def test_who_can_be_added_and_by_whom(school, db, factory, auth_headers):

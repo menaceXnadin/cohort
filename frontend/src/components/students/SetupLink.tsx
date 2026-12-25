@@ -4,10 +4,12 @@ import { MessageBar } from '@/components/attendance-admin/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
+import { useEmailEnabled } from '@/hooks/useEmailEnabled';
 
 /** The one-time link with which a new person chooses their password. */
 const SetupLink: React.FC<{ name: string; url: string; expiresAt: string | null }> = ({ name, url, expiresAt }) => {
   const { toast } = useToast();
+  const emailed = useEmailEnabled();
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -19,7 +21,8 @@ const SetupLink: React.FC<{ name: string; url: string; expiresAt: string | null 
   return (
     <MessageBar tone="success" icon={<CheckmarkCircle20Filled />}>
       <p>
-        Give this link to {name}, and to nobody else. They choose their password with it
+        {emailed ? `${name} gets a link by email. If it doesn't arrive, give them this one, and nobody else.` : `Give this link to ${name}, and to nobody else.`}{' '}
+        They choose their password with it
         {expiresAt && ` until ${new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`}. It is shown only now.
       </p>
       <div className="mt-2 flex gap-2">

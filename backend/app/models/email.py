@@ -1,6 +1,6 @@
 """Outgoing email queue (``app.services.email_outbox``).
 
-Created by alembic revision ``x20261224_email_outbox``, changed by ``r20270111_more_emails``; keep this model in sync with it.
+Created by alembic revision ``x20261224_email_outbox``, changed by ``r20270111_more_emails`` and ``s20270112_setup_emails``; keep this model in sync with it.
 """
 from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.sql import func
@@ -28,7 +28,7 @@ class EmailOutbox(Base):
     last_error = Column(Text, nullable=True)
 
     __table_args__ = (
-        CheckConstraint("kind IN ('password_reset', 'password_changed', 'notification', 'application_received', "
+        CheckConstraint("kind IN ('password_reset', 'password_changed', 'account_setup', 'notification', 'application_received', "
                         "'application_decided', 'guardian_summary')", name="ck_email_outbox_kind"),
         CheckConstraint("num_nonnulls(user_id, application_id) = 1 AND "
                         "(kind IN ('application_received', 'application_decided')) = (application_id IS NOT NULL)",

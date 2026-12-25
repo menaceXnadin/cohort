@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
+import { useEmailEnabled } from '@/hooks/useEmailEnabled';
 import { api, parseApiError, type Guardian, type GuardianRelation, type GuardianSetup } from '@/integrations/api/client';
 import { confirmDialog } from '@/lib/confirmDialog';
 import SetupLink from './SetupLink';
@@ -36,6 +37,7 @@ interface GuardiansDialogProps {
 const GuardiansDialog: React.FC<GuardiansDialogProps> = ({ student, canChange, onClose }) => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const emails = useEmailEnabled();
   const [form, setForm] = useState(NOBODY);
   const [made, setMade] = useState<{ name: string; setup: GuardianSetup } | null>(null);
   const query = useQuery({ queryKey: ['guardians', student.id], queryFn: () => api.guardians.getForStudent(student.id) });
@@ -77,6 +79,19 @@ const GuardiansDialog: React.FC<GuardiansDialogProps> = ({ student, canChange, o
   const isKnown = add.isError && parseApiError(add.error).code === 'guardian_exists';
   const busy = add.isPending || newLink.isPending || remove.isPending;
   const ready = !!form.full_name.trim() && !!form.email.trim() && !!form.relation && !busy;
+  const submit = async () => {
+    if (!ready || !form.relation) return;
+    const { relation } = form;
+    // Someone who has an account gets no link, and `isKnown` is itself a second yes.
+    const sure = !emails || isKnown || await confirmDialog({
+      title: `Is ${form.email.trim()} right?`,
+      description: `We email a link there. Whoever opens it sees ${student.name}'s attendance, results and fees.`,
+      action: 'Yes, add them',
+    });
+    if (!sure) return;
+    setMade(null);
+    add.mutate({ relation, useExisting: isKnown });
+  };
   const change = (values: Partial<typeof NOBODY>) => {
     setForm((f) => ({ ...f, ...values }));
     add.reset();
@@ -125,10 +140,7 @@ const GuardiansDialog: React.FC<GuardiansDialogProps> = ({ student, canChange, o
             className="space-y-4 border-t border-border-subtle pt-4"
             onSubmit={(e) => {
               e.preventDefault();
-              if (ready && form.relation) {
-                setMade(null);
-                add.mutate({ relation: form.relation, useExisting: isKnown });
-              }
+              void submit();
             }}
           >
             <h3 className="text-subheading text-text-primary">Add a guardian</h3>

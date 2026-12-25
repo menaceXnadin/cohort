@@ -33,11 +33,13 @@ class SetupLink(NamedTuple):
 
 
 async def _setup_link(db, user: User) -> SetupLink:
-    """A fresh link to choose a password; the ones given out before stop working."""
+    """A fresh link to choose a password, also sent by email; the ones given out before stop working."""
     await db.execute(update(PasswordResetToken).where(
         PasswordResetToken.user_id == user.id, PasswordResetToken.is_used.is_(False)).values(is_used=True))
     token, raw = auth_sessions.new_reset_token(user.id, "setup")
     db.add(token)
+    await db.flush()
+    await email_outbox.enqueue_setup_links(db, [user.id])
     return SetupLink(auth_sessions.reset_url(raw), token.expires_at)
 
 

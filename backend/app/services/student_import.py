@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.clock import app_today, utc_now
 from app.core.security import aget_password_hash
 from app.models import Faculty, Student, User, UserRole
+from app.services import email_outbox
 from app.services.auth_sessions import SETUP_LINK_LIFETIME, new_reset_token, reset_url
 from app.services.domain_errors import DomainError
 from app.utils.student_id_generator import generate_faculty_code
@@ -261,6 +262,7 @@ async def create(db, rows: list[Row]) -> list[tuple[Student, str]]:
         db.add(token)
         out.append((s, reset_url(raw)))
     await db.flush()
+    await email_outbox.enqueue_setup_links(db, [s.user_id for s in students])
     return out
 
 

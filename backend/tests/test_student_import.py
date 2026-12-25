@@ -6,6 +6,9 @@ from datetime import datetime
 import pytest
 from sqlalchemy import text
 
+from app.services import email_outbox
+from tests.test_email import _text, mail  # noqa: F401
+
 pytestmark = pytest.mark.integration
 
 HEAD = "Full Name,Email,Faculty,Semester,Student ID,Batch,Phone\n"
@@ -71,6 +74,21 @@ async def test_import_creates_students_who_set_their_own_password(client, db, im
     assert {k: v for k, v in (await imp.check(more)).json().items() if k in ("ready", "existing")} == {"ready": 1, "existing": 2}
     assert (await imp.run(more, 1)).json()["accounts"][0]["student_id"] == "CSCI2026008"
     assert (await imp.run(more, 1)).status_code == 409
+
+
+async def test_new_students_get_their_link_by_email(client, db, imp, mail):  # noqa: F811
+    res = (await imp.run("Asha Rai,asha@example.com,CSCI,3,,,\nBimal Lama,bimal@example.com,CSCI,1,,,\n", 2)).json()
+    # Bimal gets his link from the office before the mail goes out, so he needs none.
+    office = res["accounts"][1]["setup_url"].split("token=")[1]
+    assert (await client.post("/api/auth/reset-password", json={"token": office, "new_password": "my-first-pass"})).status_code == 200
+    await email_outbox.send_due(db)
+    sent = {m["To"]: _text(m) for m in mail.sent if m["Subject"] == "Your new account"}
+    assert list(sent) == ["Asha Rai <asha@example.com>"]
+    raw = sent["Asha Rai <asha@example.com>"].split("token=")[1].split()[0]
+    assert raw not in res["accounts"][0]["setup_url"]  # never stored, so it is another one; both work until one is used
+    assert (await client.post("/api/auth/reset-password", json={"token": raw, "new_password": "my-first-pass"})).status_code == 200
+    asha = res["accounts"][0]["setup_url"].split("token=")[1]
+    assert (await client.post("/api/auth/reset-password", json={"token": asha, "new_password": "another-pass"})).status_code == 400
 
 
 async def test_a_lost_setup_link_can_be_asked_for_and_replaced(client, imp):

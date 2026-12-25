@@ -4,6 +4,7 @@ import { ArrowDownload20Regular, CheckmarkCircle20Filled, DocumentArrowUp20Regul
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useEmailEnabled } from '@/hooks/useEmailEnabled';
 import { api, type StudentImportCheck, type StudentImportResult } from '@/integrations/api/client';
 import { downloadCsv } from '@/lib/csv';
 
@@ -35,7 +36,7 @@ const ErrorNote: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </div>
 );
 
-const Checked: React.FC<{ check: StudentImportCheck }> = ({ check }) => (
+const Checked: React.FC<{ check: StudentImportCheck; emails: boolean }> = ({ check, emails }) => (
   <div className="space-y-4">
     {check.problem_count > 0 ? (
       <>
@@ -70,6 +71,7 @@ const Checked: React.FC<{ check: StudentImportCheck }> = ({ check }) => (
         <p className="text-body text-text-primary">
           {check.ready > 0 ? <strong>{count(check.ready)} will be added.</strong> : 'Every student in this file is already in Cohort.'}
           {check.ready > 0 && check.existing > 0 && ` ${count(check.existing)} already in Cohort will be left as they are.`}
+          {check.ready > 0 && emails && ' Each new student gets an email with a link to choose a password.'}
         </p>
         {check.classes.length > 0 && (
           <div className="max-h-48 overflow-y-auto rounded-md border border-border-subtle">
@@ -120,6 +122,7 @@ const Checked: React.FC<{ check: StudentImportCheck }> = ({ check }) => (
 const ImportStudentsDialog: React.FC<{ onClose: () => void; onImported: () => void }> = ({ onClose, onImported }) => {
   const picker = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState('');
+  const emails = useEmailEnabled();
   const check = useMutation({
     mutationFn: async (file: File) => {
       const csv = await readCsv(file);
@@ -162,7 +165,8 @@ const ImportStudentsDialog: React.FC<{ onClose: () => void; onImported: () => vo
               <strong>{count(result.created)} added.</strong>
             </p>
             <p>
-              A file with one sign-in link per student was downloaded. Give each student only their own link: whoever has it can set the password. The links work
+              {emails && 'Each student gets a link by email. '}
+              A file with one sign-in link per student was downloaded{emails && ', for those whose email doesn\'t arrive'}. Give each student only their own link: whoever has it can set the password. The links work
               once, until {new Date(result.links_expire_at).toLocaleDateString(undefined, { dateStyle: 'long' })}.
             </p>
             <p>Next, use &quot;Add photos&quot; to give each student a recent photo. They need it to register their face.</p>
@@ -207,7 +211,7 @@ const ImportStudentsDialog: React.FC<{ onClose: () => void; onImported: () => vo
               )}
             </div>
             {error && <ErrorNote>{error.message}</ErrorNote>}
-            {checked && !run.error && <Checked check={checked} />}
+            {checked && !run.error && <Checked check={checked} emails={emails} />}
           </div>
         )}
 

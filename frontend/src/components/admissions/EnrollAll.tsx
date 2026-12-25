@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownload16Regular, CheckmarkCircle20Filled, Warning20Regular } from '@fluentui/react-icons';
 import { MessageBar } from '@/components/attendance-admin/shared';
 import { Button } from '@/components/ui/button';
+import { useEmailEnabled } from '@/hooks/useEmailEnabled';
 import { api, parseApiError, type EnrolledApplicant } from '@/integrations/api/client';
 import { confirmDialog } from '@/lib/confirmDialog';
 import { downloadCsv } from '@/lib/csv';
@@ -24,6 +25,7 @@ const saveLinks = (people: EnrolledApplicant[]) =>
 const EnrollAll: React.FC<{ roundId: number; accepted: number }> = ({ roundId, accepted }) => {
   const queryClient = useQueryClient();
   const [count, setCount] = useState(0);
+  const emails = useEmailEnabled();
   const run = useMutation({
     mutationFn: async (): Promise<Outcome> => {
       const out: Outcome = { enrolled: [], failed: [] };
@@ -56,7 +58,7 @@ const EnrollAll: React.FC<{ roundId: number; accepted: number }> = ({ roundId, a
   const ask = async () => {
     const sure = await confirmDialog({
       title: accepted === 1 ? 'Enrol the accepted applicant?' : `Enrol all ${accepted} accepted applicants?`,
-      description: 'Each gets a student account. Keep this page open: at the end you get a file with their password links, which are shown only once.',
+      description: `Each gets a student account${emails ? ' and an email with a link to choose a password' : ''}. Keep this page open: at the end you get a file with their password links, which are shown only once.`,
       action: 'Enrol',
     });
     if (!sure) return;
@@ -77,7 +79,7 @@ const EnrollAll: React.FC<{ roundId: number; accepted: number }> = ({ roundId, a
         <MessageBar tone={incomplete ? 'warning' : 'success'} icon={incomplete ? <Warning20Regular /> : <CheckmarkCircle20Filled />}>
           <p>
             {result.enrolled.length === 1 ? '1 student enrolled.' : `${result.enrolled.length} students enrolled.`}
-            {result.enrolled.length > 0 && ' The file has the link with which each chooses a password.'}
+            {result.enrolled.length > 0 && ` The file has the link with which each chooses a password.${emails ? ' They also get one by email.' : ''}`}
             {result.stopped && ` It stopped early: ${result.stopped}`}
           </p>
           {result.failed.length > 0 && (

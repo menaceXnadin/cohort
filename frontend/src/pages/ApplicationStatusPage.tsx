@@ -20,7 +20,7 @@ const STATUS: Record<ApplicationStatus, { label: string; text: (a: OwnApplicatio
   accepted: { label: 'Accepted', text: (a) => `You have a place. The office will give you your student account. Classes start on ${longDate(a.starts_on)}.` },
   enrolled: {
     label: 'Enrolled',
-    text: (a) => `You are a student now. Your student ID is ${a.student_number}. Choose your password with the link from the office. Classes start on ${longDate(a.starts_on)}.`,
+    text: (a) => `You are a student now. Your student ID is ${a.student_number}. Choose your password with the link you were given. Classes start on ${longDate(a.starts_on)}.`,
   },
   rejected: { label: 'Not accepted', text: () => 'The university could not offer you a place.' },
   withdrawn: { label: 'Withdrawn', text: () => 'You withdrew this application. You can apply again while the round is open.' },

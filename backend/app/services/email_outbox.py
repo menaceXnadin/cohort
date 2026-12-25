@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from html import escape
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Sequence
 
 from sqlalchemy import delete, func, insert, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import app_now, utc_now
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.models import AdmissionRound, Application, EmailOutbox, Faculty, JobRun, User
+from app.core.sql_utils import in_ids
+from app.models import AdmissionRound, Application, EmailOutbox, Faculty, JobRun, PasswordResetToken, User, UserRole
 from app.models.notifications import EnhancedNotification
 from app.services import auth_sessions, guardian_news, university
 
@@ -32,7 +33,8 @@ logger = logging.getLogger(__name__)
 PASSWORD_RESET, PASSWORD_CHANGED, NOTIFICATION = "password_reset", "password_changed", "notification"
 APPLICATION_RECEIVED, APPLICATION_DECIDED = "application_received", "application_decided"
 GUARDIAN_SUMMARY = "guardian_summary"
-BULK = (NOTIFICATION, GUARDIAN_SUMMARY)  # may go to thousands; everything else goes first
+ACCOUNT_SETUP = "account_setup"
+BULK = (NOTIFICATION, GUARDIAN_SUMMARY, ACCOUNT_SETUP)  # may go to thousands; everything else goes first
 
 BATCH_SIZE = 20
 POLL_SECONDS = 10
@@ -99,6 +101,17 @@ async def enqueue_notification(db: AsyncSession, notification_id: int, recipient
     result = await db.execute(insert(EmailOutbox).from_select(
         ["kind", "user_id", "notification_id", "created_at", "next_attempt_at"], rows))
     return result.rowcount
+
+
+async def enqueue_setup_links(db: AsyncSession, user_ids: Sequence[int]) -> None:
+    """Queue a mail with a link to choose the first password; it replaces one that waits. The caller
+    commits, and has stored a set-up link for each account: without an open one nothing is sent."""
+    if not enabled() or not user_ids:
+        return
+    now, E = utc_now(), EmailOutbox
+    await db.execute(delete(E).where(in_ids(E.user_id, user_ids), E.kind == ACCOUNT_SETUP,
+                                     E.sent_at.is_(None), E.failed_at.is_(None)))
+    await db.execute(insert(E), [{"kind": ACCOUNT_SETUP, "user_id": i, "created_at": now, "next_attempt_at": now} for i in user_ids])
 
 
 async def enqueue_application(db: AsyncSession, kind: str, application_id: int) -> None:
@@ -197,6 +210,27 @@ async def _to_applicant(db: AsyncSession, job: Job) -> Optional[EmailMessage]:
     return compose(row, said[0], [said[1], *note, reference], see)
 
 
+async def _setup(db: AsyncSession, user: User) -> Optional[EmailMessage]:
+    """A link of its own, next to the one the office has; choosing a password ends both."""
+    T = PasswordResetToken
+    if (await db.execute(select(T.id).where(T.user_id == user.id, T.purpose == "setup", T.is_used.is_(False),
+                                            T.expires_at > utc_now()).limit(1))).first() is None:
+        return None  # the person already chose a password with the office's link
+    row, raw = auth_sessions.new_reset_token(user.id, "setup")
+    db.add(row)
+    await db.commit()  # the link must work before it is in someone's inbox
+    school = (await university.get(db))["name"]
+    what = ("With it you see the attendance, results and fees of your student."
+            if user.role == UserRole.guardian else "With it you see your classes, attendance, results and fees.")
+    return compose(user, "Your new account", [
+        f"{school or 'The university'} made an account for you in {settings.project_name}. {what}",
+        f"Choose your password with the link below. It works once, for {auth_sessions.SETUP_LINK_LIFETIME.days} days. "
+        f"Then sign in with {user.email}.",
+        "Don't pass this email on: whoever has the link can open your account. If you don't know why you got it, "
+        "don't use the link and tell the university.",
+    ], ("Choose your password", auth_sessions.reset_url(raw)))
+
+
 async def _build(db: AsyncSession, job: Job) -> Optional[EmailMessage]:
     """The mail for a queued row, or ``None`` when it is no longer wanted."""
     if job.application_id is not None:
@@ -214,6 +248,8 @@ async def _build(db: AsyncSession, job: Job) -> Optional[EmailMessage]:
             "It works once, for one hour.",
             "If it wasn't you, ignore this email. Your password stays the same.",
         ], ("Choose a new password", f"{settings.frontend_base_url.rstrip('/')}/reset-password?token={raw}"))
+    if job.kind == ACCOUNT_SETUP:
+        return await _setup(db, user)
     if job.kind == PASSWORD_CHANGED:
         return compose(user, "Your password was changed", [
             "The password of your account was just changed, and other devices were signed out.",
