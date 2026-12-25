@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-25, after student photos were added (`i20270102_student_photos`).
+Last updated 2026-12-25, after assignments were added (`j20270103_assignments`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -28,7 +28,8 @@ Last updated 2026-12-25, after student photos were added (`i20270102_student_pho
 - **Student users without a profile.** 41 local users with role `student` have no `students` row. They can log in but every student endpoint returns 404. This is a data problem, not fixed by a migration.
 
 ## Backend
-- **Backups leave out uploaded files.** Course materials in `UPLOAD_DIR` must be copied separately ([deployment.md](deployment.md#backups)). Uploads aren't scanned for viruses.
+- **Backups leave out uploaded files.** Course materials and assignment files in `UPLOAD_DIR` must be copied separately ([deployment.md](deployment.md#backups)). Uploads aren't scanned for viruses.
+- **Assignments.** Marks aren't copied to result sheets. There is no plagiarism check, and program source files must be handed in as a zip. An assignment prepared before the term starts is never announced; students just see it from the first day.
 - **The server setup has only run on a local computer.** `deploy/` was tested there with a local certificate; a public certificate, real load and an outside monitor are untested. See [deployment.md](deployment.md#before-real-students-use-it).
 - **Email is off and never tested against a real mail provider.** The queue and worker are tested with a fake server. Before turning it on, set the SMTP settings and `FRONTEND_BASE_URL`, then try "Forgot password" with your own account. Teachers' class messages are not emailed.
 - **A new term has no classes until it gets a timetable.** Copy one in Schedules before the term starts. The admin dashboard reminds from 30 days before, and names faculties without classes, but it doesn't notice a single semester that was left out.

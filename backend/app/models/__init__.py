@@ -37,6 +37,7 @@ from .results import ResultSheet, StudentResult, SubjectRetake
 from .exams import Exam, ExamDecision, ExamRoom, ExamRoomBooking, ExamSeat
 from .leave import LeaveRequest
 from .materials import CourseMaterial
+from .assignments import Assignment, AssignmentMark, AssignmentSubmission, SubmissionFile
 
 # Face verification (docs/system/face-verification.md)
 from .face import (

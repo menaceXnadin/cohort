@@ -669,27 +669,103 @@ export interface CourseMaterial {
   created_by: string | null;
 }
 
-export interface MaterialClass extends ResultClassRef {
-  faculty_name: string;
-  subject_name: string;
-  subject_code: string;
-  materials: number;
-  teachers: string[];
+/** `GET /materials/classes`, `GET /assignments/classes`: `K` names what is counted per class. */
+export interface ClassPage<K extends string> {
+  term_id: number | null;
+  terms: { id: number; name: string }[];
+  total: number;
+  classes: (ResultClassRef & { faculty_name: string; subject_name: string; subject_code: string; teachers: string[] } & Record<K, number>)[];
 }
 
-/** `GET /materials?term_id&faculty_id&semester&subject_id` (staff). */
-export interface ClassMaterials extends ResultClassRef {
+/** A class as its teachers and admins see it, with what may be uploaded to it. */
+export interface ClassHeader extends ResultClassRef {
   term_name: string;
   faculty_name: string;
   subject_name: string;
   subject_code: string;
   can_edit: boolean;
-  /** Set while the term hasn't started: students see the materials from this day. */
+  /** Set while the term hasn't started: students see what is in it from this day. */
   visible_from: string | null;
   file_types: string[];
   max_file_size: number;
+}
+
+/** `GET /materials?term_id&faculty_id&semester&subject_id` (staff). */
+export interface ClassMaterials extends ClassHeader {
   materials: CourseMaterial[];
 }
+
+export interface Assignment {
+  id: number;
+  title: string;
+  instructions: string | null;
+  /** University time with its offset, e.g. `2026-12-08T17:00:00+05:45`. Show it with `assignments/format.ts`. */
+  due_at: string;
+  is_past_due: boolean;
+  allow_late: boolean;
+  /** Null: feedback only. */
+  max_marks: number | null;
+  file_name: string | null;
+  size_bytes: number | null;
+}
+
+export interface AssignmentMark {
+  marks: number | null;
+  feedback: string | null;
+  marked_at: string;
+}
+
+export interface AssignmentWork {
+  submitted_at: string;
+  late: boolean;
+  text: string | null;
+  files: { id: number; file_name: string; size_bytes: number }[];
+}
+
+/** `GET /assignments?term_id&faculty_id&semester&subject_id` (staff). */
+export interface ClassAssignments extends ClassHeader {
+  term_start: string;
+  term_end: string;
+  students: number;
+  assignments: (Assignment & { handed_in: number; marked: number; to_mark: number })[];
+}
+
+export interface StudentSubmission {
+  student_id: number;
+  student_number: string;
+  name: string;
+  submitted_at: string | null;
+  late: boolean;
+  files: number;
+  mark: AssignmentMark | null;
+}
+
+/** `GET /assignments/{id}/submissions` (staff): everyone in the class. */
+export interface AssignmentSubmissions extends ClassHeader {
+  assignment: Assignment;
+  students: StudentSubmission[];
+}
+
+export interface MyAssignment extends Assignment {
+  submission: AssignmentWork | null;
+  mark: AssignmentMark | null;
+  can_hand_in: boolean;
+  closed_reason: string | null;
+}
+
+/** `GET /assignments/me`: the student's subjects of a term. */
+export interface MyAssignments {
+  term_id: number | null;
+  terms: { id: number; name: string }[];
+  file_types: string[];
+  /** For all files of one hand-in together. */
+  max_file_size: number;
+  max_files: number;
+  subjects: (ResultClassRef & { subject_name: string; subject_code: string; retake: boolean; assignments: MyAssignment[] })[];
+}
+
+/** What a teacher decides about an assignment. `due_at` is university time, `YYYY-MM-DDTHH:MM`. */
+export type AssignmentTerms = Pick<Assignment, 'title' | 'instructions' | 'due_at' | 'allow_late' | 'max_marks'>;
 
 /** `GET /materials/me`: the student's subjects of a term. */
 export interface MyMaterials {
@@ -1305,6 +1381,22 @@ const toStudent = (student: Record<string, unknown>): Student => {
     removed: user.is_active === false,
     face_enrollment_status: (student.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
   };
+};
+
+const definedParams = (values: Record<string, string | number | undefined>) => {
+  const params = new URLSearchParams();
+  Object.entries(values).forEach(([name, value]) => value !== undefined && params.set(name, String(value)));
+  return params;
+};
+
+/** A multipart body with the class and the values that aren't null. */
+const classForm = ({ term_id, faculty_id, semester, subject_id }: ResultClassRef, values: object, file: File | null) => {
+  const form = new FormData();
+  Object.entries({ term_id, faculty_id, semester, subject_id, ...values }).forEach(
+    ([name, value]) => value !== null && form.set(name, String(value)),
+  );
+  if (file) form.set('file', file);
+  return form;
 };
 
 const withQuery = (path: string, params: URLSearchParams) => {
@@ -2350,32 +2442,53 @@ export const api = {
 
   /** Files and links teachers share with a class. */
   materials: {
-    getClasses: async (
-      params: Record<string, string | number | undefined>,
-    ): Promise<{ term_id: number | null; terms: { id: number; name: string }[]; total: number; classes: MaterialClass[] }> => {
-      const query = new URLSearchParams();
-      Object.entries(params).forEach(([name, value]) => value !== undefined && query.set(name, String(value)));
-      return apiRequest(`/materials/classes?${query}`);
-    },
+    getClasses: async (params: Record<string, string | number | undefined>): Promise<ClassPage<'materials'>> =>
+      apiRequest(withQuery('/materials/classes', definedParams(params))),
     getClass: async (c: ResultClassRef): Promise<ClassMaterials> =>
       apiRequest(`/materials?term_id=${c.term_id}&faculty_id=${c.faculty_id}&semester=${c.semester}&subject_id=${c.subject_id}`),
     getMine: async (termId?: string): Promise<MyMaterials> => apiRequest(`/materials/me${termId ? `?term_id=${termId}` : ''}`),
     /** Shares `file`, or the link in `texts.url` when there is no file. */
     add: async (
       target: ResultClassRef, texts: { title: string; description: string; url: string | null }, file: File | null,
-    ): Promise<{ id: number }> => {
-      const form = new FormData();
-      const { term_id, faculty_id, semester, subject_id } = target;
-      Object.entries({ term_id, faculty_id, semester, subject_id, ...texts }).forEach(
-        ([name, value]) => value !== null && form.set(name, String(value)),
-      );
-      if (file) form.set('file', file);
-      return apiRequest('/materials', { method: 'POST', body: form });
-    },
+    ): Promise<{ id: number }> => apiRequest('/materials', { method: 'POST', body: classForm(target, texts, file) }),
     change: async (id: number, texts: { title: string; description: string; url: string | null }): Promise<void> =>
       apiRequest(`/materials/${id}`, { method: 'PUT', body: JSON.stringify(texts) }),
     remove: async (id: number): Promise<void> => apiRequest(`/materials/${id}`, { method: 'DELETE' }),
     download: async (id: number): Promise<Blob> => apiRequest(`/materials/${id}/file`, { asBlob: true }),
+  },
+
+  // Work a teacher sets for a class, what students hand in, and marks
+  assignments: {
+    getClasses: async (params: Record<string, string | number | undefined>): Promise<ClassPage<'assignments'>> =>
+      apiRequest(withQuery('/assignments/classes', definedParams(params))),
+    getClass: async (c: ResultClassRef): Promise<ClassAssignments> =>
+      apiRequest(`/assignments?term_id=${c.term_id}&faculty_id=${c.faculty_id}&semester=${c.semester}&subject_id=${c.subject_id}`),
+    add: async (target: ResultClassRef, terms: AssignmentTerms, file: File | null): Promise<{ id: number }> =>
+      apiRequest('/assignments', { method: 'POST', body: classForm(target, terms, file) }),
+    change: async (id: number, terms: AssignmentTerms): Promise<void> =>
+      apiRequest(`/assignments/${id}`, { method: 'PUT', body: JSON.stringify(terms) }),
+    remove: async (id: number): Promise<void> => apiRequest(`/assignments/${id}`, { method: 'DELETE' }),
+    getSubmissions: async (id: number): Promise<AssignmentSubmissions> => apiRequest(`/assignments/${id}/submissions`),
+    getWork: async (id: number, studentId: number): Promise<{ submission: AssignmentWork | null; mark: AssignmentMark | null }> =>
+      apiRequest(`/assignments/${id}/submissions/${studentId}`),
+    /** `seen_submitted_at`: the `submitted_at` of the work on screen; refused when the student handed in again since. */
+    mark: async (
+      id: number, studentId: number, data: { marks: number | null; feedback: string; seen_submitted_at: string | null },
+    ): Promise<void> => apiRequest(`/assignments/${id}/submissions/${studentId}/mark`, { method: 'PUT', body: JSON.stringify(data) }),
+    /** Takes the mark back, so the student can hand in again. */
+    unmark: async (id: number, studentId: number): Promise<void> =>
+      apiRequest(`/assignments/${id}/submissions/${studentId}/mark`, { method: 'DELETE' }),
+    getMine: async (termId?: string): Promise<MyAssignments> => apiRequest(`/assignments/me${termId ? `?term_id=${termId}` : ''}`),
+    /** Replaces what was handed in before; `keep` are the ids of earlier files that stay. */
+    handIn: async (id: number, work: { text: string; keep: number[]; files: File[] }): Promise<void> => {
+      const form = new FormData();
+      form.set('text', work.text);
+      work.keep.forEach((fileId) => form.append('keep', String(fileId)));
+      work.files.forEach((file) => form.append('files', file));
+      return apiRequest(`/assignments/${id}/submission`, { method: 'POST', body: form });
+    },
+    downloadTask: async (id: number): Promise<Blob> => apiRequest(`/assignments/${id}/file`, { asBlob: true }),
+    downloadWork: async (fileId: number): Promise<Blob> => apiRequest(`/assignments/files/${fileId}`, { asBlob: true }),
   },
 
   /** Exam timetable, rooms, seats and who may sit. */

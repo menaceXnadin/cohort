@@ -20,6 +20,8 @@ Where the code implements each part:
 | Leave requests | `backend/app/services/leave.py` |
 | Exams (timetable, rooms, seats, who may sit) | `backend/app/services/exams.py` |
 | Course materials | `backend/app/services/materials.py` |
+| Assignments, handed-in work and its marks | `backend/app/services/assignments.py` |
+| What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
 Routes must call these services. They must not re-implement any of these rules.
@@ -312,3 +314,13 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Links** must be full `http` or `https` addresses.
 - At most 200 materials per class. Nobody is notified of new ones. Changes are in the change log.
 - A subject or faculty with materials can't be deleted.
+
+## 12. Assignments (`assignments`)
+- **An assignment is set for one class** (term, faculty, semester, subject). `services/assignments.py` is the only writer of the `assignment*` tables and of the files in `UPLOAD_DIR/assignments`. Who may set, change and mark, which students see it and which file types are allowed: the same as for materials (§11, `class_content.py`).
+- **Due time** is campus time, in the future when it is set or changed, and within the term. The due minute itself still counts. With `allow_late`, work is accepted until the term ends and shown as late; without it, it is refused after the due time.
+- **Marks:** `max_marks` up to 1,000, or none for feedback only. It can't be changed so that a mark already given no longer fits. Marks here are separate from result sheets (§10); nothing is copied.
+- **Handing in:** a text (at most 20,000 characters), up to 5 files (together at most `MAX_FILE_SIZE`), or both. Handing in again replaces the earlier work and its time, so it can become late. It is refused before the term starts, after it ends and once the work is marked.
+- **Marking:** the student sees marks and feedback at once, and the work is locked. "Take the mark back" removes them and opens it again. Work that wasn't handed in here (on paper) can be marked too. If the student handed in again after the teacher opened the work, the mark is refused (`submission_changed`).
+- **Notifications:** the class and those retaking the subject are told about a new assignment and a changed due time, and a student about the first mark. Nothing is sent for a term that hasn't started, or for a corrected mark.
+- At most 100 assignments per class. One with handed-in work or marks can't be deleted, and neither can its subject or faculty.
+- Assignments and marks are in the change log; what students hand in is not.

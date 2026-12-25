@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from app.services import audit_log
 from typing import List, Optional
 from app.core.database import get_db, get_sync_db
-from app.models import Subject, Faculty, AttendanceRecord, ClassSchedule, Mark, AcademicEvent, CourseMaterial, Exam, ResultSheet
+from app.models import Subject, Faculty, AttendanceRecord, ClassSchedule, Mark, AcademicEvent, Assignment, CourseMaterial, Exam, ResultSheet
 from app.schemas import SubjectCreate, Subject as SubjectSchema
 from app.api.dependencies import get_current_user, require_debug_admin, require_permission
 from app.core import permissions
@@ -177,6 +177,7 @@ async def delete_subject(
         "result_sheets": await _count(ResultSheet, ResultSheet.subject_id),
         "exams": await _count(Exam, Exam.subject_id),
         "course_materials": await _count(CourseMaterial, CourseMaterial.subject_id),
+        "assignments": await _count(Assignment, Assignment.subject_id),
         "academic_events": await _count(AcademicEvent, AcademicEvent.subject_id),
     }
     if any(references.values()):

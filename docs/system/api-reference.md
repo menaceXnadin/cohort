@@ -248,6 +248,25 @@ Rules: domain-rules.md §11. A class is `term_id, faculty_id, semester, subject_
 | GET | /materials/me | student | `term_id` (default: the newest with a class). `{term_id, terms, subjects: [{…class, subject_name, subject_code, retake, materials}]}` |
 | GET | /materials/{material_id}/file | the class's students, its teachers, admins | The file as a download. 404 `material_not_found` (also for other students), `file_missing`; 409 `not_a_file` |
 
+### 2.4f Assignments — `routes/assignments.py` — `api.assignments`
+Rules: domain-rules.md §12. An assignment is `{id, title, instructions, due_at, is_past_due, allow_late, max_marks, file_name, size_bytes}`. Times are returned in campus time with its offset; `due_at` is sent as `YYYY-MM-DDTHH:MM` (campus time). A mark is `{marks, feedback, marked_at}`, a submission `{submitted_at, late, text, files: [{id, file_name, size_bytes}]}`. "Class staff" are its teachers and admins with `manage_academics`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /assignments/classes | staff | Like `/materials/classes`, with `assignments: n` |
+| GET | /assignments | staff (class) | The class in the query. `{…class, names, can_edit, visible_from, file_types, max_file_size, term_start, term_end, students, assignments: [{…assignment, handed_in, marked, to_mark}]}` |
+| POST | /assignments | class staff | Multipart form: the class, `title`, `instructions?`, `due_at`, `allow_late`, `max_marks?`, `file?` → `{id}`. 409 `term_closed`, `too_many_assignments`; 413 `file_too_large`; 422 `due_in_the_past`, `due_outside_term`, `invalid_title`, `invalid_max_marks`, `file_type_not_allowed`, `empty_file` |
+| PUT | /assignments/{assignment_id} | class staff | `{title, instructions, due_at, allow_late, max_marks}`; the file can't be replaced. 409 `already_marked` |
+| DELETE | /assignments/{assignment_id} | class staff | 409 `has_submissions` |
+| GET | /assignments/{assignment_id}/submissions | staff (class) | The class, `assignment` and `students: [{student_id, student_number, name, submitted_at, late, files: n, mark}]` |
+| GET | /assignments/{assignment_id}/submissions/{student_id} | staff (class) | `{submission, mark}`, each may be `null` |
+| PUT | /assignments/{assignment_id}/submissions/{student_id}/mark | class staff | `{marks, feedback, seen_submitted_at}` (the `submitted_at` on screen). 409 `submission_changed`, `term_not_started`; 422 `invalid_marks`; 404 `student_not_in_class` |
+| DELETE | same | class staff | Take the mark back. 404 `not_marked` |
+| GET | /assignments/me | student | `term_id` (default: the newest with a class). `{term_id, terms, file_types, max_file_size, max_files, subjects: [{…class, subject_name, subject_code, retake, assignments: [{…assignment, submission, mark, can_hand_in, closed_reason}]}]}` |
+| POST | /assignments/{assignment_id}/submission | student of the class | Multipart form: `text`, `files` (repeated), `keep` (repeated: ids of earlier files to keep). Replaces earlier work. Refused with `too_late`, `already_marked`, `term_not_started`, `term_closed`, `nothing_to_hand_in`, `too_many_files`, `file_too_large`, `text_too_long` |
+| GET | /assignments/{assignment_id}/file | the class's students and staff | The task's file as a download. 404 `assignment_not_found`, `no_file`, `file_missing` |
+| GET | /assignments/files/{file_id} | the student who handed it in, class staff | A handed-in file. 404 `file_not_found` (also for other students), `file_missing` |
+
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |
 |---|---|---|---|

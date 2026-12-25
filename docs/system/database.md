@@ -68,6 +68,14 @@ erDiagram
   semester_configurations ||--o{ course_materials : "term_id RESTRICT"
   faculties ||--o{ course_materials : "RESTRICT"
   subjects ||--o{ course_materials : "RESTRICT"
+  semester_configurations ||--o{ assignments : "term_id RESTRICT"
+  faculties ||--o{ assignments : "RESTRICT"
+  subjects ||--o{ assignments : "RESTRICT"
+  assignments ||--o{ assignment_submissions : "RESTRICT"
+  students ||--o{ assignment_submissions : "RESTRICT"
+  assignment_submissions ||--o{ assignment_submission_files : "CASCADE"
+  assignments ||--o{ assignment_marks : "RESTRICT"
+  students ||--o{ assignment_marks : "RESTRICT"
   students |o--o{ leave_requests : "RESTRICT"
   teachers |o--o{ leave_requests : "RESTRICT"
   leave_requests |o--o{ attendance_records : "RESTRICT"
@@ -259,6 +267,13 @@ Written only by `services/exams.py` (domain-rules.md §10b). Changes lock the te
 ### course_materials
 Written only by `services/materials.py` (domain-rules.md §11). `term_id`, `faculty_id`, `subject_id` (RESTRICT, NN), `semester` (NN), `title` (varchar(200) NN), `description`; `url`, or `file_name`, `stored_name` (random name in `UPLOAD_DIR/materials/<first 2 characters>/`) and `size_bytes` (CHECK: a link or a complete file, never both). `created_by` -> users (SET NULL), `created_at`, `updated_at`. Indexes on the class and on `subject_id`.
 
+### Assignments
+Written only by `services/assignments.py` (domain-rules.md §12), migration `j20270103_assignments`.
+- **assignments:** the class (`term_id`, `faculty_id`, `subject_id` RESTRICT, `semester`; NN), `title` (varchar(200) NN), `instructions`, `due_at` (timestamptz NN), `allow_late` (NN), `max_marks` (numeric(6,2), CHECK > 0, NULL = feedback only), `file_name`, `stored_name`, `size_bytes` (CHECK: all or none), `created_by` -> users (SET NULL), `created_at`, `updated_at`.
+- **assignment_submissions:** `assignment_id`, `student_id` (RESTRICT), unique together; `text`, `submitted_at` (NN). Whether it is late is worked out from `due_at`.
+- **assignment_submission_files:** `submission_id` (CASCADE), `file_name`, `stored_name`, `size_bytes` (NN). The files are in `UPLOAD_DIR/assignments/<first 2 characters>/`.
+- **assignment_marks:** `assignment_id`, `student_id` (RESTRICT), unique together; `marks` (CHECK >= 0, NULL = feedback only), `feedback`, `marked_by` -> users (SET NULL), `marked_at` (NN). No submission is needed, for work on paper.
+
 ### Leave
 - **leave_requests:** written only by `services/leave.py` (domain-rules.md §5b).
   - `student_id` or `teacher_id` (RESTRICT; CHECK: exactly one), `leave_type` (CHECK: sick, family, official, other), `start_date`, `end_date` (NN, CHECK end >= start), `reason` (NN), `status` (CHECK: pending, approved, rejected, cancelled), `requested_at`.
@@ -427,7 +442,7 @@ The local DB holds dummy data, so it needs no backup. Run `python -m app.cli bac
 
 ### The chain
 
-- There is a single head, `i20270102_student_photos` (`student_photos`, `students.photo_at`), which revises `h20270101_face_test` (allows `test` as a face attempt purpose), which revises `g20261231_course_materials` (`course_materials`), which revises `f20261230_setup_links` (`password_reset_tokens.purpose`), which revises `e20261229_leave` (`leave_requests` and `attendance_records.leave_request_id`; admins with `manage_attendance` got `manage_leave`), which revises `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `j20270103_assignments` (the four assignment tables), which revises `i20270102_student_photos` (`student_photos`, `students.photo_at`), which revises `h20270101_face_test` (allows `test` as a face attempt purpose), which revises `g20261231_course_materials` (`course_materials`), which revises `f20261230_setup_links` (`password_reset_tokens.purpose`), which revises `e20261229_leave` (`leave_requests` and `attendance_records.leave_request_id`; admins with `manage_attendance` got `manage_leave`), which revises `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

@@ -19,7 +19,7 @@ MANAGE_ADMINS = "manage_admins"
 PERMISSIONS: dict[str, str] = {
     MANAGE_STUDENTS: "manage students",
     MANAGE_TEACHERS: "manage teachers",
-    MANAGE_ACADEMICS: "manage faculties, subjects, timetables, terms, the calendar or course materials",
+    MANAGE_ACADEMICS: "manage faculties, subjects, timetables, terms, the calendar, course materials or assignments",
     MANAGE_ATTENDANCE: "change attendance or class sessions",
     MANAGE_LEAVE: "see or decide on leave requests",
     MANAGE_RESULTS: "publish results or change grading rules",

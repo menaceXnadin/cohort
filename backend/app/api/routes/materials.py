@@ -2,20 +2,20 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.class_content import class_key, class_viewer, download_response
 from app.api.dependencies import (
-    admin_permissions, get_current_student, get_current_user, get_student_for_user, get_teacher_for_user, has_role,
+    get_current_student, get_current_user, get_student_for_user, has_role,
     require_staff, require_teacher_or_admin,
 )
 from app.core import permissions
 from app.core.database import get_db
 from app.models import Student, User
-from app.services import materials
+from app.services import class_content, materials
 from app.services.domain_errors import DomainError
-from app.services.results import ClassKey, Viewer
+from app.services.results import ClassKey
 
 router = APIRouter(prefix="/materials", tags=["materials"])
 
@@ -29,17 +29,6 @@ class MaterialRequest(BaseModel):
     url: Optional[str] = Field(None, max_length=materials.MAX_URL + 1)
 
 
-def _class_key(term_id: int, faculty_id: int, semester: int = Query(ge=1, le=8), subject_id: int = Query()) -> ClassKey:
-    return ClassKey(term_id, faculty_id, semester, subject_id)
-
-
-async def _viewer(db: AsyncSession, user: User) -> Viewer:
-    if has_role(user, "admin"):
-        return Viewer(user.id, None, True, permissions.MANAGE_ACADEMICS in await admin_permissions(db, user))
-    teacher = await get_teacher_for_user(db, user)
-    return Viewer(user.id, teacher.id if teacher else None, False, False)
-
-
 @router.get("/classes")
 async def list_classes(
     term_id: Optional[int] = None,
@@ -51,7 +40,7 @@ async def list_classes(
     db: AsyncSession = Depends(get_db),
 ):
     """Classes of a term with how many materials they have (teachers: their own)."""
-    return await materials.list_classes(db, await _viewer(db, user), term_id=term_id, faculty_id=faculty_id,
+    return await materials.list_classes(db, await class_viewer(db, user), term_id=term_id, faculty_id=faculty_id,
                                         semester=semester, skip=skip, limit=limit)
 
 
@@ -63,10 +52,10 @@ async def my_materials(term_id: Optional[int] = None, student: Student = Depends
 
 
 @router.get("")
-async def get_class(key: ClassKey = Depends(_class_key), user: User = Depends(require_teacher_or_admin),
+async def get_class(key: ClassKey = Depends(class_key), user: User = Depends(require_teacher_or_admin),
                     db: AsyncSession = Depends(get_db)):
     try:
-        return await materials.class_view(db, key, await _viewer(db, user))
+        return await materials.class_view(db, key, await class_viewer(db, user))
     except DomainError as err:
         raise err.to_http_exception()
 
@@ -87,16 +76,16 @@ async def add_material(
     """Share a file, or a link when there is no file."""
     key, stored = ClassKey(term_id, faculty_id, semester, subject_id), None
     try:
-        viewer = await _viewer(db, user)
+        viewer = await class_viewer(db, user)
         await materials.check_can_add(db, key, viewer)
         if file is not None:
-            stored = await materials.store_file(file.filename, file.file, file.size or 0)
+            stored = await class_content.store_file(materials.FOLDER, file.filename, file.file, file.size or 0)
         material = materials.new_material(db, key, viewer, title=title, description=description, url=url, file=stored)
         await db.commit()
         return {"id": material.id}
     except BaseException as err:
         await db.rollback()
-        await materials.delete_file(stored and stored["stored_name"])
+        await class_content.delete_file(materials.FOLDER, stored and stored["stored_name"])
         if isinstance(err, DomainError):
             raise err.to_http_exception()
         raise
@@ -106,7 +95,7 @@ async def add_material(
 async def change_material(material_id: int, data: MaterialRequest, user: User = Depends(edit_materials),
                           db: AsyncSession = Depends(get_db)):
     try:
-        await materials.change(db, material_id, await _viewer(db, user), title=data.title, description=data.description,
+        await materials.change(db, material_id, await class_viewer(db, user), title=data.title, description=data.description,
                                url=data.url)
         await db.commit()
     except DomainError as err:
@@ -119,18 +108,18 @@ async def change_material(material_id: int, data: MaterialRequest, user: User = 
 async def delete_material(material_id: int, user: User = Depends(edit_materials), db: AsyncSession = Depends(get_db)):
     """Delete a material and its file."""
     try:
-        stored_name = await materials.remove(db, material_id, await _viewer(db, user))
+        stored_name = await materials.remove(db, material_id, await class_viewer(db, user))
         await db.commit()
     except DomainError as err:
         await db.rollback()
         raise err.to_http_exception()
-    await materials.delete_file(stored_name)
+    await class_content.delete_file(materials.FOLDER, stored_name)
     return {"message": "Material deleted"}
 
 
 @router.get("/{material_id}/file")
 async def download(material_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """The file, for the class's students and staff. Always a download: browsers never run or show it."""
+    """The file, for the class's students and staff. See ``download_response``."""
     try:
         if has_role(user, "student"):
             student = await get_student_for_user(db, user)
@@ -138,9 +127,8 @@ async def download(material_id: int, user: User = Depends(get_current_user), db:
                 raise DomainError("material_not_found", "This material no longer exists", http_status=404)
             path, name = await materials.file_for(db, material_id, viewer=None, student=student)
         else:
-            path, name = await materials.file_for(db, material_id, viewer=await _viewer(db, user), student=None)
+            path, name = await materials.file_for(db, material_id, viewer=await class_viewer(db, user), student=None)
     except DomainError as err:
         raise err.to_http_exception()
     await db.commit()  # a slow download must not hold a database connection
-    return FileResponse(path, filename=name, media_type="application/octet-stream",
-                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
+    return download_response(path, name)
