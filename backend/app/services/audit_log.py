@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from app.models import (
-    AcademicEvent, Admin, Assignment, AssignmentMark, AttendanceThreshold, ClassSchedule, CourseMaterial, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty, Fee, FeeCharge, FeePayment,
+    AcademicEvent, Admin, AdmissionPlace, AdmissionRound, Application, Assignment, AssignmentMark, AttendanceThreshold, ClassSchedule, CourseMaterial, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty, Fee, FeeCharge, FeePayment,
     GuardianLink, ResultSheet, SemesterConfiguration,
     Student, StudentResult, Subject, SubjectRetake, SystemSetting, Teacher, User,
 )
@@ -87,6 +87,10 @@ TRACKED: dict[type, Tracked] = {
     FeeCharge: Tracked("fee_charge", "fee entry", lambda r: r.get("audit_name")),
     FeePayment: Tracked("fee_payment", "payment", lambda r: f"receipt {r.get('audit_name')}"),
     GuardianLink: Tracked("guardian_link", "guardian", lambda r: r.get("audit_name")),
+    AdmissionRound: Tracked("admission_round", "admission round", lambda r: r.get("name")),
+    AdmissionPlace: Tracked("admission_place", "places for", lambda r: r.get("audit_name")),
+    # Applying isn't logged; what happens to the application is.
+    Application: Tracked("application", "application of", lambda r: r.get("audit_name")),
     AttendanceThreshold: Tracked("attendance_threshold", "attendance band", lambda r: r.get("label") or r.get("name")),
 }
 ENTITY_TYPES = tuple(t.entity_type for t in TRACKED.values())

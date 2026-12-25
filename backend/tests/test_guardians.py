@@ -26,6 +26,7 @@ OPEN_TO_GUARDIANS = {
 PUBLIC_READS = PUBLIC_READ_ROUTES | {
     ("GET", "/"), ("GET", "/api/faculties/"), ("GET", "/api/face-recognition/service-status"),
     ("GET", "/api/admin/academic-calendar/current"), ("GET", "/api/admin/academic-calendar/defaults"),
+    ("GET", "/api/admissions/open"),
 }
 SITA = {"full_name": "Sita Rai", "email": "sita@example.com", "relation": "mother"}
 PASSWORD = "a-new-password-1"

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckmarkCircle20Filled, Copy16Regular } from '@fluentui/react-icons';
+import { CheckmarkCircle20Filled } from '@fluentui/react-icons';
 import { MessageBar } from '@/components/attendance-admin/shared';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { SelectField } from '@/components/fluent/fields';
@@ -12,40 +12,19 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import { api, parseApiError, type Guardian, type GuardianRelation, type GuardianSetup } from '@/integrations/api/client';
 import { confirmDialog } from '@/lib/confirmDialog';
+import SetupLink from './SetupLink';
 import { RELATIONS, RELATION_OPTIONS } from './relations';
 
 const NOBODY = { full_name: '', email: '', relation: '' as GuardianRelation | '' };
 
-const SetupLink: React.FC<{ name: string; setup: GuardianSetup }> = ({ name, setup }) => {
-  const { toast } = useToast();
-  if (!setup.setup_url) {
-    return (
-      <MessageBar tone="success" icon={<CheckmarkCircle20Filled />}>
-        {name} was added and signs in with the account they already have.
-      </MessageBar>
-    );
-  }
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(setup.setup_url ?? '');
-      toast({ title: 'Link copied' });
-    } catch {
-      toast({ title: "Couldn't copy the link", description: 'Select it and copy it yourself.', variant: 'destructive' });
-    }
-  };
-  return (
+const Added: React.FC<{ name: string; setup: GuardianSetup }> = ({ name, setup }) =>
+  setup.setup_url ? (
+    <SetupLink name={name} url={setup.setup_url} expiresAt={setup.link_expires_at} />
+  ) : (
     <MessageBar tone="success" icon={<CheckmarkCircle20Filled />}>
-      <p>
-        Give this link to {name}, and to nobody else. They choose their password with it
-        {setup.link_expires_at && ` until ${new Date(setup.link_expires_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`}. It is shown only now.
-      </p>
-      <div className="mt-2 flex gap-2">
-        <Input readOnly aria-label="Link to choose a password" value={setup.setup_url} onFocus={(e) => e.target.select()} />
-        <Button variant="outline" onClick={() => void copy()}><Copy16Regular aria-hidden /> Copy</Button>
-      </div>
+      {name} was added and signs in with the account they already have.
     </MessageBar>
   );
-};
 
 interface GuardiansDialogProps {
   student: { id: number; name: string };
@@ -140,7 +119,7 @@ const GuardiansDialog: React.FC<GuardiansDialogProps> = ({ student, canChange, o
             ))}
           </ul>
         )}
-        {made && <SetupLink name={made.name} setup={made.setup} />}
+        {made && <Added name={made.name} setup={made.setup} />}
         {canChange && (
           <form
             className="space-y-4 border-t border-border-subtle pt-4"

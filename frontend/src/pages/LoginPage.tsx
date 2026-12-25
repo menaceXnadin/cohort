@@ -179,7 +179,8 @@ const LoginPage = () => {
           <div className="flex w-full items-center gap-3 rounded-lg bg-surface-default px-8 py-3 shadow sm:px-11">
             <Key20Regular className="shrink-0 text-text-secondary" aria-hidden />
             <p className="text-body text-text-secondary">
-              Need access? Contact the department system administrator.
+              Need access? Contact the department system administrator. New here?{' '}
+              <Link to="/apply" className="text-brand-foreground hover:text-brand-foreground-hover hover:underline">Apply to study</Link>.
             </p>
           </div>
         </div>

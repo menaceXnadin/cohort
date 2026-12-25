@@ -19,8 +19,11 @@ RECENT_DAYS = 60  # two promotions of a faculty closer than this are probably a 
 
 
 def in_faculty(faculty_id: int) -> list:
-    """Students a promotion looks at (needs ``JOIN users``): active and not graduated."""
-    return [Student.faculty_id == faculty_id, func.coalesce(User.is_active, True).is_(True), studying_on(app_today())]
+    """Students a promotion looks at (needs ``JOIN users``): active, not graduated, and
+    already studying (an applicant is enrolled before their studies start)."""
+    today = app_today()
+    return [Student.faculty_id == faculty_id, func.coalesce(User.is_active, True).is_(True), studying_on(today),
+            or_(Student.enrolled_on.is_(None), Student.enrolled_on <= today)]
 
 
 async def _faculty(db, faculty_id: int, *, lock: bool = False) -> Faculty:

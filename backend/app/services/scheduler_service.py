@@ -20,7 +20,7 @@ from typing import Optional
 from app.core.clock import app_now
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.services import auth_sessions, email_outbox, report_cache
+from app.services import admissions, auth_sessions, email_outbox, report_cache
 from app.services.auto_absent_service import auto_absent_service
 
 logger = logging.getLogger(__name__)
@@ -127,11 +127,12 @@ class SchedulerService:
             logger.exception("Error running auto-absent task")
 
     async def _purge_old_rows(self) -> None:
-        """Delete old login failures, ended sign-in sessions and finished emails."""
+        """Delete old login failures, ended sign-in sessions, finished emails and applicants' addresses."""
         try:
             async with AsyncSessionLocal() as db:
                 await auth_sessions.purge_expired(db)
                 await email_outbox.purge(db)
+                await admissions.purge(db)
         except Exception:
             logger.exception("Error purging old rows")
 

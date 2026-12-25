@@ -4,6 +4,7 @@ Every admin can read the whole admin portal; permissions limit writes, plus read
 administrators and the change log. Enforced by ``require_permission`` in ``app.api.dependencies``.
 """
 MANAGE_STUDENTS = "manage_students"
+MANAGE_ADMISSIONS = "manage_admissions"
 MANAGE_TEACHERS = "manage_teachers"
 MANAGE_ACADEMICS = "manage_academics"
 MANAGE_ATTENDANCE = "manage_attendance"
@@ -19,6 +20,7 @@ MANAGE_ADMINS = "manage_admins"
 #: name -> what it allows, worded to follow "You don't have permission to".
 PERMISSIONS: dict[str, str] = {
     MANAGE_STUDENTS: "manage students",
+    MANAGE_ADMISSIONS: "see or decide on applications",
     MANAGE_TEACHERS: "manage teachers",
     MANAGE_ACADEMICS: "manage faculties, subjects, timetables, terms, the calendar, course materials or assignments",
     MANAGE_ATTENDANCE: "change attendance or class sessions",

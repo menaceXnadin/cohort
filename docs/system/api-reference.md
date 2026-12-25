@@ -109,7 +109,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave` and `/fees`.
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees` and `/admissions`.
 
 ## 2. Endpoints by router
 
@@ -307,6 +307,24 @@ Rules: domain-rules.md §14. A guardian of a student is `{id, full_name, email, 
 | GET | /guardian/students/{student_id}/results | guardian | As `GET /results/me` |
 | GET | /guardian/students/{student_id}/fees | guardian | As `GET /fees/me` |
 | GET | /guardian/students/{student_id}/fees/payments/{payment_id} | guardian | As `GET /fees/me/payments/{payment_id}` |
+
+### 2.4i Admissions — `routes/admissions.py` — `api.admissions`
+Rules: domain-rules.md §15. `status`: `submitted`, `waitlisted`, `accepted`, `rejected`, `withdrawn`, `enrolled`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /admissions/open | public | Rounds open today with their faculties: `{rounds, next, file_types, max_files, max_file_size}`; `next` is the next round to open |
+| POST | /admissions/apply | public | Multipart: `application` (JSON: `round_id`, `faculty_id`, `full_name`, `email`, `phone_number`, `date_of_birth`, `address`, `guardian_name`, `guardian_phone`, `school`, `qualification`, `grade`, `completed_year`, `agreed: true`), `photo`, `files` (1 to 4) → `{reference}`. 409 `applications_closed`, `already_applied`; 422 `files_required`, `too_many_files`, `file_type_not_allowed`, `file_unreadable`, `photo_unreadable`, `photo_unclear`, `invalid_date_of_birth`, `invalid_year`; 413 `file_too_large`; 429 `too_many_requests`; 503 without the face engine |
+| POST | /admissions/status | public | `{reference, email}` → the applicant's own application. 404 `application_not_found`, 429 after too many wrong tries |
+| POST | /admissions/withdraw | public | `{reference, email}`. 409 `cannot_withdraw` |
+| GET | /admissions/rounds | perm:manage_admissions | Newest first (`skip`, `limit` ≤ 100), with `state`, `faculties` (`seats`, `taken`) and `counts` per status |
+| POST, PUT | /admissions/rounds, /admissions/rounds/{round_id} | perm:manage_admissions | `{name, opens_on, closes_on, starts_on, instructions?, faculties: [{faculty_id, seats?}]}` → `{id}`. 409 `round_exists`, `faculty_has_applications`; 422 `invalid_dates`, `unknown_faculty` |
+| DELETE | /admissions/rounds/{round_id} | perm:manage_admissions | 409 `round_has_applications` |
+| GET | /admissions/applications | perm:manage_admissions | `round_id`, optional `faculty_id`, `status`, `search`, `skip`, `limit` (≤ 200). Oldest first: `{total, applications}` |
+| GET | /admissions/applications/{application_id} | perm:manage_admissions | Everything about one, with its files, seats and `email_in_use` |
+| GET | /admissions/applications/{application_id}/photo, /admissions/files/{file_id} | perm:manage_admissions | The photo (JPEG); one document as a download |
+| POST | /admissions/applications/{application_id}/decision | perm:manage_admissions | `{decision, note?, over_seats?}`. 409 `no_seats_left` (details `seats`, `taken`; send `over_seats: true` to confirm), `not_open`; 422 `note_required` |
+| POST | /admissions/applications/{application_id}/enroll | perm:manage_admissions | Makes the student → `{student_id, student_number, full_name, email, faculty_name, setup_url, link_expires_at}`; `setup_url` is shown once. 409 `not_accepted`, `email_in_use`, `students_changed`; 422 `photo_unclear` |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

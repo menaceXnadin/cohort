@@ -42,6 +42,9 @@ const ENTITY_LABELS: Record<string, string> = {
   fee_charge: 'Fee entries of one student',
   fee_payment: 'Payments',
   guardian_link: 'Guardians of students',
+  admission_round: 'Admission rounds',
+  admission_place: 'Seats in admission rounds',
+  application: 'Applications',
   setting: 'Settings',
   attendance_threshold: 'Attendance bands',
 };

@@ -241,6 +241,29 @@ async def _number(db, rows: list[Row]) -> None:
         following[prefix] += 1
 
 
+async def create(db, rows: list[Row]) -> list[tuple[Student, str]]:
+    """Create the rows' students, each with a link to choose a password. A row without a student ID
+    gets the next one. ``IntegrityError`` when an email or ID was taken in the meantime."""
+    await _number(db, rows)
+    # Nobody knows this password; each student sets their own through the link. bcrypt is slow, so one hash for all.
+    locked = await aget_password_hash(secrets.token_urlsafe(32))
+    students = []
+    for r in rows:
+        user = User(email=r.email, full_name=r.full_name, hashed_password=locked, role=UserRole.student, is_active=True)
+        students.append(Student(user=user, student_id=r.student_id, name=r.full_name, faculty=r.faculty.name, faculty_id=r.faculty.id,
+                                semester=r.semester, year=(r.semester + 1) // 2, batch=r.batch, phone_number=r.phone_number,
+                                emergency_contact=r.emergency_contact, enrolled_on=r.enrolled_on))
+    db.add_all(students)
+    await db.flush()
+    out = []
+    for s in students:
+        token, raw = new_reset_token(s.user_id, "setup")
+        db.add(token)
+        out.append((s, reset_url(raw)))
+    await db.flush()
+    return out
+
+
 async def run(db, text: str, *, expected: int) -> dict[str, Any]:
     """Create the students. ``expected`` is the number the admin saw when checking the file."""
     p = await plan(db, text)
@@ -250,25 +273,10 @@ async def run(db, text: str, *, expected: int) -> dict[str, Any]:
         raise DomainError("students_changed", "Students were added since the file was checked. Check it again.", http_status=409)
     if not p.rows:
         raise DomainError("nothing_to_import", "Every student in the file already has an account.", http_status=409)
-    await _number(db, p.rows)
-    # Nobody knows this password; each student sets their own through the link. bcrypt is slow, so one hash for all.
-    locked = await aget_password_hash(secrets.token_urlsafe(32))
-    students = []
-    for r in p.rows:
-        user = User(email=r.email, full_name=r.full_name, hashed_password=locked, role=UserRole.student, is_active=True)
-        students.append(Student(user=user, student_id=r.student_id, name=r.full_name, faculty=r.faculty.name, faculty_id=r.faculty.id,
-                                semester=r.semester, year=(r.semester + 1) // 2, batch=r.batch, phone_number=r.phone_number,
-                                emergency_contact=r.emergency_contact, enrolled_on=r.enrolled_on))
-    db.add_all(students)
     try:
-        await db.flush()
+        created = await create(db, p.rows)
     except IntegrityError:
         raise DomainError("students_changed", "Students were added since the file was checked. Check it again.", http_status=409) from None
-    accounts = []
-    for r, s in zip(p.rows, students):
-        token, raw = new_reset_token(s.user_id, "setup")
-        db.add(token)
-        accounts.append({"student_id": r.student_id, "full_name": r.full_name, "email": r.email, "faculty": r.faculty.name,
-                         "semester": r.semester, "setup_url": reset_url(raw)})
-    await db.flush()
+    accounts = [{"student_id": r.student_id, "full_name": r.full_name, "email": r.email, "faculty": r.faculty.name,
+                 "semester": r.semester, "setup_url": url} for r, (_, url) in zip(p.rows, created)]
     return {"created": len(accounts), "existing": p.existing, "links_expire_at": utc_now() + SETUP_LINK_LIFETIME, "accounts": accounts}

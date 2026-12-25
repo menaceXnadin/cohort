@@ -12,7 +12,7 @@ from app.schemas import (
     PasswordChangeRequest, PasswordResetRequest, PasswordResetConfirm, PasswordResetResponse
 )
 from app.api.dependencies import (
-    admin_permissions, ensure_permission, get_session_id, get_signed_in_user, has_role, require_admin_role,
+    admin_permissions, client_ip, ensure_permission, get_session_id, get_signed_in_user, has_role, require_admin_role,
     require_permission, role_of,
 )
 from app.core import permissions
@@ -33,11 +33,6 @@ async def _signed_in_user(db: AsyncSession, user: User) -> UserSchema:
     return out
 
 
-def _client_ip(request: Request) -> str:
-    # Behind a reverse proxy, run uvicorn with --proxy-headers or every client shares one address.
-    return (request.client.host if request.client else "unknown")[:45]
-
-
 def _too_many_attempts(retry_after: int) -> HTTPException:
     minutes = max(1, round(retry_after / 60))
     return HTTPException(
@@ -54,7 +49,7 @@ async def login(
     db: AsyncSession = Depends(get_db)
 ):
     """Sign in: returns an access token bound to a new session. Repeated failures get 429."""
-    email_key, ip = login_data.email.strip().lower(), _client_ip(request)
+    email_key, ip = login_data.email.strip().lower(), client_ip(request)
     retry_after = await auth_sessions.login_retry_after(db, email_key, ip)
     if retry_after is not None:
         raise _too_many_attempts(retry_after)
@@ -172,7 +167,7 @@ async def change_password(
     db: AsyncSession = Depends(get_db)
 ):
     """Change your own password. Signs out every other session. Wrong guesses share the login throttle."""
-    email_key, ip = current_user.email.lower(), _client_ip(request)
+    email_key, ip = current_user.email.lower(), client_ip(request)
     retry_after = await auth_sessions.login_retry_after(db, email_key, ip)
     if retry_after is not None:
         raise _too_many_attempts(retry_after)

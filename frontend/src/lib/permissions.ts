@@ -3,6 +3,7 @@ import type { User } from '@/integrations/api/types';
 /** What an admin may change. Same names and order as `backend/app/core/permissions.py`, which enforces them. */
 export const PERMISSIONS = [
   { name: 'manage_students', label: 'Students', description: 'Add, edit and deactivate students, reset their face registration and password' },
+  { name: 'manage_admissions', label: 'Admissions', description: 'Open rounds for applications, see and decide on applications and enrol the accepted' },
   { name: 'manage_teachers', label: 'Teachers', description: 'Add, edit and deactivate teachers, assign their classes and reset their password' },
   { name: 'manage_academics', label: 'Academics', description: 'Faculties, subjects, timetables, terms, the academic calendar, course materials and assignments' },
   { name: 'manage_attendance', label: 'Attendance', description: 'Take registers, correct attendance, cancel classes and run automatic absences' },
@@ -33,6 +34,7 @@ interface PageRule {
 const PAGE_RULES: PageRule[] = [
   { path: '/app/students', anyOf: ['manage_students'] },
   { path: '/app/promotion', anyOf: ['manage_students'] },
+  { path: '/app/admissions', anyOf: ['manage_admissions'], toView: true },
   { path: '/app/teachers', anyOf: ['manage_teachers'] },
   { path: '/app/faculties', anyOf: ['manage_academics'] },
   { path: '/app/schedules', anyOf: ['manage_academics'] },

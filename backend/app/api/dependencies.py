@@ -1,6 +1,6 @@
 from typing import Optional, Set, Tuple
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select
@@ -442,6 +442,12 @@ async def resolve_student_scope(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="Not enough permissions"
     )
+
+
+def client_ip(request: Request) -> str:
+    """The address a request came from, for limits on people who aren't signed in."""
+    # Behind a reverse proxy, run uvicorn with --proxy-headers or every client shares one address.
+    return (request.client.host if request.client else "unknown")[:45]
 
 
 def require_face_engine():

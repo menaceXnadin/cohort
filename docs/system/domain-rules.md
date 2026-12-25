@@ -23,6 +23,7 @@ Where the code implements each part:
 | Assignments, handed-in work and its marks | `backend/app/services/assignments.py` |
 | Fees, students' accounts, payments and receipts | `backend/app/services/fees.py` |
 | Guardians and what they may see | `backend/app/services/guardians.py` |
+| Applications of new students | `backend/app/services/admissions.py` |
 | What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -99,7 +100,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 
 ## 3b. Promotion and graduation (`promotion`)
 - A faculty lasts `faculties.duration_semesters` semesters (1–8, default 8).
-- **Promoting a faculty** (`POST /promotions/{faculty_id}`, `manage_students`) moves every active student to the next semester from today, as a normal move (§3a, reason `promoted`). Students in the last semester graduate. Students named as repeating stay where they are.
+- **Promoting a faculty** (`POST /promotions/{faculty_id}`, `manage_students`) moves every active student who has started (`enrolled_on` not after today) to the next semester from today, as a normal move (§3a, reason `promoted`). Students in the last semester graduate. Students named as repeating stay where they are.
 - **It asks before doing something unusual.** Without the matching `accepted_warnings` it returns 409 `confirm_promotion` when a term is still running (`term_in_progress`) or the faculty was promoted in the last 60 days (`recently_promoted`). It returns 409 `students_changed` when the number of students isn't the one the admin saw. The faculty row is locked, so two promotions can't both run.
 - **Graduates** (`students.graduated_on`) are off every class list, check-in, class notification and automatic absence from that date. They keep their login, records and last class.
 - **Undo:** `graduated_on: null` on `PUT /students/{id}` puts one student back. There is no undo for a whole faculty.
@@ -240,11 +241,12 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Who teaches a class comes from the timetable of the term the date belongs to. A teacher sees the students of the cohorts they teach in the current term; between terms, of the term that just ended and the next one (`teaching_term_ids`). Older timetables give no access.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
-- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except leave requests, fees, administrators and the change log); what they can change depends on their permissions:
+- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except applications, leave requests, fees, administrators and the change log); what they can change depends on their permissions:
 
   | Permission | Allows |
   |---|---|
   | `manage_students` | Students, their notes and face registration, their guardians, the password reset of both |
+  | `manage_admissions` | Admission rounds, seeing and deciding on applications, enrolling the accepted |
   | `manage_teachers` | Teachers, their class assignments, their password reset |
   | `manage_academics` | Faculties, subjects, timetables, terms, calendar events |
   | `manage_attendance` | Registers, corrections, exclusions, cancelling and make-ups, automatic absences |
@@ -350,3 +352,13 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **A removed student** disappears from the guardian's list and can't get new guardians. A graduate stays.
 - **Students see who can see them** on their profile. Whether an adult student has to agree first is up to the university; Cohort doesn't ask for it.
 - **Change log:** adding and removing a guardian, and every new password link.
+
+## 15. Admissions (`admissions`)
+- **People apply on the website without an account.** `services/admissions.py` is the only writer of `admission_rounds`, `admission_places`, `applications` and `application_files`. The office needs `manage_admissions`, for reading too.
+- **A round** has a name, a first and last day to apply (both included), the day classes start, and the faculties people can choose, each with a number of seats or no limit. Several rounds can be open at once. A faculty somebody applied to can't be taken out of the round, and a round with applications can't be deleted; close it by changing its last day.
+- **Applying** needs the applicant's details, 1 to 4 documents (PDF, JPG or PNG, 5 MB each, checked by content and not only by name), a photo that passes the same check as the office's student photo, and their agreement that the university uses it all to decide. One person can apply to several rounds, but only once in each (by email), unless they withdrew.
+- **The reference** (10 random characters) is shown once. With the email it opens the status page, where the applicant reads the decision and the office's note, and can withdraw until they are rejected or enrolled.
+- **Limits per address and hour:** 40 tries to apply and 30 failed look-ups. The addresses are deleted after a day.
+- **Deciding:** accepted, waiting list or rejected (needs a note). It can be changed until the person is enrolled or withdraws. Accepted and enrolled people take a seat. Accepting more than the seats needs a second yes (`no_seats_left`). Nobody moves up from the waiting list by itself.
+- **Enrolling** an accepted applicant makes a student with what they filled in: first semester, the next student ID, batch and `enrolled_on` from the day classes start, the guardian's phone as emergency contact, and the photo as the office's photo (checked again). The office gets a link (14 days, shown once) with which the student chooses a password. An email that already has an account is refused (`email_in_use`). Until classes start the student can sign in, isn't on registers and isn't promoted (§3b).
+- **Change log:** rounds, seats, decisions, enrolments and withdrawals (by "Applicant"). Applying itself isn't logged, so the change log holds no copy of the personal data.

@@ -25,6 +25,8 @@ import {
   CalendarCancel20Regular,
   DocumentText20Regular,
   BookOpen20Regular,
+  PersonAdd20Regular,
+  PersonAdd20Filled,
   Receipt20Regular,
   Receipt20Filled,
   ClipboardEdit20Regular,
@@ -81,6 +83,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     const path = location.pathname;
     if (path === '/app') return { title: 'Dashboard', description: 'Comprehensive overview and analytics' };
     if (path.includes('/app/students')) return { title: 'Students', description: 'Manage student records and profiles' };
+    if (path.includes('/app/admissions')) return { title: 'Admissions', description: 'Applications from new students' };
     if (path.includes('/app/teachers')) return { title: 'Teachers', description: 'Manage teacher accounts and assignments' };
     if (path.includes('/app/calendar')) return { title: 'Academic Calendar', description: 'Manage events, schedules, and academic calendar' };
     if (path.includes('/app/attendance')) return { title: 'Attendance', description: 'Track and analyze attendance data' };
@@ -111,6 +114,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
       items: [
         { label: 'Dashboard', to: '/app', icon: Home20Regular, activeIcon: Home20Filled, end: true },
         { label: 'Students', to: '/app/students', icon: People20Regular, activeIcon: People20Filled, badge: students?.total ? students.total.toLocaleString() : undefined },
+        { label: 'Admissions', to: '/app/admissions', icon: PersonAdd20Regular, activeIcon: PersonAdd20Filled },
         { label: 'Teachers', to: '/app/teachers', icon: PeopleTeam20Regular, activeIcon: PeopleTeam20Filled, isNew: true },
         { label: 'Academic Calendar', to: '/app/calendar', icon: CalendarLtr20Regular, activeIcon: CalendarLtr20Filled, isNew: true },
         { label: 'Attendance', to: '/app/attendance', icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled },

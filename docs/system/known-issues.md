@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-25, after guardians were added (`l20270105_guardians`).
+Last updated 2026-12-25, after admissions were added (`m20270106_admissions`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -10,8 +10,9 @@ Last updated 2026-12-25, after guardians were added (`l20270105_guardians`).
 
 - **Backups stay on the same server.** `deploy/` makes them every night, but copying them to another machine must be set up by hand ([deployment.md](deployment.md#backups)). Files are not encrypted, and uploads are not included. Outside `deploy/`, nothing starts backups.
 - **Guardians** get no notifications or emails (an absence, a new result, a fee), are added one at a time, and can't open the transcript or the timetable.
+- **Admissions.** Applicants get no emails, so they must keep their reference (the office can look it up). The email isn't confirmed, so somebody could apply with another person's. There is no entrance exam, ranking or application fee, the office can't correct an application or enter one for somebody, and applications aren't deleted after a time, which a privacy policy may require. The photo check needs the face engine, so without it nobody can apply.
 - **Student photos.** Nothing can tell how old a photo is; the form only asks for a recent one. Photos are stored in the database, so 50,000 students add roughly 5 GB to it and to every backup. Local students created before 2026-12-25 have no photo, so they can't register a face until one is added.
-- **Set-up links aren't emailed.** After a student import the admin hands out the links from the downloaded file, and a guardian's link from the dialog. Only students can be imported, not teachers.
+- **Set-up links aren't emailed.** After a student import the admin hands out the links from the downloaded file, a guardian's link from the dialog, and those of enrolled applicants from the dialog or the file. Only students can be imported, not teachers.
 
 ## Data model and schema
 - **Model drift.** Models outside the redesigned tables don't match the live DB exactly; `compare_metadata` reported 94 differences on 2026-10-18, none in the redesigned tables. The reconciled tables are `attendance_records`, `students`, `class_schedules`, `semester_configurations` and the new tables. Never run `alembic revision --autogenerate` without reviewing every operation, because it would propose destructive changes.
@@ -29,7 +30,7 @@ Last updated 2026-12-25, after guardians were added (`l20270105_guardians`).
 - **Student users without a profile.** 41 local users with role `student` have no `students` row. They can log in but every student endpoint returns 404. This is a data problem, not fixed by a migration.
 
 ## Backend
-- **Backups leave out uploaded files.** Course materials and assignment files in `UPLOAD_DIR` must be copied separately ([deployment.md](deployment.md#backups)). Uploads aren't scanned for viruses.
+- **Backups leave out uploaded files.** Course materials, assignment files and applicants' documents in `UPLOAD_DIR` must be copied separately ([deployment.md](deployment.md#backups)). Uploads aren't scanned for viruses.
 - **Fees.** Payments are only recorded, not taken online. There are no fines for late payment, no instalments (add two fees instead), no reminders before a due date, and no entry for money given back. Classes are charged one at a time, and a receipt doesn't name the university (there is no setting for its name). Admins with `manage_admins` got `manage_fees` in the migration; others must be given it.
 - **Assignments.** Marks aren't copied to result sheets. There is no plagiarism check, and program source files must be handed in as a zip. An assignment prepared before the term starts is never announced; students just see it from the first day.
 - **The server setup has only run on a local computer.** `deploy/` was tested there with a local certificate; a public certificate, real load and an outside monitor are untested. See [deployment.md](deployment.md#before-real-students-use-it).

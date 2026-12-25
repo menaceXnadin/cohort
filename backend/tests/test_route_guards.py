@@ -18,6 +18,9 @@ PUBLIC_MUTATING_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/auth/login"): "obtains the token",
     ("POST", "/api/auth/forgot-password"): "password-reset request (user is logged out)",
     ("POST", "/api/auth/reset-password"): "password-reset confirm with one-time token",
+    ("POST", "/api/admissions/apply"): "applicants have no account; limited per address",
+    ("POST", "/api/admissions/status"): "an applicant looks up their application with its reference and email",
+    ("POST", "/api/admissions/withdraw"): "same as status",
 }
 #: GET-only public routes kept for documentation/consistency checks.
 PUBLIC_READ_ROUTES = {("GET", "/health"), ("GET", "/api/health")}

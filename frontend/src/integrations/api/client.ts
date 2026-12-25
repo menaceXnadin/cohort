@@ -1500,6 +1500,111 @@ export interface GuardianSetup {
   link_expires_at: string | null;
 }
 
+export type ApplicationStatus = 'submitted' | 'waitlisted' | 'accepted' | 'rejected' | 'withdrawn' | 'enrolled';
+export type AdmissionDecision = Extract<ApplicationStatus, 'accepted' | 'waitlisted' | 'rejected'>;
+
+interface AdmissionPeriod {
+  id: number;
+  name: string;
+  opens_on: string;
+  closes_on: string;
+  starts_on: string;
+  instructions: string | null;
+}
+
+/** What the public application form offers today. */
+export interface OpenAdmissions {
+  rounds: (AdmissionPeriod & { faculties: { id: number; name: string }[] })[];
+  next: { name: string; opens_on: string } | null;
+  file_types: string[];
+  max_files: number;
+  max_file_size: number;
+}
+
+export interface AdmissionRound extends AdmissionPeriod {
+  state: 'upcoming' | 'open' | 'closed';
+  /** `seats` null = no limit; `taken` counts accepted and enrolled people. */
+  faculties: { faculty_id: number; faculty_name: string; seats: number | null; taken: number }[];
+  counts: Record<ApplicationStatus, number>;
+}
+
+export interface AdmissionRoundInput extends Omit<AdmissionPeriod, 'id'> {
+  faculties: { faculty_id: number; seats: number | null }[];
+}
+
+/** What an applicant fills in. */
+export interface ApplicationPerson {
+  full_name: string;
+  email: string;
+  phone_number: string;
+  date_of_birth: string;
+  address: string;
+  guardian_name: string;
+  guardian_phone: string;
+  school: string;
+  qualification: string;
+  grade: string;
+  completed_year: number;
+}
+
+export interface ApplicationForm extends ApplicationPerson {
+  round_id: number;
+  faculty_id: number;
+  agreed: true;
+}
+
+/** What an applicant sees of their own application. */
+export interface OwnApplication {
+  reference: string;
+  full_name: string;
+  round_name: string;
+  faculty_name: string;
+  starts_on: string;
+  status: ApplicationStatus;
+  note: string | null;
+  submitted_at: string;
+  decided_at: string | null;
+  student_number: string | null;
+  can_withdraw: boolean;
+}
+
+export interface ApplicationRow {
+  id: number;
+  reference: string;
+  full_name: string;
+  email: string;
+  faculty_id: number;
+  faculty_name: string;
+  qualification: string;
+  grade: string;
+  status: ApplicationStatus;
+  submitted_at: string;
+}
+
+export interface ApplicationDetail extends ApplicationRow, ApplicationPerson {
+  decision_note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  student_id: number | null;
+  student_number: string | null;
+  seats: number | null;
+  taken: number;
+  /** Somebody already has an account with this email, so this person can't be enrolled. */
+  email_in_use: boolean;
+  files: { id: number; file_name: string; size_bytes: number }[];
+}
+
+/** `setup_url`, to choose a password, is shown once. */
+export interface EnrolledApplicant {
+  student_id: number;
+  student_number: string;
+  full_name: string;
+  email: string;
+  faculty_name: string;
+  setup_url: string;
+  link_expires_at: string;
+}
+
 /** A student the signed-in guardian may see. */
 export interface GuardianStudent {
   id: number;
@@ -2644,6 +2749,36 @@ export const api = {
       apiRequest(`/guardians/students/${studentId}`, { method: 'POST', body: JSON.stringify(guardian) }),
     newSetupLink: async (id: number): Promise<GuardianSetup> => apiRequest(`/guardians/${id}/setup-link`, { method: 'POST' }),
     remove: async (id: number): Promise<void> => apiRequest(`/guardians/${id}`, { method: 'DELETE' }),
+  },
+
+  /** Applying to the university. The first four work without an account. */
+  admissions: {
+    getOpen: async (): Promise<OpenAdmissions> => apiRequest('/admissions/open', { skipAuth: true }),
+    apply: async (application: ApplicationForm, photo: Blob, files: File[]): Promise<{ reference: string }> => {
+      const form = new FormData();
+      form.set('application', JSON.stringify(application));
+      form.set('photo', photo, 'photo.jpg');
+      files.forEach((file) => form.append('files', file));
+      return apiRequest('/admissions/apply', { method: 'POST', body: form, skipAuth: true });
+    },
+    getStatus: async (own: { reference: string; email: string }): Promise<OwnApplication> =>
+      apiRequest('/admissions/status', { method: 'POST', body: JSON.stringify(own), skipAuth: true }),
+    withdraw: async (own: { reference: string; email: string }): Promise<void> =>
+      apiRequest('/admissions/withdraw', { method: 'POST', body: JSON.stringify(own), skipAuth: true }),
+
+    getRounds: async (): Promise<{ total: number; rounds: AdmissionRound[] }> => apiRequest('/admissions/rounds?limit=100'),
+    saveRound: async (id: number | null, round: AdmissionRoundInput): Promise<{ id: number }> =>
+      apiRequest(id === null ? '/admissions/rounds' : `/admissions/rounds/${id}`, { method: id === null ? 'POST' : 'PUT', body: JSON.stringify(round) }),
+    removeRound: async (id: number): Promise<void> => apiRequest(`/admissions/rounds/${id}`, { method: 'DELETE' }),
+    getApplications: async (params: Record<string, string | number | undefined>): Promise<{ total: number; applications: ApplicationRow[] }> =>
+      apiRequest(withQuery('/admissions/applications', definedParams(params))),
+    getApplication: async (id: number): Promise<ApplicationDetail> => apiRequest(`/admissions/applications/${id}`),
+    getPhoto: async (id: number): Promise<Blob> => apiRequest(`/admissions/applications/${id}/photo`, { asBlob: true }),
+    downloadFile: async (id: number): Promise<Blob> => apiRequest(`/admissions/files/${id}`, { asBlob: true }),
+    /** 409 `no_seats_left` when accepting beyond the seats, unless `over_seats`. */
+    decide: async (id: number, body: { decision: AdmissionDecision; note: string | null; over_seats?: boolean }): Promise<void> =>
+      apiRequest(`/admissions/applications/${id}/decision`, { method: 'POST', body: JSON.stringify(body) }),
+    enroll: async (id: number): Promise<EnrolledApplicant> => apiRequest(`/admissions/applications/${id}/enroll`, { method: 'POST' }),
   },
 
   /** The guardian portal. Guardians may call nothing else but `auth`. */

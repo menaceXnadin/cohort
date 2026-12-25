@@ -24,6 +24,8 @@ import NotFound from "./pages/NotFound";
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 const BlogPage = lazy(() => import("./pages/BlogPage"));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
+const ApplyPage = lazy(() => import("./pages/ApplyPage"));
+const ApplicationStatusPage = lazy(() => import("./pages/ApplicationStatusPage"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
 
 // Standalone demo pages
@@ -50,6 +52,7 @@ const TeacherAssignmentsPage = lazy(() => import("./pages/TeacherAssignmentsPage
 const MaterialsPage = lazy(() => import("./pages/MaterialsPage"));
 const StudentMaterialsPage = lazy(() => import("./pages/StudentMaterialsPage"));
 const TeacherMaterialsPage = lazy(() => import("./pages/TeacherMaterialsPage"));
+const AdmissionsPage = lazy(() => import("./pages/AdmissionsPage"));
 const FeesPage = lazy(() => import("./pages/FeesPage"));
 const StudentFeesPage = lazy(() => import("./pages/StudentFeesPage"));
 const GuardianPage = lazy(() => import("./pages/GuardianPage"));
@@ -131,6 +134,8 @@ const App = () => {
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/apply" element={<ApplyPage />} />
+                <Route path="/apply/status" element={<ApplicationStatusPage />} />
                 {/* Attendance Analytics Standalone Demo */}
                 <Route path="/attendance-analytics-demo" element={<AttendanceAnalyticsDemo />} />
                 {/* Advanced Analytics Standalone Demo */}
@@ -415,6 +420,7 @@ const App = () => {
                   <Route path="faculties" element={adminPage(<FacultiesPage />)} />
                   <Route path="promotion" element={adminPage(<PromotionPage />)} />
                   <Route path="leave" element={adminPage(<LeavePage />)} />
+                  <Route path="admissions" element={adminPage(<AdmissionsPage />)} />
                   <Route path="fees" element={adminPage(<FeesPage />)} />
                   <Route path="materials" element={adminPage(<MaterialsPage />)} />
                   <Route path="assignments" element={adminPage(<AssignmentsPage />)} />

@@ -15,6 +15,10 @@ const EVENTS = ['focusin', 'pointerdown', 'wheel', 'touchmove'] as const;
 const keepFromDialogs = (event: Event) => {
   if (event.target instanceof Element && event.target.closest(PORTAL)) event.stopPropagation();
 };
+/** The same for focus that leaves a Radix dialog for a Fluent popup, such as a `confirmDialog()` question. */
+const keepFocusMove = (event: FocusEvent) => {
+  if (event.relatedTarget instanceof Element && event.relatedTarget.closest(PORTAL)) event.stopPropagation();
+};
 
 /** Radix dialogs also open in `<body>`, so the theme's CSS variables must be there too. */
 const ThemeOnBody: React.FC = () => {
@@ -33,7 +37,11 @@ const FluentRoot: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   useEffect(() => {
     EVENTS.forEach((name) => document.body.addEventListener(name, keepFromDialogs));
-    return () => EVENTS.forEach((name) => document.body.removeEventListener(name, keepFromDialogs));
+    document.body.addEventListener('focusout', keepFocusMove);
+    return () => {
+      EVENTS.forEach((name) => document.body.removeEventListener(name, keepFromDialogs));
+      document.body.removeEventListener('focusout', keepFocusMove);
+    };
   }, []);
 
   return (

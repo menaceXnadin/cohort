@@ -4,7 +4,7 @@ from sqlalchemy import func, select, or_
 from sqlalchemy.exc import IntegrityError
 from app.services import audit_log
 from app.core.database import get_db
-from app.models import Faculty, Fee, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession, Assignment, CourseMaterial, Exam, ResultSheet, StudentCohortPeriod
+from app.models import AdmissionPlace, Application, Faculty, Fee, Student, Subject, AttendanceRecord, AcademicEvent, ClassSchedule, ClassSession, Assignment, CourseMaterial, Exam, ResultSheet, StudentCohortPeriod
 from app.models.notifications import EnhancedNotification
 from app.schemas import FacultyCreate, FacultyOut, FacultyUpdate
 from app.api.dependencies import require_admin_role, require_permission
@@ -160,6 +160,8 @@ async def _faculty_references(db: AsyncSession, faculty_id: int) -> dict:
             )
         ),
         "fees": await scalar(select(func.count(Fee.id)).where(Fee.faculty_id == faculty_id)),
+        "applications": await scalar(select(func.count(Application.id)).where(Application.faculty_id == faculty_id)),
+        "admission_rounds": await scalar(select(func.count(AdmissionPlace.id)).where(AdmissionPlace.faculty_id == faculty_id)),
         "academic_events": await scalar(
             select(func.count(AcademicEvent.id)).where(
                 or_(
@@ -184,7 +186,7 @@ def _blocking(refs: dict, force: bool) -> dict:
     events to every faculty). With force=true, unused subjects and schedules are
     removed together with the empty faculty.
     """
-    hard = {k: refs[k] for k in ("students", "former_students", "attendance_records", "result_sheets", "exams", "course_materials", "assignments", "fees", "academic_events", "notifications") if refs[k]}
+    hard = {k: refs[k] for k in ("students", "former_students", "attendance_records", "result_sheets", "exams", "course_materials", "assignments", "fees", "applications", "admission_rounds", "academic_events", "notifications") if refs[k]}
     if not force:
         hard.update({k: refs[k] for k in ("subjects", "class_schedules") if refs[k]})
     return hard

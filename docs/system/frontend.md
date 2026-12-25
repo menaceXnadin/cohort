@@ -113,6 +113,8 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app/students`, `/app/students/:studentId/calendar` | `StudentsPage`, `StudentAttendanceCalendar` | admin |
 | `/app/teachers`, `/app/faculties` | `TeachersPage`, `FacultiesPage` | admin |
 | `/app/promotion` | `PromotionPage` | admin |
+| `/app/admissions` | `AdmissionsPage` | admin with `manage_admissions` |
+| `/apply`, `/apply/status` | `ApplyPage`, `ApplicationStatusPage` (linked from the website's menu and the login page) | public |
 | `/app/leave` | `LeavePage` | admin with `manage_leave` |
 | `/app/fees` | `FeesPage` | admin with `manage_fees` |
 | `/student/fees` | `StudentFeesPage` | student |
@@ -194,7 +196,7 @@ The design system has two layers. `src/index.css` defines CSS variables in `:roo
 - `components/fluent/fields.tsx`: `SelectField`, `DateField` (`YYYY-MM-DD`), `TimeField` (`HH:MM`), `NumberField` (`onChange` runs when the entry is committed; `null` = empty), `ColorField`, and Fluent's `Checkbox` and `Tooltip`. In react-hook-form use them through `Controller`.
 - `await confirmDialog({title, description?, action, destructive?})` from `@/lib/confirmDialog` replaces `window.confirm`; use a toast instead of `alert`. It is safe to call from a menu item: it opens once the menu has closed.
 - `title="…"` is fine inside the portals: `TitleTooltips` shows it as a Fluent tooltip. On public pages use `ui/tooltip`.
-- `FluentRoot` (mounted by `AppShell`) provides the Teams light/dark theme. It also puts the theme variables on `<body>` and keeps popup events away from Radix dialogs, so Fluent fields work inside `ui/dialog`. Fluent fields don't work on public pages, which have no `FluentRoot`; that keeps Fluent out of the landing page's download.
+- `FluentRoot` (mounted by `AppShell`) provides the Teams light/dark theme. It also puts the theme variables on `<body>` and keeps popup events away from Radix dialogs, so Fluent fields work inside `ui/dialog`. Fluent fields don't work on public pages, which have no `FluentRoot` (except the application pages, through `PublicPage`); that keeps Fluent out of the landing page's download.
 - Scrollbars and the buttons browsers draw inside text fields are styled or hidden in `index.css` (Fluent has no scrollbar component).
 - Existing Radix `Select` and `Checkbox` from `components/ui/` are styled to match and may stay.
 
@@ -219,6 +221,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `studentAttendance` | Logged-in student's `/student-attendance/{summary,subject-breakdown,analytics,goals}` |
 | `fees` | `getAll`, `add`, `change`, `remove`, `charge`, `undoCharges`, `getStudents`, `getAccount`, `adjust`, `cancelCharge`, `pay`, `cancelPayment`, `getPayments`, `getReceipt`, `getMine` |
 | `guardians` | `getForStudent`, `add`, `newSetupLink`, `remove`, `getMine` (the student's own list) |
+| `admissions` | Public: `getOpen`, `apply`, `getStatus`, `withdraw`. Office: `getRounds`, `saveRound`, `removeRound`, `getApplications`, `getApplication`, `getPhoto`, `downloadFile`, `decide`, `enroll` |
 | `guardian` | The guardian portal: `getStudents`, `getAttendance`, `getRecords`, `getResults`, `getFees`, `getReceipt` |
 | `leave` | `getMine`, `request`, `withdraw`, `getAll`, `get`, `decide`, `cancel` |
 | `materials` | `getClasses`, `getClass`, `getMine`, `add` (sends a `FormData`), `change`, `remove`, `download` (a `Blob`; `apiRequest` option `asBlob`) |
@@ -314,6 +317,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Exams: `components/exams/` (keys `['exams', ...]`). `ExamTimetable` and `ExamRoomsPanel` are the admin tabs; `ExamView` (the exam in `?exam=<id>`) serves admins and teachers and shows only what `can_edit` and `can_decide` allow; `TeacherPicker` searches teachers on the server.
 - Fees: `components/fees/` (keys `['fees', ...]`). `FeesPage` has the tabs Students, Class fees and Payments (`?tab=`), or one account (`?student=`, `AccountView`). `AccountTables` is shared with the student page. Show amounts with `money` and read typed ones with `readMoney` (`format.ts`). `PaymentDialog` makes its `request_id` once when it opens, so trying again is safe.
 - Guardians: the office opens `GuardiansDialog` from a student's menu on `StudentsPage` (key `['guardians', studentId]`); the student sees `MyGuardiansCard` on their profile. The portal is `GuardianPage` with `components/guardian/` (keys `['guardian', ...]`); `?student=` picks the student when there are several. It reuses `ResultsView` and `AccountTables`. **Guardians get 403 from every other endpoint**, so nothing in the portal may use hooks such as `useAttendancePolicy`.
+- Admissions: `components/admissions/` (keys `['admissions', ...]`). `PublicPage` is the frame of the public pages and brings `FluentRoot`, which the rest of the website doesn't have. `EnrollAll` enrols the accepted one by one and saves their password links as a CSV. `SetupLink` (`components/students/`) shows a one-time password link, also for guardians.
 - Printable documents (transcript, admit card, sign-in sheet, payment receipt) use `components/PrintPage.tsx`: back and print buttons, light colours on paper, one `PrintSheet` per document.
 - Results: `components/results/` (keys `['results', ...]`). `ResultClasses` (class list, and the sheet of the class in `?class=term-faculty-semester-subject`) serves both admins and teachers; `ResultSheetEditor` shows only the actions the server allows (`can_edit`, `can_publish`, `can_return`) and shows a grade only once the marks are saved. `StudentResults` serves the student's page and the admin's student form. `/app/results` has the tabs Classes, Retakes (`RetakesPanel`) and Grading rules. `TranscriptPage` prints in the light colours whatever the theme is.
 - Promotion: `pages/PromotionPage.tsx` (key `['promotion', facultyId, ...]`). Choose a faculty, set its length, tick who repeats per class, accept any warnings, then promote.

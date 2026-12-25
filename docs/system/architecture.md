@@ -50,7 +50,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `auto_absent_service.py` | `run()`: materializes sessions and finalizes held sessions. Uses an advisory lock and writes `job_runs` |
 | `face_gallery.py` | Finds the registered student with the most similar face, from a copy in memory |
 | `face_queue.py` | Who is waiting for the face engine, so a student can see their place in the line (in memory) |
-| `student_import.py` | Checks a CSV of students and creates them with set-up links |
+| `student_import.py` | Checks a CSV of students; `create` makes students with set-up links (also for admissions) |
 | `student_photos.py` | The office's photo of each student: checks and stores it (face-verification.md §8b) |
 | `face_images.py` | Decodes pictures sent by browsers, without loading the face models |
 | `backup.py` | `pg_dump` backups, restores and restore tests, used by `app/cli.py` |
@@ -59,6 +59,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `assignments.py` | Assignments, what students hand in, marks and feedback |
 | `fees.py` | Fees of classes, students' accounts, payments and receipts |
 | `guardians.py` | Which guardian sees which student, their accounts, and the students' held classes |
+| `admissions.py` | Admission rounds, applications from the website, decisions, and enrolling the accepted (through `student_import.create`) |
 | `class_content.py` | Shared by materials and assignments: class lists, who may open or change a class, storing files. `api/class_content.py` has the matching route helpers |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
@@ -126,7 +127,7 @@ Conventions:
 - `SECRET_KEY`, `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`
 - `ALLOWED_ORIGINS` (a JSON list)
 - Face engine: `INSIGHTFACE_DET_SIZE` (default 640; 320–480 is faster for webcam selfies), `FACE_MAX_CONCURRENCY` (face-engine calls running at once, default 2), `ANTISPOOF_MODEL_DIR` (empty = `backend/models/anti_spoof`), `FACE_RECOGNITION_TOLERANCE` (legacy `compare_embeddings` only). `DEVELOPMENT_MODE` is ignored (the mock face mode was removed) and is kept only so existing `.env` files still load. Verification thresholds live in the `face_verification` system setting.
-- `UPLOAD_DIR` (default `uploads`, inside the folder the server starts in): course materials and assignment files. `MAX_FILE_SIZE` in bytes (default 25 MB); `frontend/Caddyfile` lets requests up to 30 MB through, so raise both
+- `UPLOAD_DIR` (default `uploads`, inside the folder the server starts in): course materials, assignment files and applicants' documents. `MAX_FILE_SIZE` in bytes (default 25 MB); `frontend/Caddyfile` lets requests up to 30 MB through, so raise both
 - `EMAIL_ENABLED` (default false), `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` ("Name <address>"; empty = `SMTP_USER`), `SMTP_SECURITY` (`starttls`, `ssl` or `none`)
 - `FRONTEND_BASE_URL`: address used in reset links and emails (default `http://localhost:8080`)
 - `SESSION_MAX_DAYS` (default 7): how long one sign-in can last

@@ -19,6 +19,7 @@ const NAV_LINKS: { label: string; to: string; section?: boolean }[] = [
   { label: 'How it works', to: '/#how-it-works', section: true },
   { label: 'Trust', to: '/#trust', section: true },
   { label: 'About', to: '/about' },
+  { label: 'Apply', to: '/apply' },
 ];
 
 const Navbar: React.FC = () => {
