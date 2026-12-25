@@ -1,4 +1,4 @@
-"""Leave (DOMAIN_RULES §5b): requests of students and teachers, and the decisions on them.
+"""Leave (DOMAIN_RULES §5b): requests of students, teachers and other staff, and the decisions on them.
 
 The only writer of ``leave_requests``. What approved student leave does to attendance is up to
 ``attendance_recording.apply_leave``. Functions flush at most; the caller commits.
@@ -16,8 +16,9 @@ from app.core.permissions import MANAGE_LEAVE
 from app.core.sql_utils import in_ids
 from app.models import (
     Admin, AttendanceRecord, AttendanceStatus, ClassSession, EnhancedNotification, Faculty, LeaveRequest,
-    NotificationPriority, NotificationScope, NotificationType, Student, Subject, Teacher, User,
+    NotificationPriority, NotificationScope, NotificationType, Staff, Student, Subject, Teacher, User,
 )
+from app.services import leave_balance
 from app.services.attendance_policy import get_attendance_policy
 from app.services.attendance_recording import apply_leave
 from app.services.domain_errors import DomainError, not_found
@@ -29,22 +30,22 @@ MAX_DAYS = 90
 #: People report sick leave after the fact; older absences are corrected by an admin in Attendance.
 MAX_DAYS_BACK = 14
 MAX_DAYS_AHEAD = 180
+MAX_RECORDED = 366  # days, for leave the staff office records itself; also how far back or ahead
 CLASSES_SHOWN = 100
 
 
 class Person(NamedTuple):
     """Who asks for leave: exactly one of the ids is set."""
-    user: User
+    user: Optional[User]  # staff can be without an account
     student_id: Optional[int]
     teacher_id: Optional[int]
+    staff_id: Optional[int] = None
 
     @property
     def mine(self):
+        if self.staff_id:
+            return LeaveRequest.staff_id == self.staff_id
         return LeaveRequest.student_id == self.student_id if self.student_id else LeaveRequest.teacher_id == self.teacher_id
-
-    @property
-    def role(self) -> str:
-        return "student" if self.student_id else "teacher"
 
 
 def _error(code: str, message: str, http_status: int = 409, **details: Any) -> DomainError:
@@ -78,21 +79,41 @@ async def request(db, person: Person, *, leave_type: str, start: date, end: date
         raise _error("too_late", f"Leave can start at most {MAX_DAYS_BACK} days ago. Ask the administration about older absences.", 422)
     if start > today + timedelta(days=MAX_DAYS_AHEAD):
         raise _error("too_early", f"Leave can start at most {MAX_DAYS_AHEAD} days from now.", 422)
+    leave = await _add(db, person, leave_type, start, end, reason)
+    admins = await db.execute(select(User.id).join(Admin, Admin.user_id == User.id)
+                              .where(User.is_active.isnot(False), Admin.permissions.any(MANAGE_LEAVE)))
+    await _tell(db, admins.scalars().all(), person.user, "Leave request",
+                f"{person.user.full_name} ({'student' if person.student_id else 'teacher'}) asks for leave: {_days(leave)}.", "/app/leave")
+    return leave
+
+
+async def record(db, person: Person, *, leave_type: str, start: date, end: date, reason: str, actor: User) -> LeaveRequest:
+    """Leave of a member of staff that the office agreed on without a request."""
+    today = app_today()
+    if end < start:
+        raise _error("invalid_dates", "The last day can't be before the first day.", 422)
+    if (end - start).days + 1 > MAX_RECORDED or abs((start - today).days) > MAX_RECORDED:
+        raise _error("too_long", "Leave can be a year long at most, and start at most a year from today. Check the year.", 422)
+    leave = await _add(db, person, leave_type, start, end, reason)
+    leave.status, leave.decided_by, leave.decided_at = APPROVED, actor.id, app_now()
+    await db.flush()
+    await _tell_requester(db, leave, actor, "Leave recorded", f"Your leave for {_days(leave)} was recorded.")
+    return leave
+
+
+async def _add(db, person: Person, leave_type: str, start: date, end: date, reason: str) -> LeaveRequest:
     # One request of a person at a time, so two can't overlap
-    await db.execute(select(User.id).where(User.id == person.user.id).with_for_update(key_share=True))
+    await db.execute(select(User.id).where(User.id == person.user.id).with_for_update(key_share=True) if person.user
+                     else select(Staff.id).where(Staff.id == person.staff_id).with_for_update(key_share=True))
     other = (await db.execute(select(LeaveRequest).where(
         person.mine, LeaveRequest.status.in_([PENDING, APPROVED]), LeaveRequest.start_date <= end, LeaveRequest.end_date >= start,
     ).order_by(LeaveRequest.start_date).limit(1))).scalars().first()
     if other is not None:
-        raise _error("overlapping_leave", f"You already have {other.status} leave for {_days(other)}.", leave_id=other.id)
-    leave = LeaveRequest(student_id=person.student_id, teacher_id=person.teacher_id, leave_type=leave_type,
+        raise _error("overlapping_leave", f"There is already {other.status} leave for {_days(other)}.", leave_id=other.id)
+    leave = LeaveRequest(student_id=person.student_id, teacher_id=person.teacher_id, staff_id=person.staff_id, leave_type=leave_type,
                          start_date=start, end_date=end, reason=reason, status=PENDING, requested_at=app_now())
     db.add(leave)
     await db.flush()
-    admins = await db.execute(select(User.id).join(Admin, Admin.user_id == User.id)
-                              .where(User.is_active.isnot(False), Admin.permissions.any(MANAGE_LEAVE)))
-    await _tell(db, admins.scalars().all(), person.user, "Leave request",
-                f"{person.user.full_name} ({person.role}) asks for leave: {_days(leave)}.", "/app/leave")
     return leave
 
 
@@ -145,9 +166,12 @@ async def _cancel(db, leave: LeaveRequest, actor: User, reason: Optional[str]) -
 
 
 async def _tell_requester(db, leave: LeaveRequest, actor: User, title: str, message: str) -> None:
-    profile = Student if leave.student_id else Teacher
-    user_id = (await db.execute(select(profile.user_id).where(profile.id == (leave.student_id or leave.teacher_id)))).scalar()
-    await _tell(db, [user_id], actor, title, message, "/student/leave" if leave.student_id else "/teacher/leave")
+    profile, page = ((Student, "/student/leave") if leave.student_id else (Teacher, "/teacher/leave") if leave.teacher_id
+                     else (Staff, "/app/employment"))
+    user_id = (await db.execute(select(profile.user_id).where(
+        profile.id == (leave.student_id or leave.teacher_id or leave.staff_id)))).scalar()
+    if user_id:
+        await _tell(db, [user_id], actor, title, message, page)
 
 
 async def _tell(db, user_ids, actor: User, title: str, message: str, action_url: str) -> None:
@@ -176,26 +200,28 @@ async def list_mine(db, person: Person, *, skip: int, limit: int) -> dict[str, A
     rows = (await db.execute(select(LeaveRequest).where(person.mine).order_by(LeaveRequest.start_date.desc(), LeaveRequest.id.desc())
                              .offset(skip).limit(limit))).scalars()
     today = app_today()
-    return {"total": total, "earliest_start": today - timedelta(days=MAX_DAYS_BACK),
+    extra = {"balance": await leave_balance.balance(db, person.mine, today.year)} if person.teacher_id else {}
+    return {**extra, "total": total, "earliest_start": today - timedelta(days=MAX_DAYS_BACK),
             "latest_start": today + timedelta(days=MAX_DAYS_AHEAD), "max_days": MAX_DAYS,
             "requests": [{**to_dict(leave), "can_withdraw": _can_withdraw(leave)} for leave in rows]}
 
 
 def _people():
     """Leave requests with the person who asked."""
-    su, tu = aliased(User), aliased(User)
-    q = (select(LeaveRequest, func.coalesce(su.full_name, tu.full_name).label("name"),
-                func.coalesce(Student.student_id, Teacher.teacher_id).label("code"),
+    su, tu, ou = aliased(User), aliased(User), aliased(User)
+    q = (select(LeaveRequest, func.coalesce(su.full_name, tu.full_name, ou.full_name, Staff.full_name).label("name"),
+                func.coalesce(Student.student_id, Teacher.teacher_id, Staff.number).label("code"),
                 Student.semester.label("semester"), Faculty.name.label("faculty_name"))
          .outerjoin(Student, Student.id == LeaveRequest.student_id).outerjoin(su, su.id == Student.user_id)
          .outerjoin(Teacher, Teacher.id == LeaveRequest.teacher_id).outerjoin(tu, tu.id == Teacher.user_id)
+         .outerjoin(Staff, Staff.id == LeaveRequest.staff_id).outerjoin(ou, ou.id == Staff.user_id)
          .outerjoin(Faculty, Faculty.id == func.coalesce(Student.faculty_id, Teacher.faculty_id)))
-    return q, (su.full_name, tu.full_name, Student.student_id, Teacher.teacher_id)
+    return q, (su.full_name, tu.full_name, ou.full_name, Staff.full_name, Student.student_id, Teacher.teacher_id, Staff.number)
 
 
 def _row(row) -> dict[str, Any]:
     leave = row.LeaveRequest
-    return {**to_dict(leave), "role": "student" if leave.student_id else "teacher", "name": row.name, "code": row.code,
+    return {**to_dict(leave), "role": "student" if leave.student_id else "teacher" if leave.teacher_id else "staff", "name": row.name, "code": row.code,
             "semester": row.semester, "faculty_name": row.faculty_name}
 
 
@@ -204,7 +230,7 @@ async def list_all(db, *, status: Optional[str], role: Optional[str], search: Op
     if status:
         q = q.where(LeaveRequest.status == status)
     if role:
-        q = q.where((LeaveRequest.student_id if role == "student" else LeaveRequest.teacher_id).isnot(None))
+        q = q.where({"student": LeaveRequest.student_id, "teacher": LeaveRequest.teacher_id, "staff": LeaveRequest.staff_id}[role].isnot(None))
     if search:
         q = q.where(or_(*[name.icontains(search, autoescape=True) for name in names]))
     # Waiting requests by urgency, the rest newest first
@@ -223,7 +249,7 @@ async def view(db, leave_id: int) -> dict[str, Any]:
     leave: LeaveRequest = row.LeaveRequest
     actors = dict((await db.execute(select(User.id, User.full_name).where(
         User.id.in_([i for i in (leave.decided_by, leave.cancelled_by) if i])))).tuples().all())
-    same = LeaveRequest.student_id == leave.student_id if leave.student_id else LeaveRequest.teacher_id == leave.teacher_id
+    same = Person(None, leave.student_id, leave.teacher_id, leave.staff_id).mine
     earlier = (await db.execute(select(LeaveRequest).where(same, LeaveRequest.id != leave.id)
                                 .order_by(LeaveRequest.start_date.desc()).limit(5))).scalars()
     out = {**_row(row), "decided_by": actors.get(leave.decided_by), "cancelled_by": actors.get(leave.cancelled_by),
@@ -236,6 +262,9 @@ async def view(db, leave_id: int) -> dict[str, Any]:
             func.count().filter(r.leave_request_id == leave.id),
         ).where(r.student_id == leave.student_id, r.date.between(leave.start_date, leave.end_date), r.session_id.isnot(None)))).one()
         return {**out, "absences": counts[0], "excused": counts[1]}
+    out.update(await leave_balance.cost(db, leave), balance=await leave_balance.balance(db, same, leave.start_date.year))
+    if leave.staff_id:
+        return out
     classes = await _classes(db, leave)
     return {**out, "class_count": len(classes), "classes": classes[:CLASSES_SHOWN]}
 

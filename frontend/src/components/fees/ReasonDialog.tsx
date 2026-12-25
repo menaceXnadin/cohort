@@ -9,13 +9,15 @@ interface ReasonDialogProps {
   title: string;
   description: string;
   action: string;
+  /** Who reads the reason. */
+  hint?: string;
   run: (reason: string) => Promise<unknown>;
   onDone: () => void;
   onClose: () => void;
 }
 
 /** Asks why before something is cancelled. */
-const ReasonDialog: React.FC<ReasonDialogProps> = ({ title, description, action, run, onDone, onClose }) => {
+const ReasonDialog: React.FC<ReasonDialogProps> = ({ title, description, action, hint = 'Students are told this.', run, onDone, onClose }) => {
   const [reason, setReason] = useState('');
   const act = useMutation({ mutationFn: () => run(reason.trim()), onSuccess: onDone });
   return (
@@ -28,7 +30,7 @@ const ReasonDialog: React.FC<ReasonDialogProps> = ({ title, description, action,
         <div className="space-y-1.5">
           <Label htmlFor="fee-reason">Reason</Label>
           <Textarea id="fee-reason" rows={3} value={reason} maxLength={300} aria-describedby="fee-reason-hint" onChange={(e) => setReason(e.target.value)} />
-          <p id="fee-reason-hint" className="text-caption text-text-muted">Students are told this.</p>
+          <p id="fee-reason-hint" className="text-caption text-text-muted">{hint}</p>
         </div>
         {act.isError && <p role="alert" className="text-body text-status-error">{act.error.message}</p>}
         <DialogFooter className="gap-2">

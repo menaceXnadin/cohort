@@ -4,8 +4,8 @@ import { Label } from '@/components/ui/label';
 import { readMoney } from './format';
 
 /** An amount in rupees. The caller reads it with `readMoney`. */
-const MoneyField: React.FC<{ id: string; label: string; value: string; onChange: (value: string) => void }> = ({ id, label, value, onChange }) => {
-  const wrong = value.trim() !== '' && readMoney(value) === null;
+const MoneyField: React.FC<{ id: string; label: string; value: string; onChange: (value: string) => void; allowZero?: boolean }> = ({ id, label, value, onChange, allowZero }) => {
+  const wrong = value.trim() !== '' && readMoney(value) === null && !(allowZero && value.trim() === '0');
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>

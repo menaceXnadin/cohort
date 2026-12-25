@@ -29,6 +29,10 @@ import {
   BuildingHome20Regular,
   BuildingHome20Filled,
   Library20Filled,
+  Briefcase20Regular,
+  Briefcase20Filled,
+  ContactCard20Regular,
+  ContactCard20Filled,
   PersonAdd20Regular,
   PersonAdd20Filled,
   Receipt20Regular,
@@ -97,7 +101,9 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
     if (path.includes('/app/fees')) return { title: 'Fees', description: 'Class fees, student accounts and payments' };
     if (path.includes('/app/library')) return { title: 'Library', description: 'Lending desk, books and loans' };
     if (path.includes('/app/hostel')) return { title: 'Hostel', description: 'Rooms, residents and monthly fees' };
-    if (path.includes('/app/leave')) return { title: 'Leave', description: 'Leave requests of students and teachers' };
+    if (path.includes('/app/staff')) return { title: 'Staff', description: 'Staff records, contracts and salaries' };
+    if (path.includes('/app/employment')) return { title: 'My employment', description: 'Your contract, leave and payslips' };
+    if (path.includes('/app/leave')) return { title: 'Leave', description: 'Leave requests of students and staff' };
     if (path.includes('/app/exams')) return { title: 'Exams', description: 'Exam timetable, rooms and who may sit' };
     if (path.includes('/app/results')) return { title: 'Results', description: 'Marks, grades and publishing' };
     if (path.includes('/app/schedules')) return { title: 'Schedules', description: 'Class and exam scheduling management' };
@@ -134,6 +140,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Fees', to: '/app/fees', icon: Receipt20Regular, activeIcon: Receipt20Filled },
         { label: 'Library', to: '/app/library', icon: Library20Regular, activeIcon: Library20Filled },
         { label: 'Hostel', to: '/app/hostel', icon: BuildingHome20Regular, activeIcon: BuildingHome20Filled },
+        { label: 'Staff', to: '/app/staff', icon: Briefcase20Regular, activeIcon: Briefcase20Filled },
         { label: 'Schedules', to: '/app/schedules', icon: Clock20Regular, activeIcon: Clock20Filled },
       ]
     },
@@ -154,6 +161,7 @@ const DashboardSidebar = ({ children }: DashboardSidebarProps) => {
         { label: 'Administrators', to: '/app/admins', icon: ShieldPerson20Regular, activeIcon: ShieldPerson20Filled },
         { label: 'Change log', to: '/app/change-log', icon: History20Regular, activeIcon: History20Filled },
         { label: 'Settings', to: '/app/settings', icon: Settings20Regular, activeIcon: Settings20Filled },
+        { label: 'My employment', to: '/app/employment', icon: ContactCard20Regular, activeIcon: ContactCard20Filled },
       ]
     }
   ];

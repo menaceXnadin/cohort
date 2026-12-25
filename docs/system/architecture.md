@@ -62,6 +62,9 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `admissions.py` | Admission rounds, applications from the website, decisions, and enrolling the accepted (through `student_import.create`) |
 | `library.py` | Library catalogue, copies, loans, returns, rules and reminders; fines go through `fees.add_charge` |
 | `hostel.py` | Hostels, rooms, places of students and monthly fees; charges go through `fees.charge_students` and `fees.cancel_charges` |
+| `hr.py` | Staff records and contracts, leave the office records, everybody's own record |
+| `payroll.py` | Months of salaries: the live draft, one-off pay, payslips, the bank list |
+| `leave_balance.py` | Paid days of leave, days taken, unpaid days |
 | `class_content.py` | Shared by materials and assignments: class lists, who may open or change a class, storing files. `api/class_content.py` has the matching route helpers |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
@@ -114,6 +117,7 @@ Conventions:
 - **Automatic.** A listener on the SQLAlchemy session writes one row per added, changed or deleted object of the models in `TRACKED`, in the same transaction, so a rolled-back change leaves no entry. To cover another model, add it to `TRACKED` and give it a label in `ChangeLogPage.tsx`.
 - **Core statements bypass the ORM.** Use `delete_rows(db, Model, *where)` instead of a Core `DELETE`. `record(db, action, obj)` logs an event that isn't a row change (a reset link was issued).
 - **Actor.** `get_signed_in_user` calls `set_actor`; without a signed-in user the actor is "System". Resetting a password through a link counts as the account's owner. The name is copied, so it survives the account.
+- **Private values** (`_PRIVATE`: salaries and amounts, bank account, PAN, home address, emergency contact) are logged only as changed.
 - **Never recorded:** passwords (only that one changed), reset tokens and face data. `is_current` on terms is derived and left out.
 
 ## Email

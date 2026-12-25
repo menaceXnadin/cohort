@@ -9,11 +9,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { useToast } from '@/hooks/use-toast';
 import { api, type LeaveDetail } from '@/integrations/api/client';
-import { LEAVE_STATUS_LABELS, LEAVE_STATUS_VARIANTS, LEAVE_TYPES, leaveDates, leaveDays } from './format';
+import BalanceText from './BalanceText';
+import { ROLES, LEAVE_STATUS_LABELS, LEAVE_STATUS_VARIANTS, LEAVE_TYPES, leaveDates, leaveDays } from './format';
 
 const absences = (n: number) => (n === 1 ? '1 absence' : `${n} absences`);
 
 const effect = (d: LeaveDetail): string | null => {
+  if (d.role === 'staff') return null;
   if (d.role === 'teacher') {
     return d.status === 'pending' || d.status === 'approved'
       ? 'Approving leave does not cancel these classes. A class can be cancelled on the Attendance page on its day.'
@@ -58,7 +60,7 @@ const LeaveReviewDialog: React.FC<{ leaveId: number; onClose: () => void }> = ({
         <DialogHeader>
           <DialogTitle>{d ? `Leave of ${d.name}` : 'Leave'}</DialogTitle>
           <DialogDescription>
-            {d && [d.role === 'student' ? 'Student' : 'Teacher', d.code, d.faculty_name, d.semester && `semester ${d.semester}`].filter(Boolean).join(', ')}
+            {d && [ROLES[d.role], d.code, d.faculty_name, d.semester && `semester ${d.semester}`].filter(Boolean).join(', ')}
           </DialogDescription>
         </DialogHeader>
         {query.isError ? (
@@ -84,6 +86,15 @@ const LeaveReviewDialog: React.FC<{ leaveId: number; onClose: () => void }> = ({
               <p className="break-words text-body text-text-secondary">
                 Cancelled by {d.cancelled_by}{d.cancellation_reason ? `: ${d.cancellation_reason}` : ''}
               </p>
+            )}
+            {d.balance && (d.status === 'pending' || d.status === 'approved') && (
+              <div className="rounded-md border border-border-subtle px-3 py-2 text-body text-text-secondary">
+                <p>
+                  {leaveDays(d.working_days ?? 0)} without days off and holidays
+                  {d.unpaid_days ? <strong className="text-text-primary">, {d.unpaid_days} of them unpaid</strong> : ', all paid'}.
+                </p>
+                <p><BalanceText balance={d.balance} only={d.leave_type} /> in {d.start_date.slice(0, 4)}{d.status === 'pending' ? ', without this request' : ''}.</p>
+              </div>
             )}
             {info && <p className="text-body text-text-secondary">{info}</p>}
             {d.classes && (

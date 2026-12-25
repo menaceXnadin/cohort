@@ -97,7 +97,7 @@ async def withdraw_leave(leave_id: int, person: leave.Person = Depends(get_perso
 
 
 @router.get("")
-async def list_leave(status: Optional[Status] = None, role: Optional[Literal["student", "teacher"]] = None,
+async def list_leave(status: Optional[Status] = None, role: Optional[Literal["student", "teacher", "staff"]] = None,
                      search: Optional[str] = Query(None, max_length=100), skip: int = Query(0, ge=0),
                      limit: int = Query(50, ge=1, le=200), _: User = Depends(manage_leave), db: AsyncSession = Depends(get_db)):
     """All requests. Reasons can be medical, so reading them needs the permission too."""

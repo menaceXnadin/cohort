@@ -26,6 +26,9 @@ Where the code implements each part:
 | Applications of new students | `backend/app/services/admissions.py` |
 | Library books, loans and rules | `backend/app/services/library.py` |
 | Hostels, rooms, places and monthly hostel fees | `backend/app/services/hostel.py` |
+| Staff records and contracts | `backend/app/services/hr.py` |
+| Salaries and payslips | `backend/app/services/payroll.py` |
+| Paid and unpaid leave of staff | `backend/app/services/leave_balance.py` |
 | What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -169,16 +172,18 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Students and teachers ask, an admin with `manage_leave` decides.** `services/leave.py` is the only writer of `leave_requests`. A request has a type (`sick`, `family`, `official`, `other`), a first and last day and a reason.
   - It covers whole days, at most 90, and starts at most 14 days ago and at most 180 days ahead. Older absences are corrected by an admin in Attendance.
   - A person's waiting and approved leave can't overlap.
+  - The staff office (`manage_hr`) can record leave of anybody with a staff record that was agreed on without a request: it is approved at once, and may last a year and start up to a year from today (§18). This is the only way for people without an account.
 - **Status:** `pending → approved | rejected`, and `pending | approved → cancelled`.
   - Rejecting, and cancelling approved leave, need a reason, which the person can read.
   - The person can withdraw a waiting request, or approved leave until the day it starts. After that only an admin can cancel it.
-- **Reasons can be medical.** Only the person and admins with `manage_leave` can read requests. Registers show only that a student is on leave, and notifications and the change log leave the reason out (the request keeps its own history: who decided and when).
+- **Reasons can be medical.** Only the person and admins with `manage_leave` can read requests. A staff record (§18) shows the type and days of leave, not the reason. Registers show only that a student is on leave, and notifications and the change log leave the reason out (the request keeps its own history: who decided and when).
 - **Approved student leave makes absences excused, nothing else.** Someone who attends anyway is present or late.
   - On approval, existing absences on those days become `excused` (source `admin`, audited). Records excluded from metrics stay as they are.
   - Later, an absence is recorded as `excused` whether it comes from a teacher, from "mark the rest absent" or from the finalizer. Only an admin who marks that student `absent` explicitly overrules the leave.
   - Such a record points to the leave (`leave_request_id`). A teacher's "absent" that becomes `excused` still marks the class as held.
   - Cancelling approved leave turns exactly the records that point to it back into `absent`. Records an admin excused by hand, or corrected since, stay.
 - **Teacher leave changes nothing in attendance.** The admin sees which classes fall on those days; each class still has to be cancelled or taken by someone else.
+- **Paid and unpaid.** When deciding on leave of a teacher, the admin sees how many working days it takes and how many of them are unpaid (§18). Teachers see what they have taken this year.
 - **Notifications:** admins with `manage_leave` hear about new requests; the person hears about the decision and a cancellation by an admin.
 - **Locking:** a decision locks the request, then the classes on its days, so a register or finalizer running at the same time can't miss it.
 
@@ -243,7 +248,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - Who teaches a class comes from the timetable of the term the date belongs to. A teacher sees the students of the cohorts they teach in the current term; between terms, of the term that just ended and the next one (`teaching_term_ids`). Older timetables give no access.
 - **Students** can edit only their contact fields. Faculty, semester, year, batch, student ID and `enrolled_on` are admin-only, and changing faculty or semester moves the student from today (§3a).
 - **Guards** come from `app/api/dependencies.py`: `role_of`, `has_role` ("teacher" also matches the `faculty` role), `require_roles`, `require_teacher_or_admin`, `require_debug_admin`, `resolve_student_scope`. Students read only their own data; teachers read only cohorts they teach; admins read everything. A test (`tests/test_route_guards.py`) fails if a write endpoint lacks auth. Debug and face-testing routes require admin and `DEBUG`.
-- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except applications, leave requests, fees, library loans, hostels, administrators and the change log); what they can change depends on their permissions:
+- **Admin permissions** (`app/core/permissions.py`, stored in `admins.permissions`). Every admin can read the whole admin portal (except applications, leave requests, fees, library loans, hostels, staff records and salaries, administrators and the change log); what they can change depends on their permissions:
 
   | Permission | Allows |
   |---|---|
@@ -258,6 +263,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   | `manage_fees` | Seeing and setting fees, charging classes, payments, discounts |
   | `manage_library` | The catalogue, lending and returns, who has which book, library rules |
   | `manage_hostel` | Hostels and rooms, who lives where, charging hostel fees |
+  | `manage_hr` | Seeing and changing staff records, contracts, salaries and paid leave; recording leave of staff |
   | `manage_settings` | Attendance policy and bands, face policy |
   | `send_notifications` | Sending and deleting notifications |
   | `view_audit_log` | Reading the change log |
@@ -392,3 +398,24 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - A room's new fee counts from the next charging.
 - **Notifications** go to the student for a new place, a move, moving out, and fees charged or taken back.
 - **Change log:** hostels, rooms, places, and one entry for each charged month.
+
+## 18. Staff and salaries (`hr`, `payroll`, `leave_balance`)
+- **Everything needs `manage_hr`, reading too.** Teachers and admins see only their own record, without the office's note on a contract. `hr.py` is the only writer of `staff` and `staff_contracts`, `payroll.py` of `pay_runs`, `pay_extras` and `payslips`.
+- **A staff record** belongs to a teacher's or admin's account, or to a named person without one (a guard, a cleaner). Its number is unique in any capitals. All active teachers can be added at once, with their teacher ID as the number.
+  - A person without an account can be connected to one later. Their leave then belongs to the teacher. This can't be undone, and is refused when both sides already have leave.
+  - A record can be deleted only without payslips, one-off pay and leave.
+- **Contracts** are `permanent`, `fixed_term` (needs a last day) or `part_time`, with a job, a basic salary a month, and fixed allowances and deductions a month.
+  - A person's contracts never overlap. A new one ends the running one the day before; deleting it doesn't open the earlier one again.
+  - Once a finished month used a contract, its kind, first day and pay can't change and it can't be deleted. A raise is a new contract.
+  - Whether somebody works here follows from the contracts: `working`, `starting`, `left` or `no_contract`. Somebody leaves by getting a last day; their login must be switched off separately.
+- **Paid leave** is a number of days for each type and calendar year, the same for everybody (setting `leave_allowance`): sick 12, family 12, official work without limit, other 0.
+  - Only days the university is open count: no weekly days off, and no full-day holidays for the whole university.
+  - Approved leave uses up the days in order of date; the days after that are unpaid. Nothing is stored, so changing the allowance counts for the whole year, but not for finished payslips.
+- **A month of salaries** is this month or one of the last 12, once each.
+  - **Draft:** calculated from contracts and leave each time it is opened. One-off pay (a bonus, a correction) can be added for one person and only here.
+  - **Pay:** basic salary and items of the contract. A contract that covers part of the month pays its share of the calendar days. Each unpaid day costs the basic salary divided by the working days of the month, never more than the basic salary earned.
+  - **Finishing** writes the payslips as they are that day: later changes to the person, contract or leave don't touch them. It is refused when somebody would get less than nothing, or when the total isn't the one on the admin's screen any more. Everybody with an account is told, without amounts.
+  - **Opening again** deletes the payslips and is possible until the month is marked as paid. The paid day can be taken back. Afterwards mistakes are corrected with one-off pay in the next month.
+  - The bank list (CSV) has the accounts and amounts of a finished month.
+- **No tax.** Cohort doesn't calculate income tax or social security; the office enters them as deductions.
+- **Change log:** records, contracts, months and one-off pay. Salaries, amounts, bank accounts, PAN, addresses and emergency contacts are logged only as "changed".

@@ -11,6 +11,7 @@ import { api, type MyLeaveRequest } from '@/integrations/api/client';
 import { confirmDialog } from '@/lib/confirmDialog';
 import LeaveRequestDialog from './LeaveRequestDialog';
 import { LEAVE_STATUS_LABELS, LEAVE_STATUS_VARIANTS, LEAVE_TYPES, leaveDates, leaveDays } from './format';
+import BalanceText from './BalanceText';
 import Pager from './Pager';
 
 const PAGE = 20;
@@ -56,6 +57,9 @@ const MyLeave: React.FC<{ explanation: string }> = ({ explanation }) => {
         </div>
         <Button disabled={!data} onClick={() => setAsking(true)}>Request leave</Button>
       </div>
+      {data?.balance && (
+        <p className="text-body text-text-secondary">Taken this year: <BalanceText balance={data.balance} />. More days than allowed are unpaid.</p>
+      )}
       {query.isError ? (
         <ErrorState title="Couldn't load your leave" message={query.error.message} onRetry={() => void query.refetch()} />
       ) : !data ? (

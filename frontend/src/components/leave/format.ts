@@ -1,4 +1,4 @@
-import type { LeaveStatus, LeaveType } from '@/integrations/api/client';
+import type { LeaveStatus, LeaveType, PersonLeave } from '@/integrations/api/client';
 
 export const LEAVE_TYPES: Record<LeaveType, string> = {
   sick: 'Sick leave',
@@ -6,6 +6,8 @@ export const LEAVE_TYPES: Record<LeaveType, string> = {
   official: 'University or official work',
   other: 'Other',
 };
+
+export const ROLES: Record<PersonLeave['role'], string> = { student: 'Student', teacher: 'Teacher', staff: 'Staff' };
 
 export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
   pending: 'Waiting',

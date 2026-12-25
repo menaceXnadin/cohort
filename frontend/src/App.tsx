@@ -61,6 +61,10 @@ const TeacherLibraryPage = lazy(() => import("./pages/TeacherLibraryPage"));
 const HostelPage = lazy(() => import("./pages/HostelPage"));
 const StudentHostelPage = lazy(() => import("./pages/StudentHostelPage"));
 const GuardianPage = lazy(() => import("./pages/GuardianPage"));
+const StaffPage = lazy(() => import("./pages/StaffPage"));
+const EmploymentPage = lazy(() => import("./pages/EmploymentPage"));
+const TeacherEmploymentPage = lazy(() => import("./pages/TeacherEmploymentPage"));
+const PayslipPage = lazy(() => import("./pages/PayslipPage"));
 const FeeReceiptPage = lazy(() => import("./pages/FeeReceiptPage"));
 const LeavePage = lazy(() => import("./pages/LeavePage"));
 const StudentLeavePage = lazy(() => import("./pages/StudentLeavePage"));
@@ -269,6 +273,24 @@ const App = () => {
                     </AdminRoute>
                   </ProtectedRoute>
                 } />
+                <Route path="/app/staff/payslips/:payslipId" element={
+                  <ProtectedRoute>
+                    <AdminRoute>
+                      <ApiErrorBoundary>
+                        <PayslipPage back={(p) => (p ? `/app/staff?staff=${p.staff_id}` : '/app/staff')} />
+                      </ApiErrorBoundary>
+                    </AdminRoute>
+                  </ProtectedRoute>
+                } />
+                <Route path="/app/employment/payslips/:payslipId" element={
+                  <ProtectedRoute>
+                    <AdminRoute>
+                      <ApiErrorBoundary>
+                        <PayslipPage own back={() => '/app/employment'} />
+                      </ApiErrorBoundary>
+                    </AdminRoute>
+                  </ProtectedRoute>
+                } />
                 <Route path="/app/exams/:examId/sign-in" element={
                   <ProtectedRoute>
                     <AdminRoute>
@@ -377,6 +399,20 @@ const App = () => {
                     </ApiErrorBoundary>
                   </ProtectedRoute>
                 } />
+                <Route path="/teacher/employment" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <TeacherEmploymentPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+                <Route path="/teacher/employment/payslips/:payslipId" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <PayslipPage own back={() => '/teacher/employment'} />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
                 <Route path="/teacher/leave" element={
                   <ProtectedRoute>
                     <ApiErrorBoundary>
@@ -450,6 +486,8 @@ const App = () => {
                   <Route path="fees" element={adminPage(<FeesPage />)} />
                   <Route path="library" element={adminPage(<LibraryPage />)} />
                   <Route path="hostel" element={adminPage(<HostelPage />)} />
+                  <Route path="staff" element={adminPage(<StaffPage />)} />
+                  <Route path="employment" element={adminPage(<EmploymentPage />)} />
                   <Route path="materials" element={adminPage(<MaterialsPage />)} />
                   <Route path="assignments" element={adminPage(<AssignmentsPage />)} />
                   <Route path="exams" element={adminPage(<ExamsPage />)} />

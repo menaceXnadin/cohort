@@ -841,6 +841,13 @@ export interface ResultSheet extends ResultClassRef {
 }
 
 export type LeaveType = 'sick' | 'family' | 'official' | 'other';
+/** Working days of leave in a year; `allowed` null = no limit. More than that is unpaid. */
+export interface LeaveBalance {
+  leave_type: LeaveType;
+  allowed: number | null;
+  used: number;
+}
+
 export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
 export interface LeaveRequest {
@@ -865,11 +872,13 @@ export interface MyLeavePage {
   earliest_start: string;
   latest_start: string;
   max_days: number;
+  /** Teachers only: days of this year. */
+  balance?: LeaveBalance[];
   requests: MyLeaveRequest[];
 }
 
 export interface PersonLeave extends LeaveRequest {
-  role: 'student' | 'teacher';
+  role: 'student' | 'teacher' | 'staff';
   name: string;
   code: string;
   semester: number | null;
@@ -883,6 +892,10 @@ export interface LeaveDetail extends PersonLeave {
   /** Students: absences recorded on these days, and those this leave excused. */
   absences?: number;
   excused?: number;
+  /** Teachers and other staff: what this leave takes from the allowance of its year. */
+  working_days?: number;
+  unpaid_days?: number;
+  balance?: LeaveBalance[];
   /** Teachers: their classes on these days (the first 100). */
   class_count?: number;
   classes?: {
@@ -1610,6 +1623,132 @@ export interface HostelBill {
   due_on: string;
   students: number;
   amount: number;
+}
+
+export type ContractKind = 'permanent' | 'fixed_term' | 'part_time';
+export type StaffState = 'working' | 'starting' | 'left' | 'no_contract';
+/** Null without an account. */
+export type StaffAccount = 'teacher' | 'admin' | 'deactivated' | null;
+
+/** Added to the basic salary each month; a deduction is negative. */
+export interface PayItem {
+  label: string;
+  amount: number;
+}
+
+export interface ContractValues {
+  kind: ContractKind;
+  job_title: string;
+  department: string | null;
+  starts_on: string;
+  /** The last day; null = no end agreed. */
+  ends_on: string | null;
+  basic_salary: number;
+  pay_items: PayItem[];
+  note: string | null;
+}
+
+/** `was_paid`: the pay in it can't change any more. The note is missing in one's own record. */
+export type StaffContract = Omit<ContractValues, 'note'> & { id: number; note?: string | null; was_paid: boolean };
+
+export interface StaffDetails {
+  number: string;
+  phone: string | null;
+  home_address: string | null;
+  emergency_contact: string | null;
+  pan_number: string | null;
+  bank_name: string | null;
+  bank_account: string | null;
+}
+
+export interface StaffRow {
+  id: number;
+  number: string;
+  name: string;
+  account: StaffAccount;
+  state: StaffState;
+  job_title: string | null;
+  department: string | null;
+  starts_on: string | null;
+  ends_on: string | null;
+}
+
+export interface StaffRecord extends StaffDetails {
+  id: number;
+  name: string;
+  email: string | null;
+  account: StaffAccount;
+  state: StaffState;
+  /** The contract that counts today, or the nearest one. */
+  contract_id: number | null;
+  contracts: StaffContract[];
+  leave_year: number;
+  balance: LeaveBalance[];
+  leave: Pick<LeaveRequest, 'id' | 'leave_type' | 'start_date' | 'end_date' | 'days' | 'status'>[];
+  payslips: { id: number; month: string; net: number; paid_on: string | null }[];
+}
+
+/** A teacher or admin without a staff record. */
+export interface StaffAccountOption {
+  user_id: number;
+  name: string;
+  is_teacher: boolean;
+  number: string | null;
+  phone: string | null;
+}
+
+export type LeaveAllowance = Record<LeaveType, number | null>;
+
+export interface SalaryMonth {
+  id: number;
+  /** First day of the month. */
+  month: string;
+  status: 'draft' | 'final';
+  paid_on: string | null;
+}
+
+export interface SalarySlip {
+  /** Null while the month is a draft. */
+  payslip_id: number | null;
+  staff_id: number;
+  number: string;
+  name: string;
+  job_title: string | null;
+  has_bank: boolean;
+  lines: (PayItem & { extra_id?: number })[];
+  gross: number;
+  deductions: number;
+  net: number;
+}
+
+/** `people` and the sums are of everybody, `total` of those who match the search. */
+export interface SalaryMonthDetail extends SalaryMonth {
+  people: number;
+  without_bank: number;
+  gross: number;
+  deductions: number;
+  net: number;
+  total: number;
+  payslips: SalarySlip[];
+}
+
+export interface Payslip {
+  id: number;
+  run_id: number;
+  staff_id: number;
+  month: string;
+  paid_on: string | null;
+  number: string;
+  name: string;
+  job_title: string | null;
+  department: string | null;
+  pan_number: string | null;
+  bank_name: string | null;
+  bank_account: string | null;
+  lines: PayItem[];
+  gross: number;
+  deductions: number;
+  net: number;
 }
 
 export interface FeeStudentsPage {
@@ -2966,6 +3105,55 @@ export const api = {
       place: (HostelStay & Pick<Hostel, 'address' | 'warden_name' | 'warden_phone'>) | null;
       history: HostelStay[];
     }> => apiRequest('/hostels/me'),
+  },
+
+  /** Staff records, contracts and salaries. */
+  hr: {
+    getStaff: async (params: Record<string, string | number | undefined>): Promise<{ total: number; staff: StaffRow[]; teachers_without_record: number }> =>
+      apiRequest(withQuery('/hr/staff', definedParams(params))),
+    findAccounts: async (search: string): Promise<StaffAccountOption[]> =>
+      (await apiRequest(withQuery('/hr/accounts', definedParams({ search })))).accounts,
+    get: async (id: number): Promise<StaffRecord> => apiRequest(`/hr/staff/${id}`),
+    /** Either `user_id` or `full_name`. */
+    add: async (staff: StaffDetails & { user_id: number | null; full_name: string | null }): Promise<{ id: number }> =>
+      apiRequest('/hr/staff', { method: 'POST', body: JSON.stringify(staff) }),
+    addTeachers: async (): Promise<{ added: number }> => apiRequest('/hr/staff/teachers', { method: 'POST' }),
+    change: async (id: number, staff: StaffDetails & { full_name: string | null }): Promise<void> =>
+      apiRequest(`/hr/staff/${id}`, { method: 'PUT', body: JSON.stringify(staff) }),
+    remove: async (id: number): Promise<void> => apiRequest(`/hr/staff/${id}`, { method: 'DELETE' }),
+    linkAccount: async (id: number, userId: number): Promise<void> =>
+      apiRequest(`/hr/staff/${id}/account`, { method: 'POST', body: JSON.stringify({ user_id: userId }) }),
+    addContract: async (staffId: number, contract: ContractValues): Promise<{ id: number }> =>
+      apiRequest(`/hr/staff/${staffId}/contracts`, { method: 'POST', body: JSON.stringify(contract) }),
+    changeContract: async (id: number, contract: ContractValues): Promise<void> =>
+      apiRequest(`/hr/contracts/${id}`, { method: 'PUT', body: JSON.stringify(contract) }),
+    removeContract: async (id: number): Promise<void> => apiRequest(`/hr/contracts/${id}`, { method: 'DELETE' }),
+    recordLeave: async (staffId: number, leave: Pick<LeaveRequest, 'leave_type' | 'start_date' | 'end_date' | 'reason'>): Promise<{ id: number }> =>
+      apiRequest(`/hr/staff/${staffId}/leave`, { method: 'POST', body: JSON.stringify(leave) }),
+    cancelLeave: async (staffId: number, leaveId: number, reason: string): Promise<void> =>
+      apiRequest(`/hr/staff/${staffId}/leave/${leaveId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    getAllowance: async (): Promise<LeaveAllowance> => apiRequest('/hr/leave-allowance'),
+    saveAllowance: async (allowance: LeaveAllowance): Promise<LeaveAllowance> =>
+      apiRequest('/hr/leave-allowance', { method: 'PUT', body: JSON.stringify(allowance) }),
+    getMonths: async (skip: number, limit: number): Promise<{ total: number; runs: (SalaryMonth & { people: number | null; net: number | null })[] }> =>
+      apiRequest(`/hr/salaries?skip=${skip}&limit=${limit}`),
+    startMonth: async (month: string): Promise<{ id: number }> => apiRequest('/hr/salaries', { method: 'POST', body: JSON.stringify({ month }) }),
+    getMonth: async (id: number, params: Record<string, string | number | undefined>): Promise<SalaryMonthDetail> =>
+      apiRequest(withQuery(`/hr/salaries/${id}`, definedParams(params))),
+    removeMonth: async (id: number): Promise<void> => apiRequest(`/hr/salaries/${id}`, { method: 'DELETE' }),
+    addExtra: async (monthId: number, extra: PayItem & { staff_id: number }): Promise<{ id: number }> =>
+      apiRequest(`/hr/salaries/${monthId}/extras`, { method: 'POST', body: JSON.stringify(extra) }),
+    removeExtra: async (id: number): Promise<void> => apiRequest(`/hr/extras/${id}`, { method: 'DELETE' }),
+    /** 409 `total_changed` when `net` isn't the total any more. */
+    finishMonth: async (id: number, net: number): Promise<{ payslips: number }> =>
+      apiRequest(`/hr/salaries/${id}/finish`, { method: 'POST', body: JSON.stringify({ net }) }),
+    reopenMonth: async (id: number): Promise<void> => apiRequest(`/hr/salaries/${id}/reopen`, { method: 'POST' }),
+    setPaid: async (id: number, paidOn: string | null): Promise<void> =>
+      apiRequest(`/hr/salaries/${id}/paid`, { method: 'PUT', body: JSON.stringify({ paid_on: paidOn }) }),
+    getTransfers: async (id: number): Promise<{ number: string; name: string; bank_name: string | null; bank_account: string | null; net: number }[]> =>
+      (await apiRequest(`/hr/salaries/${id}/transfers`)).transfers,
+    getPayslip: async (id: number, own: boolean): Promise<Payslip> => apiRequest(own ? `/hr/me/payslips/${id}` : `/hr/payslips/${id}`),
+    getMine: async (): Promise<StaffRecord | null> => (await apiRequest('/hr/me')).record,
   },
   admissions: {
     getOpen: async (): Promise<OpenAdmissions> => apiRequest('/admissions/open', { skipAuth: true }),

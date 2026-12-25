@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from app.core.config import settings
-from app.api.routes import admissions, assignments, auth, exams, face_recognition, fees, guardians, hostel, leave, library, materials, promotions, results, students, classes, attendance, analytics, comprehensive
+from app.api.routes import admissions, assignments, auth, exams, face_recognition, fees, guardians, hostel, hr, leave, library, materials, promotions, results, students, classes, attendance, analytics, comprehensive
 from app.api.routes.faculties import router as faculties_router
 from app.api.routes.subjects import router as subjects_router
 from app.api.routes.admins import router as admins_router
@@ -158,6 +158,7 @@ app.include_router(assignments.router, prefix="/api")
 app.include_router(fees.router, prefix="/api")
 app.include_router(library.router, prefix="/api")
 app.include_router(hostel.router, prefix="/api")
+app.include_router(hr.router, prefix="/api")
 app.include_router(guardians.router, prefix="/api")
 app.include_router(guardians.portal, prefix="/api")
 app.include_router(admissions.router, prefix="/api")

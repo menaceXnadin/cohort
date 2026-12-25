@@ -109,7 +109,7 @@ also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum,
 
 ---
 
-**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; the library `manage_library`; hostels `manage_hostel`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees`, `/admissions`, `/hostels` and `/library` (all but the catalogue).
+**Every admin write needs a permission**, whatever the tables below say about the role: students `manage_students`; admissions `manage_admissions`; teachers and assignments `manage_teachers`; faculties, subjects, classes, schedules, calendar events, event sessions and terms `manage_academics`; attendance, sessions, event-session attendance and auto-absent `manage_attendance`; marks and grading rules `manage_results`; exams `manage_exams`; fees `manage_fees`; the library `manage_library`; hostels `manage_hostel`; staff and salaries `manage_hr`; decisions on leave `manage_leave`; settings and thresholds `manage_settings`; notifications `send_notifications`; admins `manage_admins`. Reads need only the role, except `/admins/*`, `/audit-log`, `/leave`, `/fees`, `/admissions`, `/hostels`, `/hr` and `/library` (all but the catalogue).
 
 ## 2. Endpoints by router
 
@@ -230,10 +230,10 @@ Rules: domain-rules.md §5b. A request is `{id, leave_type, start_date, end_date
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | POST | /leave | student or teacher | `{leave_type, start_date, end_date, reason (≤ 1000)}` → `{id, status}`. 422 `invalid_dates`, `too_long`, `too_late`, `too_early`; 409 `overlapping_leave` |
-| GET | /leave/me | student or teacher | `skip`, `limit` (≤ 100) → `{total, earliest_start, latest_start, max_days, requests: [{…, can_withdraw}]}` |
+| GET | /leave/me | student or teacher | `skip`, `limit` (≤ 100) → `{total, earliest_start, latest_start, max_days, requests: [{…, can_withdraw}]}`; for teachers also `balance: [{leave_type, allowed (null = no limit), used}]` of this year |
 | POST | /leave/{leave_id}/withdraw | the person | 409 `not_open`, `leave_started`; 404 for someone else's |
-| GET | /leave | perm:manage_leave | `status`, `role` (`student`, `teacher`), `search` (name or ID), `skip`, `limit` (≤ 200) → `{total, pending, requests: [{…, role, name, code, semester, faculty_name}]}` |
-| GET | /leave/{leave_id} | perm:manage_leave | Adds `decided_by`, `cancelled_by`, `other_requests` (last 5) and, for students, `absences` and `excused` (records on those days); for teachers, `class_count` and `classes` (first 100) |
+| GET | /leave | perm:manage_leave | `status`, `role` (`student`, `teacher`, `staff` = recorded for somebody without an account), `search` (name or ID), `skip`, `limit` (≤ 200) → `{total, pending, requests: [{…, role, name, code, semester, faculty_name}]}` |
+| GET | /leave/{leave_id} | perm:manage_leave | Adds `decided_by`, `cancelled_by`, `other_requests` (last 5) and, for students, `absences` and `excused` (records on those days); for teachers, `class_count` and `classes` (first 100); for teachers and staff, `working_days`, `unpaid_days` and `balance` (without this request) |
 | POST | /leave/{leave_id}/decision | perm:manage_leave | `{approve, note?}` → `{id, status, records_changed}`. 409 `not_pending`, 422 `reason_required` (rejecting without a note) |
 | POST | /leave/{leave_id}/cancel | perm:manage_leave | `{reason}` → `{id, status, records_changed}`. 409 `not_approved` |
 
@@ -366,6 +366,36 @@ Rules: domain-rules.md §17. All but `/hostels/me` need perm:manage_hostel, for 
 | POST | /hostels/bills | `{hostel_id, month, due_on}` → `{charged}`. 409 `nobody_to_charge`; 422 `invalid_month`, `invalid_due_date` |
 | POST | /hostels/bills/{bill_id}/undo | `{reason}` → `{cancelled}` |
 | GET | /hostels/me | student: `{place, history}`; `place` is a stay with `address`, `warden_name` and `warden_phone`, or null |
+
+### 2.4l Staff and salaries — `routes/hr.py` — `api.hr`
+Rules: domain-rules.md §18. All but `/hr/me*` need perm:manage_hr, for reading too. A contract is `{id, kind: permanent|fixed_term|part_time, job_title, department, starts_on, ends_on, basic_salary, pay_items: [{label, amount}], note, was_paid}`; a deduction is a negative amount. Unknown ids are 404 (`staff_not_found`, `contract_not_found`, `pay_run_not_found`, …).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | /hr/me | teacher, admin: `{record}`, one's own record without the contract notes, or null |
+| GET | /hr/me/payslips/{payslip_id} | teacher, admin: one's own payslip; 404 for someone else's |
+| GET | /hr/staff | `show` (`working`, `ending`, `starting`, `left`, `no_contract`), `search`, `skip`, `limit` (≤ 200) → `{total, staff: [{id, number, name, account, state, job_title, department, starts_on, ends_on}], teachers_without_record}` |
+| POST | /hr/staff | `{number, user_id? or full_name?, phone?, home_address?, emergency_contact?, pan_number?, bank_name?, bank_account?}` → `{id}`. 404 `account_not_found`; 409 `number_exists`, `account_used`; 422 `name_or_account` |
+| POST | /hr/staff/teachers | A record for each active teacher without one → `{added}` |
+| GET | /hr/accounts | `search`: up to 10 teachers and admins without a record |
+| GET, PUT, DELETE | /hr/staff/{staff_id} | The record with `contracts`, `contract_id` (the one that counts today), `leave_year`, `balance`, `leave`, `payslips`; change (409 `number_exists`, 422 `name_needed`); delete (409 `staff_in_use`) |
+| POST | /hr/staff/{staff_id}/account | `{user_id}`: connect an account. 409 `has_an_account`, `account_used`, `both_have_leave` |
+| POST | /hr/staff/{staff_id}/contracts | A contract → `{id}`. 409 `overlaps`, `was_paid`; 422 `end_needed`, `invalid_dates` |
+| PUT, DELETE | /hr/contracts/{contract_id} | Change, delete. 409 `was_paid`, `overlaps` |
+| POST | /hr/staff/{staff_id}/leave | `{leave_type, start_date, end_date, reason}`: approved at once → `{id}`. 409 `overlapping_leave`; 422 `invalid_dates`, `too_long` |
+| POST | /hr/staff/{staff_id}/leave/{leave_id}/cancel | `{reason}` |
+| GET, PUT | /hr/leave-allowance | `{sick, family, official, other}`: paid days a year, null = no limit |
+| GET | /hr/salaries | `skip`, `limit` (≤ 100): months, newest first |
+| POST | /hr/salaries | `{month}` (its first day) → `{id}`. 409 `month_exists`; 422 `invalid_month` |
+| GET | /hr/salaries/{run_id} | `search`, `skip`, `limit` (≤ 200) → `{id, month, status: draft\|final, paid_on, people, without_bank, gross, deductions, net, total, payslips: [{payslip_id, staff_id, number, name, job_title, has_bank, lines, gross, deductions, net}]}`; the sums are of everybody, `total` counts the matches |
+| DELETE | /hr/salaries/{run_id} | Delete a draft. 409 `already_finished`, `has_extras` |
+| POST | /hr/salaries/{run_id}/extras | `{staff_id, label, amount}` → `{id}`. 409 `already_finished`, `not_in_month` |
+| DELETE | /hr/extras/{extra_id} | 409 `already_finished` |
+| POST | /hr/salaries/{run_id}/finish | `{net}`, the total on the screen → `{payslips}`. 409 `total_changed` (`details.total`), `negative_pay`, `nobody_to_pay`, `already_finished` |
+| POST | /hr/salaries/{run_id}/reopen | 409 `not_finished`, `already_paid` |
+| PUT | /hr/salaries/{run_id}/paid | `{paid_on}` or null to take it back. 409 `not_finished`; 422 `invalid_date` |
+| GET | /hr/salaries/{run_id}/transfers | Bank accounts and amounts. 409 `not_finished` |
+| GET | /hr/payslips/{payslip_id} | One payslip |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

@@ -29,6 +29,7 @@ Generated on 2026-10-18 from the live schema (read-only queries against `informa
 | `models/admissions.py` | `AdmissionRound`, `AdmissionPlace`, `Application`, `ApplicationFile`, `PublicRequest` |
 | `models/library.py` | `Book`, `BookCopy`, `BookLoan` |
 | `models/hostel.py` | `Hostel`, `HostelRoom`, `HostelStay`, `HostelBill`, `HostelBillLine` |
+| `models/hr.py` | `Staff`, `StaffContract`, `PayRun`, `PayExtra`, `Payslip` |
 | `models/notifications.py` | `EnhancedNotification`, `NotificationReadReceipt`; `NotificationScope`, `NotificationPriority`, `NotificationType` |
 | `models/system_settings.py` | `SystemSetting`, `AttendanceThreshold` |
 
@@ -96,8 +97,15 @@ erDiagram
   hostel_bills ||--o{ hostel_bill_lines : "CASCADE"
   students ||--o{ hostel_bill_lines : "RESTRICT"
   fee_charges ||--o| hostel_bill_lines : "RESTRICT"
+  users |o--o| staff : "RESTRICT"
+  staff ||--o{ staff_contracts : "RESTRICT"
+  staff ||--o{ pay_extras : "RESTRICT"
+  staff ||--o{ payslips : "RESTRICT"
+  pay_runs ||--o{ pay_extras : "RESTRICT"
+  pay_runs ||--o{ payslips : "RESTRICT"
   students |o--o{ leave_requests : "RESTRICT"
   teachers |o--o{ leave_requests : "RESTRICT"
+  staff |o--o{ leave_requests : "RESTRICT"
   leave_requests |o--o{ attendance_records : "RESTRICT"
   faculties |o--o{ academic_events : "scope"
   subjects |o--o{ academic_events : "scope"
@@ -324,9 +332,17 @@ Written only by `services/hostel.py` (domain-rules.md §17), migration `o2027010
 - **hostel_bills:** one charged month: `hostel_id` (RESTRICT), `month` (CHECK: a first day), `due_on`, `created_by`, `created_at`. Unique `(hostel_id, month)`. Deleted when the month is taken back; the cancelled charges stay.
 - **hostel_bill_lines:** `bill_id` (CASCADE), `student_id`, `month`, `charge_id` -> fee_charges (RESTRICT, unique). Unique `(student_id, month)`: one hostel fee a month.
 
+### Staff and salaries
+Migration `p20270109_hr` (domain-rules.md §18). `services/hr.py` writes the first two tables, `services/payroll.py` the others.
+- **staff:** `number` (varchar(32), unique in any capitals), `user_id` -> users (RESTRICT, unique) or `full_name` (CHECK: exactly one), `phone`, `home_address`, `emergency_contact`, `pan_number`, `bank_name`, `bank_account`, `created_at`.
+- **staff_contracts:** `staff_id` (RESTRICT), `kind` (CHECK: permanent, fixed_term, part_time), `job_title`, `department`, `starts_on`, `ends_on` (the last day; needed for fixed_term, CHECK >= `starts_on`), `basic_salary` (numeric(12,2), CHECK >= 0), `pay_items` (jsonb `[{label, amount}]`, deductions negative), `note`. The service keeps a person's contracts from overlapping.
+- **pay_runs:** `month` (unique, CHECK: a first day), `status` (CHECK: draft, final), `paid_on` (only when final), `created_by`, `finished_by` (SET NULL), `finished_at`.
+- **pay_extras:** one-off pay: `run_id`, `staff_id` (RESTRICT), `label`, `pay_amount` (CHECK <> 0), `created_by`.
+- **payslips:** a copy of everything as it was: `run_id`, `staff_id` (RESTRICT, unique together), `number`, `name`, `job_title`, `department`, `pan_number`, `bank_name`, `bank_account`, `lines` (jsonb), `gross`, `deductions`, `net` (CHECK: gross − deductions, >= 0).
+
 ### Leave
 - **leave_requests:** written only by `services/leave.py` (domain-rules.md §5b).
-  - `student_id` or `teacher_id` (RESTRICT; CHECK: exactly one), `leave_type` (CHECK: sick, family, official, other), `start_date`, `end_date` (NN, CHECK end >= start), `reason` (NN), `status` (CHECK: pending, approved, rejected, cancelled), `requested_at`.
+  - `student_id`, `teacher_id` or `staff_id` (somebody without a teacher account) (RESTRICT; CHECK: exactly one), `leave_type` (CHECK: sick, family, official, other), `start_date`, `end_date` (NN, CHECK end >= start), `reason` (NN), `status` (CHECK: pending, approved, rejected, cancelled), `requested_at`.
   - History: `decided_by` -> users (SET NULL), `decided_at`, `decision_note`, `cancelled_by` -> users (SET NULL), `cancelled_at`, `cancellation_reason`. Not in the change log, because reasons can be medical.
   - Indexes `(student_id, start_date)`, `(teacher_id, start_date)`, `(status, start_date)`. The service keeps a person's requests from overlapping (it locks the user row).
 
@@ -380,6 +396,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
 | `face_verification` | Defaults in [face-verification.md §4](face-verification.md) | Face verification, liveness, presence-code and campus network policy (`services/face_policy.py`). `PUT` merges partial values and validates every key. |
 | `grading_rules` | Not stored until changed; defaults in domain-rules.md §10 | `internal_max`, `final_max`, `part_pass_percentage`, `scale` (`services/grading.py`). Changed through `PUT /results/grading-rules` only. |
 | `library_rules` | Not stored until changed; defaults in domain-rules.md §16 | How many books, days, renewals and the fine (`services/library.py`). Changed through `PUT /library/rules` only. |
+| `leave_allowance` | Not stored until changed; defaults in domain-rules.md §18 | Paid days of leave a year for staff (`services/leave_balance.py`). Changed through `PUT /hr/leave-allowance` only. |
 | `attendance_calculation_method` | `{"method": "accurate"}` | Legacy; nothing in the redesign reads it |
 | `enable_custom_thresholds` | `{"enabled": true}` | UI flag |
 
@@ -493,7 +510,7 @@ The local DB holds dummy data, so it needs no backup. Run `python -m app.cli bac
 
 ### The chain
 
-- There is a single head, `o20270108_hostel` (the five hostel tables; admins with `manage_admins` got `manage_hostel`), which revises `n20270107_library` (`books`, `book_copies`, `book_loans`; admins with `manage_admins` got `manage_library`), which revises `m20270106_admissions` (the admission tables; admins with `manage_admins` got `manage_admissions`), which revises `l20270105_guardians` (`guardian_links` and the role `guardian`; a downgrade can't remove the enum value, so it switches those accounts off), which revises `k20270104_fees` (the three fee tables; admins with `manage_admins` got `manage_fees`), which revises `j20270103_assignments` (the four assignment tables), which revises `i20270102_student_photos` (`student_photos`, `students.photo_at`), which revises `h20270101_face_test` (allows `test` as a face attempt purpose), which revises `g20261231_course_materials` (`course_materials`), which revises `f20261230_setup_links` (`password_reset_tokens.purpose`), which revises `e20261229_leave` (`leave_requests` and `attendance_records.leave_request_id`; admins with `manage_attendance` got `manage_leave`), which revises `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
+- There is a single head, `p20270109_hr` (the five staff and salary tables, `leave_requests.staff_id`; admins with `manage_admins` got `manage_hr`; a downgrade deletes leave of people without a teacher account), which revises `o20270108_hostel` (the five hostel tables; admins with `manage_admins` got `manage_hostel`), which revises `n20270107_library` (`books`, `book_copies`, `book_loans`; admins with `manage_admins` got `manage_library`), which revises `m20270106_admissions` (the admission tables; admins with `manage_admins` got `manage_admissions`), which revises `l20270105_guardians` (`guardian_links` and the role `guardian`; a downgrade can't remove the enum value, so it switches those accounts off), which revises `k20270104_fees` (the three fee tables; admins with `manage_admins` got `manage_fees`), which revises `j20270103_assignments` (the four assignment tables), which revises `i20270102_student_photos` (`student_photos`, `students.photo_at`), which revises `h20270101_face_test` (allows `test` as a face attempt purpose), which revises `g20261231_course_materials` (`course_materials`), which revises `f20261230_setup_links` (`password_reset_tokens.purpose`), which revises `e20261229_leave` (`leave_requests` and `attendance_records.leave_request_id`; admins with `manage_attendance` got `manage_leave`), which revises `d20261228_exams` (exam tables; admins with `manage_academics` got `manage_exams`), which revises `c20261227_retakes` (`subject_retakes`), which revises `b20261226_results` (result sheets and marks; admins with `manage_academics` got `manage_results`), which revises `a20261225_timetable_term` (`class_schedules.term_id`; existing rows went to the term in use), which revises `z20261224_promotion` (`faculties.duration_semesters`, `students.graduated_on`), which revises `y20261224_cohort_history` (classes a student was in before), which revises `x20261224_email_outbox` (outgoing email queue), which revises `w20261224_admin_permissions` (admin permissions NOT NULL; existing admins got all of them), which revises `v20261224_audit_log` (the general change log), which revises `u20261224_security_hardening` (sessions, login throttle, hashed reset tokens, class-targeted notifications, student notes), which revises `t20261223_low_turnout_review` (allows the `review_flagged` audit action), which revises `s20261212_scale_indexes` (indexes found by profiling a 50,000-student load database), which revises `r20261212_timestamptz` (every timestamp becomes timestamptz), which revises `q20261212_schema_cleanup` (dead objects, duplicates, DB-enforced rules), which revises `p20261018_face_verification` (face verification tables), which revises `o20261018_class_sessions` (the attendance redesign), which revises `n20251103_payload_receipts`.
 - There are **4 root revisions**: `001`, `008_rename_class_name_to_faculty`, `20250724_add_faculty_table` and `add_name_to_admins`. They are joined by merge revisions.
 - The roots assume tables already exist (for example, `001` alters `attendance_records`). As a result, **`alembic upgrade head` on an empty database fails**; use `setup-db` (below).
 - `009_conf_score_fix` and `009_update_confidence_score_precision` duplicate each other.

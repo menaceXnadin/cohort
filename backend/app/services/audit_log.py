@@ -7,7 +7,7 @@ session listener, so routes don't have to remember. Only two things need a call:
 * ``record`` for events that aren't a row change (a reset link was issued).
 
 ``get_current_user`` names the actor with ``set_actor``; without one the actor is "System".
-Passwords and face data are never written here.
+Passwords and face data are never written here; of salaries and private details only that they changed.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AcademicEvent, Admin, AdmissionPlace, AdmissionRound, Application, Assignment, AssignmentMark, AttendanceThreshold, Book, BookCopy, ClassSchedule, CourseMaterial, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty, Fee, FeeCharge, FeePayment,
-    GuardianLink, Hostel, HostelBill, HostelRoom, HostelStay, ResultSheet, SemesterConfiguration,
+    GuardianLink, Hostel, HostelBill, HostelRoom, HostelStay, PayExtra, PayRun, ResultSheet, SemesterConfiguration, Staff, StaffContract,
     Student, StudentResult, Subject, SubjectRetake, SystemSetting, Teacher, User,
 )
 from app.models.audit import AuditLog
@@ -38,7 +38,9 @@ _IGNORED = {"id", "created_at", "updated_at", "updated_by", "created_by", "is_cu
             # Results: calculated from the marks when a sheet is published
             "percentage", "letter", "grade_points", "passed", "rules", "sheet_id",
             "marked_by", "marked_at", "submitted_by", "decided_by", "decided_at", "submitted_at", "published_by", "published_at",
-            "received_by", "request_id", "cancelled_by", "ended_by"}
+            "received_by", "request_id", "cancelled_by", "ended_by", "finished_by", "finished_at"}
+# Logged as "changed", without the value: not everybody who reads the log may know it.
+_PRIVATE = {"basic_salary", "pay_items", "pay_amount", "pan_number", "bank_name", "bank_account", "home_address", "emergency_contact"}
 _PASSWORD = "hashed_password"
 
 
@@ -95,6 +97,10 @@ TRACKED: dict[type, Tracked] = {
     HostelStay: Tracked("hostel_stay", "hostel place of", lambda r: r.get("audit_name")),
     # One entry for the whole month, not one per student
     HostelBill: Tracked("hostel_bill", "hostel fees of", lambda r: r.get("audit_name")),
+    Staff: Tracked("staff", "staff record of", lambda r: r.get("audit_name")),
+    StaffContract: Tracked("staff_contract", "contract of", lambda r: r.get("audit_name")),
+    PayRun: Tracked("pay_run", "salaries of", lambda r: r.get("audit_name")),
+    PayExtra: Tracked("pay_extra", "one-off pay of", lambda r: r.get("audit_name")),
     AdmissionRound: Tracked("admission_round", "admission round", lambda r: r.get("name")),
     AdmissionPlace: Tracked("admission_place", "places for", lambda r: r.get("audit_name")),
     # Applying isn't logged; what happens to the application is.
@@ -144,7 +150,7 @@ def _entry(info: Mapping[str, Any], tracked: Tracked, action: str, row: Mapping[
 
 def _whole_row(row: Mapping[str, Any], side: str) -> dict[str, Any]:
     return {k: {side: _json(v)} for k, v in row.items()
-            if k not in _IGNORED and k != _PASSWORD and v is not None}
+            if k not in _IGNORED and k not in _PRIVATE and k != _PASSWORD and v is not None}
 
 
 def _loaded(state) -> dict[str, Any]:
@@ -164,6 +170,9 @@ def _update_entry(info: Mapping[str, Any], tracked: Tracked, state) -> Optional[
             continue
         if attr.key == _PASSWORD:
             password = True
+            continue
+        if attr.key in _PRIVATE:
+            changes[attr.key] = {"new": "changed"}
             continue
         # No old side when the column wasn't loaded before it was set.
         change = {"old": _json(history.deleted[0])} if history.deleted else {}

@@ -12,7 +12,7 @@ import { ErrorState } from '@/components/feedback/ErrorState';
 import { SelectField } from '@/components/fluent/fields';
 import LeaveReviewDialog from '@/components/leave/LeaveReviewDialog';
 import Pager from '@/components/leave/Pager';
-import { LEAVE_STATUS_LABELS, LEAVE_STATUS_VARIANTS, LEAVE_TYPES, leaveDates, leaveDays } from '@/components/leave/format';
+import { ROLES, LEAVE_STATUS_LABELS, LEAVE_STATUS_VARIANTS, LEAVE_TYPES, leaveDates, leaveDays } from '@/components/leave/format';
 import { api } from '@/integrations/api/client';
 
 const PAGE = 50;
@@ -67,7 +67,7 @@ const LeavePage: React.FC = () => {
             id="leave-role"
             value={filters.role}
             onChange={set('role')}
-            options={[{ value: ALL, label: 'Students and teachers' }, { value: 'student', label: 'Students' }, { value: 'teacher', label: 'Teachers' }]}
+            options={[{ value: ALL, label: 'Everyone' }, { value: 'student', label: 'Students' }, { value: 'teacher', label: 'Teachers' }, { value: 'staff', label: 'Other staff' }]}
           />
         </div>
         <div className="space-y-1.5">
@@ -103,7 +103,7 @@ const LeavePage: React.FC = () => {
                 <TableRow key={r.id}>
                   <TableCell>
                     <p className="text-body-strong text-text-primary">{r.name}</p>
-                    <p className="text-caption text-text-muted">{r.role === 'student' ? 'Student' : 'Teacher'} {r.code}</p>
+                    <p className="text-caption text-text-muted">{ROLES[r.role]} {r.code}</p>
                   </TableCell>
                   <TableCell>{r.faculty_name ?? '—'}{r.semester ? `, semester ${r.semester}` : ''}</TableCell>
                   <TableCell>{LEAVE_TYPES[r.leave_type]}</TableCell>
