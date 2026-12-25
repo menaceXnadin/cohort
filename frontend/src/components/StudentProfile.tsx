@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/useAuth';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '@/integrations/api/client';
+import MyGuardiansCard from '@/components/students/MyGuardiansCard';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
 import {
   Person20Regular,
@@ -298,7 +299,7 @@ const StudentProfile: React.FC = () => {
           <TabsTrigger value="password">Password</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="personal" className="mt-0">
+        <TabsContent value="personal" className="mt-0 space-y-4">
           <Card className="border-0 bg-surface-default shadow">
             <CardHeader className="border-b border-border-subtle px-5 py-4">
               <CardTitle className="flex items-center gap-2 text-subheading text-text-primary">
@@ -318,6 +319,7 @@ const StudentProfile: React.FC = () => {
               ))}
             </dl>
           </Card>
+          <MyGuardiansCard />
         </TabsContent>
 
         <TabsContent value="academic" className="mt-0">

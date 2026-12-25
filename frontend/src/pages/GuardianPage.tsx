@@ -1,0 +1,115 @@
+import React from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Certificate20Filled,
+  Certificate20Regular,
+  ClipboardTaskListLtr20Filled,
+  ClipboardTaskListLtr20Regular,
+  PersonCircle20Filled,
+  PersonCircle20Regular,
+  Receipt20Filled,
+  Receipt20Regular,
+} from '@fluentui/react-icons';
+import ChangePasswordForm from '@/components/ChangePasswordForm';
+import { AccountFigures, Charges, Payments } from '@/components/fees/AccountTables';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { ErrorState } from '@/components/feedback/ErrorState';
+import { SelectField } from '@/components/fluent/fields';
+import GuardianAttendance from '@/components/guardian/GuardianAttendance';
+import { AppShell, type NavGroup } from '@/components/layout/AppShell';
+import { ResultsView } from '@/components/results/StudentResults';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/useAuth';
+import { api } from '@/integrations/api/client';
+
+type Section = 'attendance' | 'results' | 'fees' | 'account';
+
+const Results: React.FC<{ studentId: number }> = ({ studentId }) => {
+  const query = useQuery({ queryKey: ['guardian', studentId, 'results'], queryFn: () => api.guardian.getResults(studentId) });
+  if (query.isError) return <ErrorState title="Couldn't load the results" message={query.error.message} onRetry={() => void query.refetch()} />;
+  return query.data ? <ResultsView record={query.data} /> : <Skeleton className="h-64 w-full" />;
+};
+
+const Fees: React.FC<{ studentId: number }> = ({ studentId }) => {
+  const query = useQuery({ queryKey: ['guardian', studentId, 'fees'], queryFn: () => api.guardian.getFees(studentId) });
+  if (query.isError) return <ErrorState title="Couldn't load the fees" message={query.error.message} onRetry={() => void query.refetch()} />;
+  if (!query.data) return <Skeleton className="h-64 w-full" />;
+  return (
+    <div className="space-y-4">
+      <AccountFigures account={query.data} />
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Charges charges={query.data.charges} />
+        <Payments payments={query.data.payments} receipts={`/guardian/students/${studentId}/receipts`} />
+      </div>
+    </div>
+  );
+};
+
+const Account: React.FC = () => (
+  <Card>
+    <div className="border-b border-border-subtle px-5 py-4">
+      <h2 className="text-subheading text-text-primary">Change password</h2>
+      <p className="text-caption text-text-muted">You stay signed in here. Every other device is signed out.</p>
+    </div>
+    <ChangePasswordForm />
+  </Card>
+);
+
+const TITLES: Record<Section, string> = { attendance: 'Attendance', results: 'Results', fees: 'Fees', account: 'My account' };
+
+/** The guardian portal: one student's records, to look at only. `?student=` picks the student. */
+const GuardianPage: React.FC<{ section: Section }> = ({ section }) => {
+  const { user, signOut } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const query = useQuery({ queryKey: ['guardian', 'students'], queryFn: () => api.guardian.getStudents() });
+  const students = query.data ?? [];
+  const student = students.find((s) => String(s.id) === params.get('student')) ?? students[0];
+  const chosen = student && students.length > 1 ? `?student=${student.id}` : '';
+  const navGroups: NavGroup[] = [{
+    groupLabel: 'Guardian Portal',
+    items: [
+      { label: 'Attendance', to: `/guardian${chosen}`, icon: ClipboardTaskListLtr20Regular, activeIcon: ClipboardTaskListLtr20Filled, end: true },
+      { label: 'Results', to: `/guardian/results${chosen}`, icon: Certificate20Regular, activeIcon: Certificate20Filled },
+      { label: 'Fees', to: `/guardian/fees${chosen}`, icon: Receipt20Regular, activeIcon: Receipt20Filled },
+      { label: 'My account', to: `/guardian/account${chosen}`, icon: PersonCircle20Regular, activeIcon: PersonCircle20Filled },
+    ],
+  }];
+
+  let body: React.ReactNode;
+  if (section === 'account') body = <Account />;
+  else if (query.isError) body = <ErrorState title="Couldn't load your students" message={query.error.message} onRetry={() => void query.refetch()} />;
+  else if (!query.data) body = <Skeleton className="h-64 w-full" />;
+  else if (!student) body = <EmptyState title="No student to show" description="Ask the student office to link you to your student." />;
+  else if (section === 'attendance') body = <GuardianAttendance key={student.id} studentId={student.id} />;
+  else if (section === 'results') body = <Results studentId={student.id} />;
+  else body = <Fees studentId={student.id} />;
+
+  return (
+    <AppShell roleLabel="Guardian" navGroups={navGroups} user={user} onSignOut={signOut} pageTitle={TITLES[section]}>
+      <div className="mx-auto w-full max-w-5xl space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-page-title text-text-primary">{TITLES[section]}</h1>
+            {section !== 'account' && student && (
+              <p className="text-body text-text-muted">
+                {student.name} ({student.student_number}) · {student.faculty_name ?? '—'}, {student.graduated_on ? 'graduated' : `semester ${student.semester}`}
+              </p>
+            )}
+          </div>
+          {section !== 'account' && students.length > 1 && (
+            <SelectField
+              aria-label="Student" className="max-w-64" value={student?.id}
+              options={students.map((s) => ({ value: s.id, label: s.name }))}
+              onChange={(id) => setParams({ student: id }, { replace: true })}
+            />
+          )}
+        </div>
+        {body}
+      </div>
+    </AppShell>
+  );
+};
+
+export default GuardianPage;

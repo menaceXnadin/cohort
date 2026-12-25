@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { api, type TermResults } from '@/integrations/api/client';
+import { api, type StudentRecord, type TermResults } from '@/integrations/api/client';
 
 const TermCard: React.FC<{ term: TermResults }> = ({ term }) => (
   <Card className="overflow-hidden">
@@ -78,7 +78,11 @@ const StudentResults: React.FC<{ studentId?: string }> = ({ studentId }) => {
     return <ErrorState title="Couldn't load the results" message={query.error.message} onRetry={() => void query.refetch()} />;
   }
   if (!query.data) return <Skeleton className="h-40 w-full" />;
-  const record = query.data;
+  return <ResultsView record={query.data} transcript={studentId ? `/app/students/${studentId}/transcript` : '/student/transcript'} />;
+};
+
+/** `transcript`: address of the page to print, if there is one. */
+export const ResultsView: React.FC<{ record: StudentRecord; transcript?: string }> = ({ record, transcript }) => {
   if (record.terms.length === 0) {
     return <EmptyState title="No results yet" description="Results appear here once they are published." />;
   }
@@ -97,12 +101,11 @@ const StudentResults: React.FC<{ studentId?: string }> = ({ studentId }) => {
             </div>
           ))}
         </dl>
-        <Link
-          to={studentId ? `/app/students/${studentId}/transcript` : '/student/transcript'}
-          className={buttonVariants({ variant: 'outline' })}
-        >
-          <DocumentText16Regular aria-hidden /> Transcript
-        </Link>
+        {transcript && (
+          <Link to={transcript} className={buttonVariants({ variant: 'outline' })}>
+            <DocumentText16Regular aria-hidden /> Transcript
+          </Link>
+        )}
       </Card>
       {record.retakes.map((r) => (
         <p key={r.id} className="rounded-md bg-surface-subtle px-5 py-2 text-body text-text-secondary">

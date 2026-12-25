@@ -16,6 +16,7 @@ const portalForPath = (path: string): PortalRole | null => {
   if (path === '/app' || path.startsWith('/app/')) return 'admin';
   if (path === '/teacher' || path.startsWith('/teacher/')) return 'teacher';
   if (path === '/student' || path.startsWith('/student/') || path === '/face-registration') return 'student';
+  if (path === '/guardian' || path.startsWith('/guardian/')) return 'guardian';
   return null;
 };
 

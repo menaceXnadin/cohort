@@ -131,7 +131,7 @@ export const ShellCommandPalette: React.FC<ShellCommandPaletteProps> = ({
   };
 
   const isCurrent = (item: NavItem) =>
-    !!matchPath({ path: item.to, end: item.end ?? false }, location.pathname);
+    !!matchPath({ path: item.to.split('?')[0], end: item.end ?? false }, location.pathname);
 
   const isDark = resolvedTheme === 'dark';
 

@@ -5,13 +5,19 @@ import { PrintFacts, PrintPage, PrintSheet } from '@/components/PrintPage';
 import { METHODS, feeDay, money } from '@/components/fees/format';
 import { api } from '@/integrations/api/client';
 
-/** A payment receipt to print; `own` for the signed-in student's. */
+/** A payment receipt to print; `own` for the signed-in student's, and with `:studentId` for their guardian. */
 const FeeReceiptPage: React.FC<{ own?: boolean }> = ({ own = false }) => {
-  const paymentId = Number(useParams().paymentId);
-  const query = useQuery({ queryKey: ['fees', 'receipt', own, paymentId], queryFn: () => api.fees.getReceipt(paymentId, own) });
+  const params = useParams();
+  const paymentId = Number(params.paymentId);
+  const child = params.studentId ? Number(params.studentId) : null;
+  const query = useQuery({
+    queryKey: ['fees', 'receipt', child ?? own, paymentId],
+    queryFn: () => (child ? api.guardian.getReceipt(child, paymentId) : api.fees.getReceipt(paymentId, own)),
+  });
   const p = query.data;
+  const back = child ? `/guardian/fees?student=${child}` : own ? '/student/fees' : p ? `/app/fees?student=${p.student.id}` : '/app/fees';
   return (
-    <PrintPage back={own ? '/student/fees' : p ? `/app/fees?student=${p.student.id}` : '/app/fees'} query={query}>
+    <PrintPage back={back} query={query}>
       {p && (
         <PrintSheet>
           <header className="flex items-start justify-between gap-4 border-b border-border-default pb-4">

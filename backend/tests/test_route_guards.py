@@ -2,7 +2,7 @@
 
 Walks ``app.routes`` and, for each POST/PUT/PATCH/DELETE route, the full FastAPI dependant
 tree (route-, router- and sub-dependencies). A route counts as guarded only if
-``app.api.dependencies.get_current_user`` (the JWT validator every role guard builds on)
+``app.api.dependencies.get_signed_in_user`` (the JWT validator every role guard builds on)
 appears somewhere in that tree. Do not weaken this test: fix the route or, for a genuinely
 public endpoint, add it to ``PUBLIC_MUTATING_ROUTES`` with a justification.
 """
@@ -26,7 +26,7 @@ PUBLIC_READ_ROUTES = {("GET", "/health"), ("GET", "/api/health")}
 def _auth_roots():
     from app.api import dependencies
 
-    return {dependencies.get_current_user}
+    return {dependencies.get_signed_in_user}
 
 
 def _dependency_calls(dependant, seen=None):
@@ -64,7 +64,7 @@ def test_every_mutating_route_requires_auth(app):
     if offenders:
         pytest.fail(
             f"{len(offenders)} mutating route(s) have no authentication dependency "
-            "(get_current_user not in their dependency tree):\n  " + "\n  ".join(sorted(offenders)),
+            "(get_signed_in_user not in their dependency tree):\n  " + "\n  ".join(sorted(offenders)),
             pytrace=False,
         )
 

@@ -22,6 +22,7 @@ Where the code implements each part:
 | Course materials | `backend/app/services/materials.py` |
 | Assignments, handed-in work and its marks | `backend/app/services/assignments.py` |
 | Fees, students' accounts, payments and receipts | `backend/app/services/fees.py` |
+| Guardians and what they may see | `backend/app/services/guardians.py` |
 | What a class shares: who may open and change it, stored files | `backend/app/services/class_content.py` |
 | Errors | `backend/app/services/domain_errors.py` (`DomainError`) |
 
@@ -243,7 +244,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 
   | Permission | Allows |
   |---|---|
-  | `manage_students` | Students, their notes and face registration, their password reset |
+  | `manage_students` | Students, their notes and face registration, their guardians, the password reset of both |
   | `manage_teachers` | Teachers, their class assignments, their password reset |
   | `manage_academics` | Faculties, subjects, timetables, terms, calendar events |
   | `manage_attendance` | Registers, corrections, exclusions, cancelling and make-ups, automatic absences |
@@ -339,3 +340,13 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Moving class, graduating or leaving** doesn't change what a student owes; they stay on the list.
 - **Notifications** go to each student concerned: charged, due date changed, charges taken back, a discount, a payment, a cancellation (with the reason).
 - **Change log:** fees, payments and entries for one student; charging a class or taking it back is one entry about the fee. Fees don't affect attendance, exams or results.
+
+## 14. Guardians (`guardians`)
+- **A guardian is a parent or another person who may look at a student's records and change nothing.** They have their own role, `guardian`, and see: the student's attendance (the same numbers as the student, and each held class with its status), published results, and fees with receipts. They don't see leave requests and their reasons, notes, photos, face data, assignments or teachers' feedback.
+- **Closed by default.** `get_current_user` refuses guardians, so every endpoint is closed to them unless it uses `get_current_guardian` (the read-only `/guardian/*`) or `get_signed_in_user` (their own sign-in). `tests/test_guardians.py` holds the full list of what they can reach; adding to it is a decision, not a fix.
+- **Only the office links them** (`manage_students`), with a name, an email and the relation. `services/guardians.py` is the only writer of `guardian_links`. A student may have several guardians and a guardian several students. Another student, or one they are no longer linked to, is a 404.
+- **The account** is made with the first link. The office gets a link (14 days, shown once) with which the guardian chooses a password, and can make a new one, which ends the earlier ones. An email that already belongs to a guardian must be confirmed (`guardian_exists`), so that a typing mistake doesn't show one family another's records. The email of a student or of staff can't be used.
+- **Removing** a guardian from a student works at once. Without any student left, the account is switched off and signed out. Added again, it needs a new password.
+- **A removed student** disappears from the guardian's list and can't get new guardians. A graduate stays.
+- **Students see who can see them** on their profile. Whether an adult student has to agree first is up to the university; Cohort doesn't ask for it.
+- **Change log:** adding and removing a guardian, and every new password link.

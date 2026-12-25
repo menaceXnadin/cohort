@@ -12,6 +12,7 @@ class UserRole(str, Enum):
     # Align with DB enum which stores teacher role as 'faculty'
     TEACHER = "faculty"
     FACULTY = "faculty"  # alias for clarity/compatibility
+    GUARDIAN = "guardian"
 
 class AttendanceStatus(str, Enum):
     PRESENT = "present"

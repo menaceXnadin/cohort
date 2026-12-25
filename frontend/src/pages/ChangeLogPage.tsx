@@ -41,6 +41,7 @@ const ENTITY_LABELS: Record<string, string> = {
   fee: 'Fees',
   fee_charge: 'Fee entries of one student',
   fee_payment: 'Payments',
+  guardian_link: 'Guardians of students',
   setting: 'Settings',
   attendance_threshold: 'Attendance bands',
 };

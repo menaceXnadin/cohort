@@ -24,6 +24,7 @@ import {
   Dismiss12Regular,
   Dismiss16Regular,
   People20Regular,
+  PeopleTeam20Regular,
   PersonAdd20Regular,
   Filter20Regular,
   ArrowLeft20Regular,
@@ -50,6 +51,7 @@ import { clearAuthToken } from '@/lib/authToken';
 import { SelectField } from '@/components/fluent/fields';
 import { confirmDialog } from '@/lib/confirmDialog';
 import { hasPermission } from '@/lib/permissions';
+import GuardiansDialog from '@/components/students/GuardiansDialog';
 import AddPhotosDialog from '@/components/students/AddPhotosDialog';
 import ImportStudentsDialog from '@/components/students/ImportStudentsDialog';
 
@@ -200,6 +202,7 @@ const StudentTable = ({
   onDelete,
   onRestore,
   onFace,
+  onGuardians,
   isLoading = false,
   sortBy,
   sortDir,
@@ -216,6 +219,7 @@ const StudentTable = ({
   onDelete: (studentId: string) => void;
   onRestore: (student: StudentRow) => void;
   onFace: (student: StudentRow) => void;
+  onGuardians: (student: StudentRow) => void;
   isLoading?: boolean;
   sortBy?: SortField;
   sortDir?: 'asc' | 'desc';
@@ -373,6 +377,10 @@ const StudentTable = ({
                               <ScanPerson20Regular className="text-text-muted" aria-hidden />
                               Face registration…
                             </DropdownMenuItem>
+                            <DropdownMenuItem disabled={!student.id} onSelect={() => onGuardians(student)} className="gap-2">
+                              <PeopleTeam20Regular className="text-text-muted" aria-hidden />
+                              Guardians…
+                            </DropdownMenuItem>
                             {!student.removed && (
                               <>
                                 <DropdownMenuSeparator />
@@ -419,6 +427,7 @@ const StudentTable = ({
 const StudentsPage = () => {
   const [selectedStudent, setSelectedStudent] = useState<StudentFormData | undefined>(undefined);
   const [faceStudent, setFaceStudent] = useState<StudentRow | null>(null);
+  const [guardiansOf, setGuardiansOf] = useState<StudentRow | null>(null);
   const [faceFilter, setFaceFilter] = useState<FaceFilter>('any');
   const [withoutPhoto, setWithoutPhoto] = useState(false);
   const [showRemoved, setShowRemoved] = useState(false);
@@ -1126,6 +1135,7 @@ const StudentsPage = () => {
               onDelete={handleDeleteStudent}
               onRestore={(student) => void handleRestoreStudent(student)}
               onFace={setFaceStudent}
+              onGuardians={setGuardiansOf}
               isLoading={isLoading}
               sortBy={sortBy}
               sortDir={sortDir}
@@ -1155,6 +1165,13 @@ const StudentsPage = () => {
           if (!open) setFaceStudent(null);
         }}
       />
+      {guardiansOf?.id && (
+        <GuardiansDialog
+          student={{ id: Number(guardiansOf.id), name: guardiansOf.full_name }}
+          canChange={!guardiansOf.removed && hasPermission(user, 'manage_students')}
+          onClose={() => setGuardiansOf(null)}
+        />
+      )}
     </div>
   );
 };

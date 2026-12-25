@@ -37,7 +37,7 @@ def _normalize_role(role) -> str:
 
 
 def role_of(user) -> str:
-    """Return the user's role as a lowercase string ("admin", "faculty", "student")."""
+    """Return the user's role as a lowercase string ("admin", "faculty", "student", "guardian")."""
     return _normalize_role(getattr(user, "role", None))
 
 
@@ -49,11 +49,12 @@ def has_role(user, *roles) -> bool:
     return role_of(user) in wanted
 
 
-async def get_current_user(
+async def get_signed_in_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: AsyncSession = Depends(get_db)
 ) -> User:
-    """Get current authenticated user."""
+    """Whoever is signed in, guardians too. Only for what anyone may do with their own sign-in
+    (``routes/auth.py``); everything else uses ``get_current_user``."""
     token = credentials.credentials
     payload = verify_token(token)
 
@@ -112,9 +113,24 @@ async def get_current_user(
     return user
 
 
+async def get_current_user(user: User = Depends(get_signed_in_user)) -> User:
+    """The signed-in student, teacher or admin. Guardians are refused here, so an endpoint is closed
+    to them unless it asks for ``get_current_guardian`` (``tests/test_guardians.py`` lists those)."""
+    if has_role(user, "guardian"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+    return user
+
+
+async def get_current_guardian(user: User = Depends(get_signed_in_user)) -> User:
+    """A signed-in guardian. Which students they see: ``services/guardians.py``."""
+    if not has_role(user, "guardian"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+    return user
+
+
 def get_session_id(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(get_signed_in_user),
 ) -> Optional[str]:
     """Session id of the caller's (already validated) token; ``None`` for tokens without one."""
     return verify_token(credentials.credentials).get("sid")

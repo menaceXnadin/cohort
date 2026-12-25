@@ -12,7 +12,7 @@ from app.schemas import (
     PasswordChangeRequest, PasswordResetRequest, PasswordResetConfirm, PasswordResetResponse
 )
 from app.api.dependencies import (
-    admin_permissions, ensure_permission, get_current_user, get_session_id, has_role, require_admin_role,
+    admin_permissions, ensure_permission, get_session_id, get_signed_in_user, has_role, require_admin_role,
     require_permission, role_of,
 )
 from app.core import permissions
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 
 #: Whoever can reset a password can take the account over, so it needs the permission for that role.
 _RESET_PERMISSION = {"student": permissions.MANAGE_STUDENTS, "faculty": permissions.MANAGE_TEACHERS,
-                     "admin": permissions.MANAGE_ADMINS}
+                     "admin": permissions.MANAGE_ADMINS, "guardian": permissions.MANAGE_STUDENTS}
 
 
 async def _signed_in_user(db: AsyncSession, user: User) -> UserSchema:
@@ -131,7 +131,7 @@ async def register_student(
 
 @router.get("/me", response_model=UserSchema)
 async def get_current_user_info(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_signed_in_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Get current user information."""
@@ -150,7 +150,7 @@ async def logout(
 
 @router.post("/refresh-token", response_model=Token)
 async def refresh_token(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_signed_in_user),
     session_id: str | None = Depends(get_session_id),
     db: AsyncSession = Depends(get_db)
 ):
@@ -167,7 +167,7 @@ async def refresh_token(
 async def change_password(
     body: PasswordChangeRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_signed_in_user),
     session_id: str | None = Depends(get_session_id),
     db: AsyncSession = Depends(get_db)
 ):

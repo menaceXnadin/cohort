@@ -63,6 +63,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_face_enrollment.py` | Enrolment, deletion, admin reset, duplicate and spoof blocking, student payload privacy |
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py`, `test_campus_network.py` | Pure face helpers, rotating codes, policy parsing and validation, campus addresses |
 | `tests/test_metrics_consumers.py` | Every percentage endpoint reports the same numbers |
+| `tests/test_guardians.py` | Guardians: every endpoint they can reach (walks all routes), only their own students, the same numbers as the student, one account for several students, removing the last one, password links |
 | `tests/test_route_guards.py` | Fails if any write endpoint lacks auth (allowlist: login, forgot/reset password) |
 | `tests/test_student_photos.py` | The office's photo: compulsory for a new student, what is refused, who may see it, adding by student ID, and face registration by another person |
 | `tests/test_student_import.py` | Importing students: problems by line, all or nothing, repeating a file, set-up links, a full file of 5,000 |

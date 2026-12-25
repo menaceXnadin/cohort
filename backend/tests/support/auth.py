@@ -1,6 +1,6 @@
 """Real JWTs for tests, minted with ``app.core.security.create_access_token``.
 
-``get_current_user`` (app/api/dependencies.py) validates ``sub`` (users.id as str) and
+``get_signed_in_user`` (app/api/dependencies.py) validates ``sub`` (users.id as str) and
 ``role`` (must equal users.role), so tokens are built exactly that way.
 """
 from __future__ import annotations

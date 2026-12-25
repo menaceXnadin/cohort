@@ -5,9 +5,10 @@ This is the orientation for AI coding agents and new developers. Read it first, 
 ## What this is
 Cohort (formerly AttendAI) is a campus platform for universities, built around face-verified class attendance. Around that core it covers scheduling and the academic calendar, analytics, notifications, streaks and badges, and system monitoring. It began as a final-year project and is **not deployed**. The local PostgreSQL database holds **dummy data only**, and the owner doesn't mind losing it, so you don't need backups before migrations.
 
-- **Roles:** admin, teacher (the DB role is `faculty`; the profile lives in `teachers`) and student.
+- **Roles:** admin, teacher (the DB role is `faculty`; the profile lives in `teachers`), student and guardian.
 - **Students** check in with their face during a time window around each class.
 - **Teachers** take class registers.
+- **Guardians** only look at the attendance, results and fees of the students the office linked them to.
 - **Admins** manage students, teachers, faculties, timetables, terms, the calendar, attendance corrections, fees and analytics.
 - **A scheduler** creates class sessions and adds automatic absences after classes that were held.
 
@@ -15,7 +16,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `k20270104_fees`) |
+| `backend/alembic/` | Migrations (head `l20270105_guardians`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build, server images on pushes to `master` and on pull requests |
 | `deploy/` | One-server setup: `docker-compose.yml`, `init.sh`; the images are `backend/Dockerfile` and `frontend/Dockerfile` + `Caddyfile` ([guide](docs/system/deployment.md)) |
@@ -46,13 +47,14 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
    - `exams.py` schedules exams, gives seats and decides who may sit;
    - `materials.py` is the only writer of course materials and their files, and `assignments.py` of assignments, handed-in work and its marks; what both share (who belongs to a class, stored files) is in `class_content.py`;
    - `student_photos.py` is the only writer of the office's student photos;
-   - `fees.py` is the only writer of fees, charges and payments; they are cancelled, never deleted or rewritten.
+   - `fees.py` is the only writer of fees, charges and payments; they are cancelled, never deleted or rewritten;
+   - `guardians.py` is the only writer of guardian links.
 2. **The unit of attendance is a class session** (`class_sessions`: one timetable slot on one date). There are no per-student "cancelled" rows; cancellation lives on the session.
 3. **No fabricated absences.** Automatic absences apply only to sessions that were held, after `end + grace`, and never before `tracking_start_date`. Sessions nobody recorded are surfaced as *unrecorded*.
 4. **Never silently overwrite or delete attendance.** Changes go through the recording service, which writes `attendance_audit_log`. Deleting people deactivates `users.is_active`. Foreign keys to attendance use RESTRICT. Everything else (people, settings, terms, timetables, events) is recorded in `audit_log` automatically when changed through the ORM; for a Core `DELETE` on those tables use `audit_log.delete_rows`, and don't use Core `UPDATE`/`INSERT` on them.
 5. **Time:** use `app.core.clock` (`app_now()`, `app_today()`, Asia/Kathmandu) for every business decision. Never use `datetime.now()`, `date.today()` or `CURRENT_DATE` there.
 6. **Terms come from `semester_configurations` by date.** `academic_year` is a label; never compare it with the calendar year.
-7. **Auth:** every write endpoint needs a guard from `api/dependencies.py` (`tests/test_route_guards.py` enforces this). Admin writes use `require_permission(...)` (or `require_staff(...)` where teachers may write too) with a name from `core/permissions.py`; `tests/test_permissions.py` enforces it. Compare roles with `has_role(user, "admin" | "teacher" | "student")`, never `user.role == "admin"` (the role is an Enum). Student-scoped reads go through `resolve_student_scope`.
+7. **Auth:** guardians are refused by `get_current_user`; what they may read is listed in `tests/test_guardians.py`. every write endpoint needs a guard from `api/dependencies.py` (`tests/test_route_guards.py` enforces this). Admin writes use `require_permission(...)` (or `require_staff(...)` where teachers may write too) with a name from `core/permissions.py`; `tests/test_permissions.py` enforces it. Compare roles with `has_role(user, "admin" | "teacher" | "student")`, never `user.role == "admin"` (the role is an Enum). Student-scoped reads go through `resolve_student_scope`.
 8. **API compatibility:** keep endpoint paths and response field names; only add fields. Percentages may be `null` (no data), and the legacy numeric fields stay numbers.
 9. **Frontend design system:** Microsoft Teams / Fluent 2 tokens. Use only the semantic Tailwind classes (`bg-surface-*`, `text-text-*`, `border-border-*`, `bg-brand`/`text-brand-foreground`, `status-*`, `chart-1..8`), never raw palette colours like `bg-blue-500`. Prefer `@fluentui/react-icons`. **No browser-native controls** (`<select>`, `<input type="date|time|number|color|checkbox">`, `confirm`, `alert`, `<details>`): use the Fluent UI ones in `components/fluent/`, and write a custom one only when Fluent has none. See [`docs/system/frontend.md`](docs/system/frontend.md).
 10. **Server-authoritative UI:**

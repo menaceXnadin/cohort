@@ -78,7 +78,7 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 - **Renewal:** the server only refreshes tokens that still work, so the provider renews the token when it has under 10 minutes left (checked every minute and when the tab becomes visible). A computer that sleeps past the expiry has to sign in again.
 - **End of session:** on a 401 the `api` client clears the token and fires `SESSION_ENDED_EVENT`; the provider then clears the user, and `ProtectedRoute` shows the login page. Signing out in one tab signs out the others. A 403 never ends the session.
 - The QueryClient (`lib/queryClient.ts`) is emptied on every sign-in and sign-out, so one user's data can't reach the next.
-- Read auth with `const { user, loading, signIn, signOut } = useAuth()`. `user.role` is `admin`, `teacher` (or `faculty`) or `student`. Self-registration is disabled.
+- Read auth with `const { user, loading, signIn, signOut } = useAuth()`. `user.role` is `admin`, `teacher` (or `faculty`), `student` or `guardian`. Self-registration is disabled.
 
 **Guards:**
 - `ProtectedRoute` shows `FullPageLoader` while `loading`, sends anonymous users to `/login` (with `state.from`), and enforces the portal for the path: `/app*` → admin, `/teacher*` → teacher/faculty, `/student*` and `/face-registration` → student. A user on the wrong portal is sent to **their own** home (`/app`, `/teacher` or `/student`), so redirects can't loop. Roles are mapped in `lib/portalRole.ts`; a role with no portal gets `NoPortalNotice` (with a sign-out button), never the student portal.
@@ -116,7 +116,8 @@ npx tsc -p tsconfig.app.json --noEmit    # type check: must report 0 errors
 | `/app/leave` | `LeavePage` | admin with `manage_leave` |
 | `/app/fees` | `FeesPage` | admin with `manage_fees` |
 | `/student/fees` | `StudentFeesPage` | student |
-| `/app/fees/receipts/:paymentId`, `/student/fees/receipts/:paymentId` | `FeeReceiptPage` (outside the shell, for printing) | admin with `manage_fees`, student |
+| `/app/fees/receipts/:paymentId`, `/student/fees/receipts/:paymentId`, `/guardian/students/:studentId/receipts/:paymentId` | `FeeReceiptPage` (outside the shell, for printing) | admin with `manage_fees`, student, guardian |
+| `/guardian` (attendance), `/guardian/results`, `/guardian/fees`, `/guardian/account` | `GuardianPage` (`section`) | guardian |
 | `/teacher/leave`, `/student/leave` | `TeacherLeavePage`, `StudentLeavePage` | teacher, student |
 | `/app/exams` | `ExamsPage` | admin |
 | `/app/results` | `ResultsPage` | admin |
@@ -217,6 +218,8 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 | `teacher` | Teacher portal: `getDashboard`, `getSchedule`, `getSubjectStudentsWithAttendance` (roster with `can_edit`, `edit_block_reason`, `session`), `bulkMarkAttendance` (`/teacher/attendance/bulk-mark`, takes the same `confirm_held` and `mark_remaining_absent` options), `cancelClass` and `uncancelClass`, and notifications (`getInbox`, `markRead`, `sendNotification`, ...) |
 | `studentAttendance` | Logged-in student's `/student-attendance/{summary,subject-breakdown,analytics,goals}` |
 | `fees` | `getAll`, `add`, `change`, `remove`, `charge`, `undoCharges`, `getStudents`, `getAccount`, `adjust`, `cancelCharge`, `pay`, `cancelPayment`, `getPayments`, `getReceipt`, `getMine` |
+| `guardians` | `getForStudent`, `add`, `newSetupLink`, `remove`, `getMine` (the student's own list) |
+| `guardian` | The guardian portal: `getStudents`, `getAttendance`, `getRecords`, `getResults`, `getFees`, `getReceipt` |
 | `leave` | `getMine`, `request`, `withdraw`, `getAll`, `get`, `decide`, `cancel` |
 | `materials` | `getClasses`, `getClass`, `getMine`, `add` (sends a `FormData`), `change`, `remove`, `download` (a `Blob`; `apiRequest` option `asBlob`) |
 | `assignments` | `getClasses`, `getClass`, `add`, `change`, `remove`, `getSubmissions`, `getWork`, `mark`, `unmark`, `getMine`, `handIn`, `downloadTask`, `downloadWork` |
@@ -310,6 +313,7 @@ All requests go through `apiRequest(path, init)`, which calls `fetch('/api' + pa
 - Assignments: `components/assignments/` (keys `['assignments', ...]`). `ClassAssignmentsView` lists a class's assignments, `SubmissionsView` (`?assignment=`) who handed in, and `MarkDialog` one student's work; students use `StudentAssignmentsPage` and `HandInDialog`. Show due and hand-in times with `showMoment` from `format.ts`: it keeps campus time in any browser time zone. `FilePicker` opens the file window without showing the browser's control.
 - Exams: `components/exams/` (keys `['exams', ...]`). `ExamTimetable` and `ExamRoomsPanel` are the admin tabs; `ExamView` (the exam in `?exam=<id>`) serves admins and teachers and shows only what `can_edit` and `can_decide` allow; `TeacherPicker` searches teachers on the server.
 - Fees: `components/fees/` (keys `['fees', ...]`). `FeesPage` has the tabs Students, Class fees and Payments (`?tab=`), or one account (`?student=`, `AccountView`). `AccountTables` is shared with the student page. Show amounts with `money` and read typed ones with `readMoney` (`format.ts`). `PaymentDialog` makes its `request_id` once when it opens, so trying again is safe.
+- Guardians: the office opens `GuardiansDialog` from a student's menu on `StudentsPage` (key `['guardians', studentId]`); the student sees `MyGuardiansCard` on their profile. The portal is `GuardianPage` with `components/guardian/` (keys `['guardian', ...]`); `?student=` picks the student when there are several. It reuses `ResultsView` and `AccountTables`. **Guardians get 403 from every other endpoint**, so nothing in the portal may use hooks such as `useAttendancePolicy`.
 - Printable documents (transcript, admit card, sign-in sheet, payment receipt) use `components/PrintPage.tsx`: back and print buttons, light colours on paper, one `PrintSheet` per document.
 - Results: `components/results/` (keys `['results', ...]`). `ResultClasses` (class list, and the sheet of the class in `?class=term-faculty-semester-subject`) serves both admins and teachers; `ResultSheetEditor` shows only the actions the server allows (`can_edit`, `can_publish`, `can_return`) and shows a grade only once the marks are saved. `StudentResults` serves the student's page and the admin's student form. `/app/results` has the tabs Classes, Retakes (`RetakesPanel`) and Grading rules. `TranscriptPage` prints in the light colours whatever the theme is.
 - Promotion: `pages/PromotionPage.tsx` (key `['promotion', facultyId, ...]`). Choose a faculty, set its length, tick who repeats per class, accept any warnings, then promote.

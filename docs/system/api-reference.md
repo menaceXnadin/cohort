@@ -32,7 +32,7 @@ wins.
   Lifetime is `settings.access_token_expire_minutes` (default 30). `POST /auth/refresh-token` needs a
   token that is still valid. Logout ends the session, so its tokens stop working at once
   (architecture.md, "Sign-in and sessions").
-- `get_current_user` returns 401 when the token is invalid or expired, its session has ended, the user is missing or
+- `get_signed_in_user`, on which every guard builds, returns 401 when the token is invalid or expired, its session has ended, the user is missing or
   inactive, or the token's role differs from the DB role. Messages: "Could not validate credentials",
   "User not found", "Inactive user", "Role mismatch".
 - **No `Authorization` header gives 403 `{"detail":"Not authenticated"}`** (FastAPI 0.116
@@ -41,13 +41,15 @@ wins.
   before they expire; a 401 signs the user out, a 403 doesn't.
 
 ### 1.3 Roles and guards
-The stored roles are `admin`, `faculty` (the teacher role) and `student`. `has_role(user, "teacher")`
+The stored roles are `admin`, `faculty` (the teacher role), `student` and `guardian`. `has_role(user, "teacher")`
 also matches `faculty`. Always use `has_role`/`role_of`: `user.role` is an enum, so `== "admin"` is always False.
 
 | Guard (tables) | Dependency | Meaning |
 |---|---|---|
 | `public` | none | No token needed |
-| `auth` | `get_current_user` | Any authenticated user. Many handlers restrict further in code (noted as `auth→...`) |
+| `signed in` | `get_signed_in_user` | Anyone signed in, guardians too. Only for a person's own sign-in |
+| `guardian` | `get_current_guardian` | role guardian. Which students: `guardians.linked_student` |
+| `auth` | `get_current_user` | Any authenticated user except guardians (403). Many handlers restrict further in code (noted as `auth→...`) |
 | `admin` | `require_admin_role` | role admin |
 | `admin+` | `get_current_admin` | role admin **and** an `admins` profile row (404 "Admin profile not found" otherwise) |
 | `perm:x` | `require_permission("x")` | admin with permission `x` (domain-rules.md §9). 403 `{detail: {code: "permission_required", permission, message}}` otherwise |
@@ -119,12 +121,12 @@ superseded; 410 = retired.
 |---|---|---|---|
 | POST | /auth/login | public | Email+password → token + user; starts a session. 401 "Incorrect email or password" / "Account is inactive". 429 + `Retry-After` after repeated failures |
 | POST | /auth/register-student | admin+ | DEPRECATED legacy student creation (does not set faculty_id/semester/batch). The UI uses `POST /students/` |
-| GET | /auth/me | auth | Current user. For admins `permissions` lists what they may change (also in the login and refresh responses); `null` for other roles |
-| POST | /auth/logout | auth | End this session |
-| POST | /auth/refresh-token | auth | New token for the same session (same `Token` shape). 401 once the session has ended |
-| POST | /auth/change-password | auth | `{current_password, new_password}` (≥8 chars). 400 wrong or unchanged password, 429 throttled. Signs out the user's other sessions |
+| GET | /auth/me | signed in | Current user. For admins `permissions` lists what they may change (also in the login and refresh responses); `null` for other roles |
+| POST | /auth/logout | signed in | End this session |
+| POST | /auth/refresh-token | signed in | New token for the same session (same `Token` shape). 401 once the session has ended |
+| POST | /auth/change-password | signed in | `{current_password, new_password}` (≥8 chars). 400 wrong or unchanged password, 429 throttled. Signs out the user's other sessions |
 | POST | /auth/forgot-password | public | Always answers the same for known and unknown emails. `delivery` is `"email"` when the server emails a link (at most 3 an hour), or `"admin"` when the request goes on the admins' list (changes nothing while a request or link is still valid) |
-| POST | /auth/admin/generate-reset-link | admin | Needs `manage_students`, `manage_teachers` or `manage_admins`, depending on whose account it is. Issue a reset link (1 hour, single use). Returned only here; earlier links stop working |
+| POST | /auth/admin/generate-reset-link | admin | Needs `manage_students` (also for guardians), `manage_teachers` or `manage_admins`, depending on whose account it is. Issue a reset link (1 hour, single use). Returned only here; earlier links stop working |
 | GET | /auth/admin/reset-requests | admin | Open requests for the kinds of account the caller may reset (not the set-up links of imported students), with server-computed expiry flag. `token` is always `null` |
 | POST | /auth/reset-password | public | Set a new password with a valid reset or set-up token. Ends the account's other links and signs the user out everywhere |
 
@@ -288,6 +290,23 @@ Rules: domain-rules.md §13. "Admin" means perm:manage_fees, for reading too. Am
 | POST | /fees/payments/{payment_id}/cancel | admin | `{reason}`. 409 `already_cancelled` |
 | GET | /fees/me | student | Own account, without the staff names and cancelled charges |
 | GET | /fees/me/payments/{payment_id} | student | Own receipt. 404 `payment_not_found` for another's |
+
+### 2.4h Guardians — `routes/guardians.py` — `api.guardians` (office, student), `api.guardian` (portal)
+Rules: domain-rules.md §14. A guardian of a student is `{id, full_name, email, relation, added_at}`; `id` is the link's. `relation`: `father`, `mother`, `spouse`, `guardian`, `other`.
+
+| Method | Path | Guard | Purpose |
+|---|---|---|---|
+| GET | /guardians/students/{student_id} | admin | The student's guardians |
+| POST | /guardians/students/{student_id} | perm:manage_students | `{full_name, email, relation, use_existing?}` → `{id, setup_url, link_expires_at}`; `setup_url` is shown once and `null` when the guardian has an account. 409 `guardian_exists` (details `full_name`, `students`; send `use_existing: true` to confirm), `already_linked`, `email_in_use`, `student_removed` |
+| POST | /guardians/{link_id}/setup-link | perm:manage_students | New link to choose a password → `{setup_url, link_expires_at}`; earlier ones stop working |
+| DELETE | /guardians/{link_id} | perm:manage_students | Without a student left, the account is switched off |
+| GET | /guardians/me | student | Who can see the caller's records |
+| GET | /guardian/students | guardian | `[{id, name, student_number, faculty_name, semester, graduated_on, relation}]` |
+| GET | /guardian/students/{student_id}/attendance | guardian | `{term, term_state, overall, per_subject, eligibility, policy}` of the metrics block (§3.7), for the current or last term. This and the paths below: 404 `student_not_found` for a student who isn't theirs |
+| GET | /guardian/students/{student_id}/attendance/records | guardian | `status`, `skip`, `limit` (≤ 100). Held classes, newest first: `{total, records: [{id, date, start_time, end_time, subject_name, status}]}` |
+| GET | /guardian/students/{student_id}/results | guardian | As `GET /results/me` |
+| GET | /guardian/students/{student_id}/fees | guardian | As `GET /fees/me` |
+| GET | /guardian/students/{student_id}/fees/payments/{payment_id} | guardian | As `GET /fees/me/payments/{payment_id}` |
 
 ### 2.5 Faculties — `routes/faculties.py` — `api.faculties`
 | Method | Path | Guard | Purpose |

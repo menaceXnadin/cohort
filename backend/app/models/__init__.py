@@ -39,6 +39,7 @@ from .leave import LeaveRequest
 from .materials import CourseMaterial
 from .assignments import Assignment, AssignmentMark, AssignmentSubmission, SubmissionFile
 from .fees import Fee, FeeCharge, FeePayment
+from .guardians import GuardianLink
 
 # Face verification (docs/system/face-verification.md)
 from .face import (
@@ -52,6 +53,7 @@ class UserRole(enum.Enum):
     student = "student"
     admin = "admin"
     faculty = "faculty"
+    guardian = "guardian"  # only looks, at the students linked in guardian_links
 
 class AttendanceStatus(enum.Enum):
     """DB enum ``attendance_status``. ``cancelled`` exists for legacy rows only:

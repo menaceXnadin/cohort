@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AcademicEvent, Admin, Assignment, AssignmentMark, AttendanceThreshold, ClassSchedule, CourseMaterial, Exam, ExamDecision, ExamRoom, ExamRoomBooking, Faculty, Fee, FeeCharge, FeePayment,
-    ResultSheet, SemesterConfiguration,
+    GuardianLink, ResultSheet, SemesterConfiguration,
     Student, StudentResult, Subject, SubjectRetake, SystemSetting, Teacher, User,
 )
 from app.models.audit import AuditLog
@@ -86,6 +86,7 @@ TRACKED: dict[type, Tracked] = {
     # Only those of one student; charging a class is one entry about its fee.
     FeeCharge: Tracked("fee_charge", "fee entry", lambda r: r.get("audit_name")),
     FeePayment: Tracked("fee_payment", "payment", lambda r: f"receipt {r.get('audit_name')}"),
+    GuardianLink: Tracked("guardian_link", "guardian", lambda r: r.get("audit_name")),
     AttendanceThreshold: Tracked("attendance_threshold", "attendance band", lambda r: r.get("label") or r.get("name")),
 }
 ENTITY_TYPES = tuple(t.entity_type for t in TRACKED.values())

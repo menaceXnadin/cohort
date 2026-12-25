@@ -30,7 +30,7 @@ FastAPI backend (uvicorn :8000)  ──►  PostgreSQL 17 "attendancedb" (TZ Asi
 | `core/clock.py` | **The only clock**: `app_now()`, `app_today()`, `combine_local`, `local_naive`, `set_now_provider` |
 | `core/permissions.py` | The admin permissions and what each one allows |
 | `core/sql_utils.py` | `in_ids(col, ids)`: `col = ANY(:ids)` with one array parameter. Use it for any id list that grows with students, sessions or records: asyncpg caps a statement at 32,767 parameters, so an expanding `IN` crashes at university scale |
-| `api/dependencies.py` | Auth: `get_current_user` (HTTPBearer → JWT → user, and checks that the role matches the DB), `get_current_student`/`get_current_teacher`/`get_current_admin`, `require_admin_role`, `require_permission(...)`, `require_staff(...)`, `require_roles(...)`, `require_teacher_or_admin`, `require_debug_admin`, `has_role`/`role_of`, `resolve_student_scope`, `get_teacher_cohorts` |
+| `api/dependencies.py` | Auth: `get_signed_in_user` (HTTPBearer → JWT → user, and checks that the role matches the DB), `get_current_user` (the same without guardians), `get_current_guardian`, `get_current_student`/`get_current_teacher`/`get_current_admin`, `require_admin_role`, `require_permission(...)`, `require_staff(...)`, `require_roles(...)`, `require_teacher_or_admin`, `require_debug_admin`, `has_role`/`role_of`, `resolve_student_scope`, `get_teacher_cohorts` |
 | `api/routes/*.py` | One router per area (attendance, teacher_dashboard, schedules, face_recognition, student_attendance, analytics, admin_semester_config, system_settings, auto_absent_trigger, …) |
 | `api/calendar.py` | Calendar event CRUD (`/api/calendar/*`), which reconciles sessions when events change |
 | `models/` | `__init__.py` (users, students, teachers, admins, faculties, subjects, attendance_records, marks, notifications, …), `attendance_sessions.py` (ClassSession, AttendanceAuditLog, JobRun + StrEnum constants), `calendar.py` (academic events, semester_configurations, …), `schedule.py` (class_schedules), `system_settings.py`, `notifications.py`, `results.py` (result sheets), `exams.py` (exams, rooms, seats), `leave.py` (leave requests) |
@@ -58,6 +58,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `materials.py` | Course materials and their files in `UPLOAD_DIR` |
 | `assignments.py` | Assignments, what students hand in, marks and feedback |
 | `fees.py` | Fees of classes, students' accounts, payments and receipts |
+| `guardians.py` | Which guardian sees which student, their accounts, and the students' held classes |
 | `class_content.py` | Shared by materials and assignments: class lists, who may open or change a class, storing files. `api/class_content.py` has the matching route helpers |
 | `leave.py` | Leave requests and decisions; calls `apply_leave` for students |
 | `domain_errors.py` | `DomainError(code, message, http_status, details)` → `.to_http_exception()` / `.to_legacy_response()` |
@@ -94,13 +95,13 @@ Conventions:
 
 ## Sign-in and sessions
 - JWT HS256, signed with `SECRET_KEY`. The payload carries `sub` (the user id as a string), `role`, `sid` (the sign-in session) and `exp`. Tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 30); `/auth/refresh-token` issues a new one for the same session while the current one still works.
-- **Sessions (`services/auth_sessions.py`, table `user_sessions`).** Each sign-in creates a row. `get_current_user` rejects the token once that row is revoked or older than `SESSION_MAX_DAYS` (default 7; refreshing never extends it). Logout revokes the session, changing your password revokes every *other* session, and resetting a password revokes all of them. A token without `sid` (issued before sessions existed, or by the test helper) works until it expires but can't be refreshed.
+- **Sessions (`services/auth_sessions.py`, table `user_sessions`).** Each sign-in creates a row. `get_signed_in_user` rejects the token once that row is revoked or older than `SESSION_MAX_DAYS` (default 7; refreshing never extends it). Logout revokes the session, changing your password revokes every *other* session, and resetting a password revokes all of them. A token without `sid` (issued before sessions existed, or by the test helper) works until it expires but can't be refreshed.
 - **Login throttle (table `login_failures`).** Within 15 minutes: 10 failures per email and address, 50 per email, 300 per address (a campus can share one). Over a limit → 429 with `Retry-After`. Wrong guesses in change-password count too.
 - **Behind a reverse proxy**, run uvicorn with `--proxy-headers` and `--forwarded-allow-ips`, otherwise every client shares the proxy's address and its limit.
 - **Reset links.** Only the SHA-256 of a reset token is stored, so a link is shown once, when an admin generates it. `forgot-password` emails a link when email is on, and otherwise adds the user to the admins' list.
 - The scheduler also prepares the slow school-wide reports at a large school (`report_cache.warm`: shortly after a start, then when they are 6 hours old).
 - The scheduler deletes old `login_failures` and ended sessions on each run, so they pile up while it is off.
-- `get_current_user` rejects a token whose role differs from the user's role in the database.
+- `get_signed_in_user` rejects a token whose role differs from the user's role in the database.
 - Roles are `admin`, `faculty` (the teacher role; the profile lives in `teachers`) and `student`. Use `has_role(user, "teacher")`, which also matches faculty.
 - A missing token returns 403 (FastAPI `HTTPBearer`); an invalid token returns 401.
 
@@ -108,7 +109,7 @@ Conventions:
 `services/audit_log.py` records who changed people, faculties, subjects, timetable slots, terms, calendar events, settings and attendance bands, in the table `audit_log`. Attendance has its own history (`attendance_audit_log`).
 - **Automatic.** A listener on the SQLAlchemy session writes one row per added, changed or deleted object of the models in `TRACKED`, in the same transaction, so a rolled-back change leaves no entry. To cover another model, add it to `TRACKED` and give it a label in `ChangeLogPage.tsx`.
 - **Core statements bypass the ORM.** Use `delete_rows(db, Model, *where)` instead of a Core `DELETE`. `record(db, action, obj)` logs an event that isn't a row change (a reset link was issued).
-- **Actor.** `get_current_user` calls `set_actor`; without a signed-in user the actor is "System". Resetting a password through a link counts as the account's owner. The name is copied, so it survives the account.
+- **Actor.** `get_signed_in_user` calls `set_actor`; without a signed-in user the actor is "System". Resetting a password through a link counts as the account's owner. The name is copied, so it survives the account.
 - **Never recorded:** passwords (only that one changed), reset tokens and face data. `is_current` on terms is derived and left out.
 
 ## Email

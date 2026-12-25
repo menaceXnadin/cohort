@@ -1482,6 +1482,64 @@ export interface FeePaymentsPage {
   payments: (FeePayment & { student_id: number; student_number: string; name: string })[];
 }
 
+export type GuardianRelation = 'father' | 'mother' | 'spouse' | 'guardian' | 'other';
+
+/** Someone who may see a student's records. */
+export interface Guardian {
+  /** Of the link to this student */
+  id: number;
+  full_name: string;
+  email: string;
+  relation: GuardianRelation;
+  added_at: string;
+}
+
+/** `setup_url` is shown once; null when the guardian already has an account. */
+export interface GuardianSetup {
+  setup_url: string | null;
+  link_expires_at: string | null;
+}
+
+/** A student the signed-in guardian may see. */
+export interface GuardianStudent {
+  id: number;
+  name: string;
+  student_number: string;
+  faculty_name: string | null;
+  semester: number;
+  graduated_on: string | null;
+  relation: GuardianRelation;
+}
+
+interface GuardianMetrics {
+  percentage: number | null;
+  has_data: boolean;
+  considered: number;
+  attended: number;
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  eligible: boolean | null;
+  eligibility_provisional: boolean;
+}
+
+export interface GuardianAttendance {
+  term: { id: number; name: string } | null;
+  overall: GuardianMetrics;
+  per_subject: (GuardianMetrics & { subject_id: number; subject_name: string | null; subject_code: string | null })[];
+  eligibility: { minimum_percentage: number };
+}
+
+export interface GuardianClassRecord {
+  id: number;
+  date: string;
+  start_time: string;
+  end_time: string;
+  subject_name: string;
+  status: 'present' | 'late' | 'absent' | 'excused';
+}
+
 const definedParams = (values: Record<string, string | number | undefined>) => {
   const params = new URLSearchParams();
   Object.entries(values).forEach(([name, value]) => value !== undefined && params.set(name, String(value)));
@@ -2573,6 +2631,33 @@ export const api = {
     getReceipt: async (id: number, own: boolean): Promise<FeePayment & { student: FeeStudentInfo }> =>
       apiRequest(`/fees/${own ? 'me/' : ''}payments/${id}`),
     getMine: async (): Promise<FeeAccount> => apiRequest('/fees/me'),
+  },
+
+  /** For the office: who may see a student's records. `getMine` is the student's own list. */
+  guardians: {
+    getMine: async (): Promise<Guardian[]> => apiRequest('/guardians/me'),
+    getForStudent: async (studentId: number): Promise<Guardian[]> => apiRequest(`/guardians/students/${studentId}`),
+    /** 409 `guardian_exists` when the email is already a guardian's, unless `use_existing`. */
+    add: async (
+      studentId: number, guardian: Pick<Guardian, 'full_name' | 'email' | 'relation'> & { use_existing: boolean },
+    ): Promise<GuardianSetup & { id: number }> =>
+      apiRequest(`/guardians/students/${studentId}`, { method: 'POST', body: JSON.stringify(guardian) }),
+    newSetupLink: async (id: number): Promise<GuardianSetup> => apiRequest(`/guardians/${id}/setup-link`, { method: 'POST' }),
+    remove: async (id: number): Promise<void> => apiRequest(`/guardians/${id}`, { method: 'DELETE' }),
+  },
+
+  /** The guardian portal. Guardians may call nothing else but `auth`. */
+  guardian: {
+    getStudents: async (): Promise<GuardianStudent[]> => apiRequest('/guardian/students'),
+    getAttendance: async (studentId: number): Promise<GuardianAttendance> => apiRequest(`/guardian/students/${studentId}/attendance`),
+    getRecords: async (
+      studentId: number, params: Record<string, string | number | undefined>,
+    ): Promise<{ total: number; records: GuardianClassRecord[] }> =>
+      apiRequest(withQuery(`/guardian/students/${studentId}/attendance/records`, definedParams(params))),
+    getResults: async (studentId: number): Promise<StudentRecord> => apiRequest(`/guardian/students/${studentId}/results`),
+    getFees: async (studentId: number): Promise<FeeAccount> => apiRequest(`/guardian/students/${studentId}/fees`),
+    getReceipt: async (studentId: number, paymentId: number): Promise<FeePayment & { student: FeeStudentInfo }> =>
+      apiRequest(`/guardian/students/${studentId}/fees/payments/${paymentId}`),
   },
 
   /** Files and links teachers share with a class. */

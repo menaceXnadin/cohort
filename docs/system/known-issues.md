@@ -1,6 +1,6 @@
 # Known issues and technical debt
 
-Last updated 2026-12-25, after fees were added (`k20270104_fees`).
+Last updated 2026-12-25, after guardians were added (`l20270105_guardians`).
 
 ## Operational state
 - **Local term and tracking start (changed 2026-10-18 for the landing-page screenshots).** The term "Autumn 2026" (id 5, 2026-09-13 to 2027-01-15, exam window 2027-01-04 to 2027-01-15) was created through the API, so the app is no longer `between_terms`. `tracking_start_date` in `system_settings.attendance_policy` was moved from 2026-10-18 to 2026-09-13 **directly in the DB** (the API refuses to change it). About 11,000 attendance records were then written through the session-register API for held sessions from 2026-09-13, plus a holiday on 2026-10-11 and 9 extra Computer Science semester 1 students. Six past sessions were left unrecorded on purpose. If no term covers the date you run on, the app reports `between_terms`: no classes, check-in closed, auto-absent idle.
@@ -9,8 +9,9 @@ Last updated 2026-12-25, after fees were added (`k20270104_fees`).
 - **No faces enrolled locally (wiped 2026-10-18).** All face data was cleared **directly in the DB**: `face_templates`, `face_challenges`, `face_verification_attempts` and `face_enrollment_events` are empty, and every student has `face_encoding`, `face_registered_at`, `face_model` and `face_consent_at` set to NULL with `face_enrollment_status='none'`. Every student has to enrol again before they can check in with their face. Attendance records (including the `student_face` ones) were not touched.
 
 - **Backups stay on the same server.** `deploy/` makes them every night, but copying them to another machine must be set up by hand ([deployment.md](deployment.md#backups)). Files are not encrypted, and uploads are not included. Outside `deploy/`, nothing starts backups.
+- **Guardians** get no notifications or emails (an absence, a new result, a fee), are added one at a time, and can't open the transcript or the timetable.
 - **Student photos.** Nothing can tell how old a photo is; the form only asks for a recent one. Photos are stored in the database, so 50,000 students add roughly 5 GB to it and to every backup. Local students created before 2026-12-25 have no photo, so they can't register a face until one is added.
-- **Set-up links aren't emailed.** After a student import the admin hands out the links from the downloaded file. Only students can be imported, not teachers.
+- **Set-up links aren't emailed.** After a student import the admin hands out the links from the downloaded file, and a guardian's link from the dialog. Only students can be imported, not teachers.
 
 ## Data model and schema
 - **Model drift.** Models outside the redesigned tables don't match the live DB exactly; `compare_metadata` reported 94 differences on 2026-10-18, none in the redesigned tables. The reconciled tables are `attendance_records`, `students`, `class_schedules`, `semester_configurations` and the new tables. Never run `alembic revision --autogenerate` without reviewing every operation, because it would propose destructive changes.

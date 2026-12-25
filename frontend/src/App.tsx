@@ -52,6 +52,7 @@ const StudentMaterialsPage = lazy(() => import("./pages/StudentMaterialsPage"));
 const TeacherMaterialsPage = lazy(() => import("./pages/TeacherMaterialsPage"));
 const FeesPage = lazy(() => import("./pages/FeesPage"));
 const StudentFeesPage = lazy(() => import("./pages/StudentFeesPage"));
+const GuardianPage = lazy(() => import("./pages/GuardianPage"));
 const FeeReceiptPage = lazy(() => import("./pages/FeeReceiptPage"));
 const LeavePage = lazy(() => import("./pages/LeavePage"));
 const StudentLeavePage = lazy(() => import("./pages/StudentLeavePage"));
@@ -284,6 +285,24 @@ const App = () => {
                   </ProtectedRoute>
                 } />
                 
+                {/* Guardian Routes - Protected */}
+                {(['attendance', 'results', 'fees', 'account'] as const).map((section) => (
+                  <Route key={section} path={section === 'attendance' ? '/guardian' : `/guardian/${section}`} element={
+                    <ProtectedRoute>
+                      <ApiErrorBoundary>
+                        <GuardianPage section={section} />
+                      </ApiErrorBoundary>
+                    </ProtectedRoute>
+                  } />
+                ))}
+                <Route path="/guardian/students/:studentId/receipts/:paymentId" element={
+                  <ProtectedRoute>
+                    <ApiErrorBoundary>
+                      <FeeReceiptPage />
+                    </ApiErrorBoundary>
+                  </ProtectedRoute>
+                } />
+
                 {/* Teacher Routes - Protected */}
                 <Route path="/teacher" element={
                   <ProtectedRoute>

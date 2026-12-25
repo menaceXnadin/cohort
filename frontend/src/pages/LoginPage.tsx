@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/contexts/useAuth';
+import { PORTAL_HOME, portalRole } from '@/lib/portalRole';
 import { CohortMark } from '@/components/brand/CohortMark';
 import {
   ErrorCircle20Filled,
@@ -19,14 +20,8 @@ interface LoginFormData {
   password: string;
 }
 
-type PortalHome = '/app' | '/teacher' | '/student';
-
 /** Each role's portal. The server decides the role; the sign-in form never asks for it. */
-const homeForRole = (role: string | undefined): PortalHome => {
-  if (role === 'admin') return '/app';
-  if (role === 'faculty' || role === 'teacher') return '/teacher';
-  return '/student';
-};
+const homeForRole = (role: string | undefined): string => PORTAL_HOME[portalRole(role) ?? 'student'];
 
 /** Fluent spinner (tiny) for in-button loading states. */
 const ButtonSpinner = () => (
@@ -62,7 +57,7 @@ const LoginPage = () => {
 
   /** Where ProtectedRoute sent the user from (e.g. a scanned check-in QR link with ?session&code),
    * if it belongs to this role's portal; otherwise the portal home. */
-  const destinationFor = (home: PortalHome): string => {
+  const destinationFor = (home: string): string => {
     const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
     const path = from?.pathname ?? '';
     const inPortal = path === home || path.startsWith(`${home}/`)

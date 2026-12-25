@@ -122,7 +122,7 @@ async def test_schema_has_key_enums_constraints_and_triggers(db):
     )
     assert {"present", "absent", "late", "cancelled"} <= set(enums["attendance_status"])
     assert set(enums["day_of_week"]) == set(WEEKDAY_ENUM)
-    assert set(enums["user_role"]) == {"student", "admin", "faculty"}
+    assert set(enums["user_role"]) == {"student", "admin", "faculty", "guardian"}
     assert {"HOLIDAY", "EXAM", "CANCELLED_CLASS", "CLASS", "SPECIAL_EVENT"} <= set(enums["eventtype"])
 
     attendance_uniques = set(
