@@ -8,7 +8,7 @@ One Linux server runs everything with Docker Compose (`deploy/docker-compose.yml
 | `backend` | The API, the scheduler and the face engine, in one process |
 | `db` | PostgreSQL 17 |
 | `setup` | Creates or upgrades the database at every start, then ends |
-| `backup` | A backup every night after 02:00 (`BACKUP_HOUR`) and a restore test every week |
+| `backup` | A backup of the database and the uploaded files every night after 02:00 (`BACKUP_HOUR`) and a restore test every week |
 
 ## What you need
 - A 64-bit Linux server (x86-64) with Docker Engine 25 or newer and the Compose plugin. Start with 4 CPU cores, 8 GB of memory and 50 GB of disk; this is an estimate, not a measured size.
@@ -39,9 +39,9 @@ docker compose up -d --build
 Cohort is unavailable for about a minute. An update can change the database so that the old version no longer works with it; to go back, check out the old version and restore the backup.
 
 ## Backups
-- Files are in `BACKUP_PATH`, readable by root only. They contain personal data, face data and password hashes.
-- **Copy them to another machine every day**, for example with `rclone` or `rsync` from root's crontab. A backup on the same server is lost together with it.
-- **Course materials and assignment files are not in the backups.** They are in the Docker volume `cohort_uploads`; copy it too. After a restore without it, people get "This file is missing on the server".
+- Everything is in `BACKUP_PATH`, readable by root only: a `.dump` of the database for each night, and one `cohort-files` folder with a copy of every uploaded file (course materials, assignments, applicants' documents). It needs about as much space as the uploads themselves. They contain personal data, face data and password hashes.
+- **Copy the whole folder to another machine every day**, for example with `rclone` or `rsync` from root's crontab. A backup on the same server is lost together with it.
+- `restore` also puts missing uploaded files back into the `cohort_uploads` volume, without replacing any. Keep `cohort-files` next to the dump, or people get "This file is missing on the server".
 
 **Restore:**
 ```bash
@@ -61,7 +61,7 @@ The answer is `{"status": "ok" | "failing", "checks": {…}}`:
 |---|---|---|
 | `database` | It didn't answer within 5 seconds | `docker compose logs db` |
 | `scheduler` | No run finished for 30 minutes: classes and automatic absences are not processed | `docker compose logs backend` |
-| `backup` | `late`: the newest backup is over 30 hours old. `failed`: the last backup or restore test failed | `docker compose logs backup` |
+| `backup` | `late`: the newest backup is over 30 hours old. `failed`: the last backup or restore test failed. `files_missing`: the backup was made, but uploaded files the database refers to are missing or damaged; the log names one, and `test-backup` lists the first ten | `docker compose logs backup` |
 
 Also let the monitor warn about the certificate's expiry, and watch the free disk space of the server. Logs are kept up to 50 MB per service.
 

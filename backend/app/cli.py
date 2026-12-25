@@ -2,10 +2,10 @@
 
     python -m app.cli setup-db       # create the database if needed, build or upgrade the schema
     python -m app.cli create-admin   # add an administrator who can sign in
-    python -m app.cli backup         # back up the database and delete old backups
+    python -m app.cli backup         # back up the database and uploaded files, delete old backups
     python -m app.cli test-backup    # restore the newest backup into a temporary database
     python -m app.cli run-backups    # keep running: back up every night, test-backup every week
-    python -m app.cli restore        # restore a backup into a new database
+    python -m app.cli restore        # restore a backup into a new database, and its files into UPLOAD_DIR
 
 All use ``DATABASE_URL_SYNC``. None of them changes an existing database, except that ``setup-db``
 applies new migrations.
@@ -144,15 +144,24 @@ def _ask_password() -> str:
     return password
 
 
-def _report(counts: dict[str, int]) -> str:
-    return f"{len(counts)} tables, {counts['users']} users, {counts.get('attendance_records', 0)} attendance records"
+def _report(restored: backup.Restored) -> str:
+    counts = restored.counts
+    return (f"{len(counts)} tables, {counts['users']} users, {counts.get('attendance_records', 0)} attendance records, "
+            f"{restored.files} uploaded files")
+
+
+def _warn_about(missing: list[str]) -> None:
+    if missing:
+        print(f"WARNING: {len(missing)} uploaded files are missing or damaged:", *missing[:10], sep="\n  ", file=sys.stderr)
 
 
 def _backup_command(args) -> None:
     try:
         if args.command == "backup":
-            made, deleted = backup.create(backup.folder(args.dir), keep=args.keep)
-            print(f"Backed up to {made} ({made.stat().st_size / 1_048_576:.1f} MB); deleted {len(deleted)} old")
+            made = backup.create(backup.folder(args.dir), keep=args.keep)
+            print(f"Backed up to {made.path} ({made.path.stat().st_size / 1_048_576:.1f} MB) with {made.files} "
+                  f"uploaded files; deleted {len(made.deleted)} old")
+            _warn_about(made.missing)
         elif args.command == "run-backups":
             logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
             while True:
@@ -163,9 +172,13 @@ def _backup_command(args) -> None:
             path = Path(args.file) if args.file else next(reversed(backup.list_backups(directory)), None)
             if path is None:
                 raise backup.BackupError(f"There are no backups in {directory}.")
-            print(f"{path} can be restored: {_report(backup.test(path))}")
+            tested = backup.test(path)
+            print(f"{path} can be restored: {_report(tested)}")
+            _warn_about(tested.missing)
         else:
-            print(f"Restored into {args.into}: {_report(backup.restore(Path(args.file), args.into))}")
+            restored = backup.restore(Path(args.file), args.into)
+            print(f"Restored into {args.into}: {_report(restored)}")
+            _warn_about(restored.missing)
             print("To use it, point DATABASE_URL and DATABASE_URL_SYNC to it, run setup-db and restart the backend.")
     except (backup.BackupError, psycopg2.Error, OSError) as exc:
         raise SystemExit(f"Failed: {exc}") from None
@@ -179,7 +192,7 @@ def main(argv: list[str] | None = None) -> None:
                                                      "(or reads COHORT_ADMIN_PASSWORD)")
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
-    make = commands.add_parser("backup", help="back up the database and delete old backups")
+    make = commands.add_parser("backup", help="back up the database and uploaded files, and delete old backups")
     make.add_argument("--dir", help="folder for the backups (default: BACKUP_DIR)")
     make.add_argument("--keep", type=int, default=settings.backup_keep, help="how many to keep (default: BACKUP_KEEP)")
     nightly = commands.add_parser("run-backups", help="keep running: back up every night and test a restore every week")
@@ -187,7 +200,7 @@ def main(argv: list[str] | None = None) -> None:
     check = commands.add_parser("test-backup", help="restore a backup into a temporary database, then drop that")
     check.add_argument("--dir", help="folder to take the newest backup from (default: BACKUP_DIR)")
     check.add_argument("--file", help="test this file instead")
-    back = commands.add_parser("restore", help="restore a backup into a new database")
+    back = commands.add_parser("restore", help="restore a backup into a new database, and its files into UPLOAD_DIR")
     back.add_argument("--file", required=True)
     back.add_argument("--into", required=True, help="name of the database to create; it must not exist")
     args = parser.parse_args(argv)

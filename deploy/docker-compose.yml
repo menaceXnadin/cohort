@@ -71,7 +71,9 @@ services:
     <<: *app
     command: ["python", "-m", "app.cli", "run-backups"]
     user: "0" # so only root can read the files on the server
-    volumes: ["${BACKUP_PATH:-./backups}:/backups"]
+    volumes:
+      - "uploads:/srv/cohort/uploads" # backed up, and "restore" puts missing files back
+      - "${BACKUP_PATH:-./backups}:/backups"
     depends_on:
       setup: { condition: service_completed_successfully }
 

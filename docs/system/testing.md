@@ -73,7 +73,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_student_photos.py` | The office's photo: compulsory for a new student, what is refused, who may see it, adding by student ID, and face registration by another person |
 | `tests/test_student_import.py` | Importing students: problems by line, all or nothing, repeating a file, set-up links, a full file of 5,000 |
 | `tests/test_health.py` | `GET /api/health`: database, scheduler and backup problems give 503 without details |
-| `tests/test_backup.py` | Nightly and weekly runs, backup, restore into a new database, restore test, and which old files are deleted. Skipped without a `pg_dump` as new as the server |
+| `tests/test_backup.py` | Nightly and weekly runs, backup, restore into a new database, restore test, which old files are deleted, and uploaded files: copied once, kept while a backup needs them, put back by a restore. Skipped without a `pg_dump` as new as the server |
 | `tests/test_setup_cli.py` | `app.cli`: a fresh install gets the current schema and a working admin (uses its own `attendancedb_migtest*` database) |
 | `tests/test_harness_smoke.py` | Harness safety: DB guard, no `.env` leaks, scheduler off, rollback |
 

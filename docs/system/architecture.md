@@ -53,7 +53,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `student_import.py` | Checks a CSV of students; `create` makes students with set-up links (also for admissions) |
 | `student_photos.py` | The office's photo of each student: checks and stores it (face-verification.md §8b) |
 | `face_images.py` | Decodes pictures sent by browsers, without loading the face models |
-| `backup.py` | `pg_dump` backups, restores and restore tests, used by `app/cli.py` |
+| `backup.py` | Backups of the database (`pg_dump`) and the uploaded files, restores and restore tests, used by `app/cli.py` |
 | `report_cache.py` | School-wide reports at a large school (500,000+ attendance records): built in a worker thread, kept in memory and refreshed in the background. Smaller schools get live figures |
 | `materials.py` | Course materials and their files in `UPLOAD_DIR` |
 | `assignments.py` | Assignments, what students hand in, marks and feedback |
@@ -148,14 +148,14 @@ Conventions:
 Business policy (minimum %, check-in window, grace, edit window, weekly off-day) lives in the database (`system_settings`), not in env vars.
 
 ## Backups
-A backup is a compressed `pg_dump` of the whole database. Run from `backend/`:
-- `python -m app.cli backup` writes `<database>-<UTC time>.dump` to `BACKUP_DIR`, checks that the file is readable, then deletes all but the newest `BACKUP_KEEP` of that database. A failed backup deletes nothing and exits with an error.
-- `python -m app.cli test-backup` restores the newest one into a temporary database, counts the rows and drops it. Run it regularly: only a restored backup is a proven one.
-- `python -m app.cli restore --file <file> --into <new database>` never touches an existing database. Afterwards point `DATABASE_URL` and `DATABASE_URL_SYNC` to the new one, run `setup-db` and restart.
+A backup is a compressed `pg_dump` of the whole database plus a copy of the uploaded files. Uploaded files never change, so each is copied once, into `<database>-files/` next to the dumps; `<dump name>.files` lists the ones a dump needs, and a copy is deleted when no kept backup lists it. Tables with uploaded files are in `FILE_TABLES` in `backup.py`; a test fails if one is forgotten. Run from `backend/`:
+- `python -m app.cli backup` writes `<database>-<UTC time>.dump` to `BACKUP_DIR`, copies new uploaded files, checks that the dump is readable, then deletes all but the newest `BACKUP_KEEP` of that database. A failed backup deletes nothing and exits with an error.
+- `python -m app.cli test-backup` restores the newest one into a temporary database, counts the rows, checks that the backup has every uploaded file the database refers to, at its full size, and drops the database. Run it regularly: only a restored backup is a proven one.
+- `python -m app.cli restore --file <file> --into <new database>` never touches an existing database. It copies the uploaded files that `UPLOAD_DIR` lacks back into it and never replaces one, so run it where the backend will run, and keep the `-files` folder next to the dump. Afterwards point `DATABASE_URL` and `DATABASE_URL_SYNC` to the new one, run `setup-db` and restart.
 
 - `python -m app.cli run-backups` keeps running: a backup every night after `BACKUP_HOUR`, tried again every 10 minutes if it fails, and a restore test once a week. It writes `status.json` next to the files for `GET /api/health`. The server setup in [deployment.md](deployment.md) runs it.
 
-Copy the files to another machine. They contain personal data, face data and password hashes, so protect them like the database. **Not in a backup:** `backend/.env` (keep `SECRET_KEY` safe elsewhere) and the files in `UPLOAD_DIR` (course materials and assignment files): copy that folder too.
+Copy the files to another machine. They contain personal data, face data and password hashes, so protect them like the database. Copy the whole folder: a dump without its `-files` folder has no uploaded files. All three commands warn about uploaded files that are missing or damaged. **Not in a backup:** `backend/.env` (keep `SECRET_KEY` safe elsewhere).
 
 ## Running locally
 First time: copy `backend/env.example` to `backend/.env`, then run `python -m app.cli setup-db` and `create-admin` (see the README).
