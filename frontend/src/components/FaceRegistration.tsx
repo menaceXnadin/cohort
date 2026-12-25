@@ -468,8 +468,14 @@ const FaceRegistration: React.FC<FaceRegistrationProps> = ({ resetByAdmin, onSuc
               <ul className="space-y-2 text-body text-text-secondary">
                 <li>
                   <span className="text-body-strong text-text-primary">What we keep: </span>
-                  a numeric face template (a list of numbers that describes your face). Your photos are not stored.
+                  a numeric face template (a list of numbers that describes your face). The photos taken here are not stored.
                 </li>
+                {policy?.require_photo_match && (
+                  <li>
+                    <span className="text-body-strong text-text-primary">What we compare: </span>
+                    your face with the photo your university has of you, so nobody else can register on your account.
+                  </li>
+                )}
                 <li>
                   <span className="text-body-strong text-text-primary">What it's for: </span>
                   only to confirm it's you when you check in to class.

@@ -40,7 +40,7 @@ from .materials import CourseMaterial
 
 # Face verification (docs/system/face-verification.md)
 from .face import (
-    FaceTemplate, FaceChallenge, FaceVerificationAttempt, FaceEnrollmentEvent,
+    StudentPhoto, FaceTemplate, FaceChallenge, FaceVerificationAttempt, FaceEnrollmentEvent,
     FaceEnrollmentStatus, FacePose, ChallengePurpose, ChallengeAction, AttemptPurpose,
     EnrollmentEventAction, ENROLLMENT_STATUSES_ALLOWING_ENROLMENT,
 )
@@ -132,6 +132,7 @@ class Student(Base):
     face_registered_at = Column(DateTime(timezone=True), nullable=True)
     face_model = Column(String(64), nullable=True)
     face_consent_at = Column(DateTime(timezone=True), nullable=True)
+    photo_at = Column(DateTime(timezone=True), nullable=True)  # when the office's photo (student_photos) was added
     profile_image_url = Column(String)
     phone_number = Column(String(20))
     emergency_contact = Column(String(20))

@@ -27,6 +27,7 @@ class FacePolicy:
     match_threshold: float = 0.45
     consistency_threshold: float = 0.30
     duplicate_threshold: float = 0.45
+    require_photo_match: bool = True
     require_liveness: bool = True
     antispoof_threshold: float = 0.70
     require_head_turn: bool = True
@@ -68,6 +69,7 @@ class FacePolicy:
             "require_liveness": self.require_liveness,
             "require_head_turn": self.require_head_turn,
             "require_presence_code": self.require_presence_code,
+            "require_photo_match": self.require_photo_match,
             "require_campus_network": self.require_campus_network,
             "frames_min": self.effective_frames_min,
             "frames_max": self.frames_max,

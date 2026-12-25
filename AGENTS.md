@@ -15,7 +15,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `h20270101_face_test`) |
+| `backend/alembic/` | Migrations (head `i20270102_student_photos`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build, server images on pushes to `master` and on pull requests |
 | `deploy/` | One-server setup: `docker-compose.yml`, `init.sh`; the images are `backend/Dockerfile` and `frontend/Dockerfile` + `Caddyfile` ([guide](docs/system/deployment.md)) |
@@ -44,7 +44,8 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
    - `student_import.py` adds students in bulk;
    - `leave.py` is the only writer of leave requests; approved student leave makes absences excused;
    - `exams.py` schedules exams, gives seats and decides who may sit;
-   - `materials.py` is the only writer of course materials and their files.
+   - `materials.py` is the only writer of course materials and their files;
+   - `student_photos.py` is the only writer of the office's student photos.
 2. **The unit of attendance is a class session** (`class_sessions`: one timetable slot on one date). There are no per-student "cancelled" rows; cancellation lives on the session.
 3. **No fabricated absences.** Automatic absences apply only to sessions that were held, after `end + grace`, and never before `tracking_start_date`. Sessions nobody recorded are surfaced as *unrecorded*.
 4. **Never silently overwrite or delete attendance.** Changes go through the recording service, which writes `attendance_audit_log`. Deleting people deactivates `users.is_active`. Foreign keys to attendance use RESTRICT. Everything else (people, settings, terms, timetables, events) is recorded in `audit_log` automatically when changed through the ORM; for a Core `DELETE` on those tables use `audit_log.delete_rows`, and don't use Core `UPDATE`/`INSERT` on them.

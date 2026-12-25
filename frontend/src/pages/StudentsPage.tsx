@@ -37,6 +37,8 @@ import {
   MoreHorizontal20Regular,
   ScanPerson20Regular,
   DocumentArrowUp20Regular,
+  ImageMultiple20Regular,
+  Image20Regular,
 } from '@fluentui/react-icons';
 import { useToast } from '@/hooks/use-toast';
 import { useDebounced } from '@/hooks/useDebounced';
@@ -48,6 +50,7 @@ import { clearAuthToken } from '@/lib/authToken';
 import { SelectField } from '@/components/fluent/fields';
 import { confirmDialog } from '@/lib/confirmDialog';
 import { hasPermission } from '@/lib/permissions';
+import AddPhotosDialog from '@/components/students/AddPhotosDialog';
 import ImportStudentsDialog from '@/components/students/ImportStudentsDialog';
 
 // Fluent-style native dropdown (neutral stroke with accessible bottom border)
@@ -88,6 +91,7 @@ type StudentRow = StudentFormData & {
   face_registered: boolean;
   face_enrollment_status: FaceStatusKey;
   face_registered_at: string | null;
+  photo_at: string | null;
   graduated_on: string | null;
   removed: boolean;
 };
@@ -110,6 +114,7 @@ const toRow = (student: Student): StudentRow => ({
   face_registered: !!student.face_registered,
   face_enrollment_status: resolveFaceStatus(student.face_enrollment_status, student.face_registered),
   face_registered_at: student.face_registered_at ?? null,
+  photo_at: student.photo_at ?? null,
   graduated_on: student.graduated_on ?? null,
   removed: !!student.removed,
 });
@@ -295,6 +300,7 @@ const StudentTable = ({
                           <div className="flex items-center gap-2">
                             <p className="max-w-[240px] truncate text-body-strong text-text-primary">{student.full_name}</p>
                             {student.removed && <Badge variant="warning" shape="pill">Removed</Badge>}
+                            {!student.removed && !student.photo_at && <Badge variant="outline" shape="pill" className="shrink-0 font-normal">No photo</Badge>}
                           </div>
                           <p className="max-w-[240px] truncate text-caption text-text-muted">{student.email}</p>
                         </div>
@@ -414,6 +420,7 @@ const StudentsPage = () => {
   const [selectedStudent, setSelectedStudent] = useState<StudentFormData | undefined>(undefined);
   const [faceStudent, setFaceStudent] = useState<StudentRow | null>(null);
   const [faceFilter, setFaceFilter] = useState<FaceFilter>('any');
+  const [withoutPhoto, setWithoutPhoto] = useState(false);
   const [showRemoved, setShowRemoved] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('list');
   const [selectedFaculty, setSelectedFaculty] = useState<string>('');
@@ -426,6 +433,7 @@ const StudentsPage = () => {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [addingPhotos, setAddingPhotos] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -443,6 +451,7 @@ const StudentsPage = () => {
     year: selectedYears,
     batch: selectedBatch,
     face: faceFilter === 'any' ? undefined : faceFilter,
+    without_photo: withoutPhoto || undefined,
     removed: showRemoved,
     sort: sortBy,
     descending: sortDir === 'desc',
@@ -483,6 +492,7 @@ const StudentsPage = () => {
   });
   const batchOptions = summary?.batches ?? [];
   const notRegisteredCount = summary?.without_face ?? 0;
+  const withoutPhotoCount = summary?.without_photo ?? 0;
   const removedCount = summary?.removed ?? 0;
   const everyone = showRemoved ? summary?.removed : summary?.total;
 
@@ -501,6 +511,10 @@ const StudentsPage = () => {
           throw new Error("Password is required to create a student account");
         }
         
+        if (!student.photo) {
+          throw new Error("Add a photo of the student");
+        }
+        
         if (student.password !== student.confirmPassword) {
           throw new Error("Passwords do not match");
         }
@@ -512,6 +526,7 @@ const StudentsPage = () => {
           email: student.email,
           // studentId: student.student_id,  // Removed - backend auto-generates
           password: student.password,
+          photo: student.photo,
           faculty_id: student.faculty_id, // Pass faculty_id directly
           semester: student.semester,
           year: student.year,
@@ -536,7 +551,7 @@ const StudentsPage = () => {
       setActiveTab('list');
       toast({
         title: "Student Added Successfully!",
-        description: `Student ID ${data.student_id} has been auto-generated and assigned.`,
+        description: `Student ID ${data.studentId} has been auto-generated and assigned.`,
         duration: 5000,
       });
     },
@@ -573,18 +588,26 @@ const StudentsPage = () => {
         };
         
         
-        const result = await api.students.update(student.id, updateData);
-        return result;
+        await api.students.update(student.id, updateData);
+        return student.photo ? await api.students.setPhoto(student.id, student.photo) : null;
       } catch (error) {
         console.error('Error updating student:', error);
         throw error;
       }
     },
-    onSuccess: () => {
+    onSuccess: (photo) => {
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       void queryClient.invalidateQueries({ queryKey: ['class-history'] });
       setSelectedStudent(undefined);
       setActiveTab('list');
+      if (photo?.matches_registered_face === false) {
+        toast({
+          title: "The new photo doesn't look like the registered face",
+          description: 'It was saved. If the photo is right, someone else may have registered: reset the face registration.',
+          variant: 'destructive',
+        });
+        return;
+      }
       toast({
         title: "Student Updated",
         description: "The student has been successfully updated.",
@@ -755,6 +778,7 @@ const StudentsPage = () => {
     selectedYears.length ||
     selectedBatch ||
     faceFilter !== 'any' ||
+    withoutPhoto ||
     showRemoved
   );
 
@@ -764,6 +788,14 @@ const StudentsPage = () => {
         <ImportStudentsDialog
           onClose={() => setImporting(false)}
           onImported={() => {
+            void queryClient.invalidateQueries({ queryKey: ['students'] });
+          }}
+        />
+      )}
+      {addingPhotos && (
+        <AddPhotosDialog
+          onClose={() => setAddingPhotos(false)}
+          onAdded={() => {
             void queryClient.invalidateQueries({ queryKey: ['students'] });
           }}
         />
@@ -781,10 +813,16 @@ const StudentsPage = () => {
           </p>
         </div>
         {activeTab === 'list' && hasPermission(user, 'manage_students') && (
-          <Button variant="outline" onClick={() => setImporting(true)}>
-            <DocumentArrowUp20Regular aria-hidden />
-            Import students
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setAddingPhotos(true)}>
+              <ImageMultiple20Regular aria-hidden />
+              Add photos
+            </Button>
+            <Button variant="outline" onClick={() => setImporting(true)}>
+              <DocumentArrowUp20Regular aria-hidden />
+              Import students
+            </Button>
+          </div>
         )}
         {activeTab !== 'list' && (
           <Button
@@ -952,6 +990,7 @@ const StudentsPage = () => {
                         setSelectedYears([]);
                         setSelectedBatch('');
                         setFaceFilter('any');
+                        setWithoutPhoto(false);
                       }}
                     >
                       <Dismiss16Regular aria-hidden />
@@ -1000,6 +1039,9 @@ const StudentsPage = () => {
                     ariaLabel="Remove face registration filter"
                   />
                 )}
+                {withoutPhoto && (
+                  <FilterTag label="No photo" onRemove={() => setWithoutPhoto(false)} ariaLabel="Remove photo filter" />
+                )}
                 {showRemoved && (
                   <FilterTag label="Removed students" onRemove={() => setShowRemoved(false)} ariaLabel="Back to current students" />
                 )}
@@ -1014,6 +1056,7 @@ const StudentsPage = () => {
                     setSelectedYears([]);
                     setSelectedBatch('');
                     setFaceFilter('any');
+                    setWithoutPhoto(false);
                   }}
                   className="h-6 px-1.5"
                 >
@@ -1041,6 +1084,19 @@ const StudentsPage = () => {
                   >
                     <ScanPerson20Regular className="size-4" aria-hidden />
                     <span className="tabular-nums">{notRegisteredCount.toLocaleString()}</span> without a registered face
+                  </button>
+                </>
+              )}
+              {!isLoading && !showRemoved && withoutPhotoCount > 0 && !withoutPhoto && (
+                <>
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    onClick={() => setWithoutPhoto(true)}
+                    className="inline-flex items-center gap-1 rounded text-brand-foreground hover:text-brand-foreground-hover hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-primary"
+                  >
+                    <Image20Regular className="size-4" aria-hidden />
+                    <span className="tabular-nums">{withoutPhotoCount.toLocaleString()}</span> without a photo
                   </button>
                 </>
               )}

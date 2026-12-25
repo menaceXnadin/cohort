@@ -81,6 +81,7 @@ async def test_no_database_connection_is_held_while_the_engine_works(client, db,
     await face_policy(require_liveness=False)
     student = await factory.student(face_encoding=json.dumps(unit_embedding(10)))
     new = await factory.student()
+    await factory.student_photo(new)
     await db.commit()
     for who_, path, body in (
         (student, "verify-face", {"image_data": "x"}),

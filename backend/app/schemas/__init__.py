@@ -77,6 +77,7 @@ class StudentBase(BaseModel):
 
 class StudentCreate(StudentBase):
     user: UserCreate
+    photo: Optional[str] = None  # base64 picture; POST /students/ requires it (422 photo_required)
 
 class StudentUpdate(BaseModel):
     faculty_id: Optional[int] = None  # Changed to faculty_id

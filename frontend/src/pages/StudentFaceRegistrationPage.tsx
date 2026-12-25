@@ -108,7 +108,7 @@ const StudentFaceRegistrationPage = () => {
           </div>
 
           <ul className="space-y-1.5 rounded-md border border-border-subtle bg-surface-subtle px-4 py-3 text-caption text-text-secondary">
-            <li>We keep a numeric face template, not your photos.</li>
+            <li>We keep a numeric face template, not the photos your camera takes here.</li>
             <li>It is used only to confirm it's you when you check in.</li>
             <li>
               Need new photos? Delete your face data below, then ask an administrator to reset your registration so you can register
@@ -162,10 +162,11 @@ const StudentFaceRegistrationPage = () => {
               <LockClosed24Regular aria-hidden />
             </span>
             <div className="min-w-0">
-              <h2 className="text-subheading text-text-primary">Face registration locked</h2>
+              <h2 className="text-subheading text-text-primary">{data.photo_missing ? 'Your photo is missing' : 'Face registration locked'}</h2>
               <p className="text-body text-text-secondary">
-                {data.status === 'deleted' ? 'You deleted your face data. ' : data.message ? `${data.message} ` : ''}
-                Ask an administrator to reset your face registration, then come back here to register again.
+                {data.photo_missing
+                  ? data.message
+                  : `${data.status === 'deleted' ? 'You deleted your face data. ' : data.message ? `${data.message} ` : ''}Ask an administrator to reset your face registration, then come back here to register again.`}
               </p>
             </div>
           </div>

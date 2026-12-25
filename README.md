@@ -81,7 +81,7 @@ A few rules shape everything (full spec: [`docs/system/domain-rules.md`](docs/sy
   </tr>
   <tr>
     <td><b>My attendance.</b> A calendar of every day's status, with this month's and this term's figures and streaks.</td>
-    <td><b>Face registration.</b> Consent first; only a numeric face template is kept, never the photos, and students can delete it themselves.</td>
+    <td><b>Face registration.</b> Consent first; only a numeric face template is kept, never the camera photos, and students can delete it themselves.</td>
   </tr>
 </table>
 

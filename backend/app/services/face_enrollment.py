@@ -2,11 +2,12 @@
 
 Enrolment flow (``enroll``), first failure wins::
 
-    1 status (already_enrolled / enrolment_locked)  ->  2 consent (consent_required)
+    1 status (already_enrolled / enrolment_locked / photo_required)  ->  2 consent (consent_required)
     -> 3 head-turn challenge, consumed (challenge_required / challenge_invalid)
     -> 4 image count (invalid_frames)  ->  5 engine + per-frame quality (low_quality)
     -> 6 pose coverage (pose_coverage)  ->  7 passive liveness (liveness_unavailable /
        spoof_suspected + ``spoof_blocked`` event)  ->  8 composite
+    -> 8b same person as the office's photo (photo_mismatch + ``photo_blocked`` event)
     -> 9 duplicate check (duplicate_face + ``duplicate_blocked`` event)
     -> 10 replace templates, set the student's face fields, ``enrolled`` event, attempt row
 
@@ -15,9 +16,9 @@ Transactions: services FLUSH, the route OWNS THE COMMIT. A rejected enrolment ra
 route rolls the main work back, then calls :func:`record_rejection` and commits, so the audit
 trail of a refused enrolment survives: the attempt row (``purpose='enrolment'``,
 ``outcome=<code>``, never counted towards the check-in lock-out), the ``spoof_blocked`` /
-``duplicate_blocked`` event, and the single-use challenge's ``used_at``.
+``photo_blocked`` / ``duplicate_blocked`` event, and the single-use challenge's ``used_at``.
 
-Privacy: no image is stored; only embeddings and numeric quality measurements. A
+Privacy: no image taken here is stored; only embeddings and numeric quality measurements. A
 ``duplicate_face`` rejection never names the other student in the response (only the
 ``duplicate_blocked`` event, which admins see, does).
 
@@ -47,7 +48,7 @@ from app.models import (
     Student,
     User,
 )
-from app.services import face_attempts, face_challenges, face_gallery, face_math, face_store
+from app.services import face_attempts, face_challenges, face_gallery, face_math, face_store, student_photos
 from app.services.domain_errors import DomainError
 from app.services.face_policy import FacePolicy, get_face_policy
 from app.services.insightface_service import insightface_service
@@ -63,6 +64,10 @@ ADMIN_EVENT_LIMIT = 50
 #: Minimum length of an admin reset reason (after stripping).
 MIN_RESET_REASON_LENGTH = 3
 
+PHOTO_MISSING_MESSAGE = ("Your university hasn't added your photo yet. Ask the office to add it, then come back to register "
+                         "your face.")
+PHOTO_MISMATCH_MESSAGE = ("Your face doesn't match the photo your university has of you. Try again in good light. If that photo "
+                          "is old or wrong, ask the office to replace it.")
 DUPLICATE_MESSAGE = "This face is already registered to another account. Contact an administrator."
 
 STATUS_MESSAGES = {
@@ -154,17 +159,20 @@ def _iso(value: Optional[datetime]) -> Optional[str]:
 
 async def enrollment_status(db, student: Student) -> dict[str, Any]:
     """``GET /face-recognition/enrollment``: ``{status, can_enroll, registered_at, model,
-    template_count, consent_at, message}``."""
+    template_count, consent_at, photo_missing, message}``."""
     status = effective_status(student)
     count, _poses = await face_store.template_summary(db, student.id)
+    photo_missing = (status in _CAN_ENROLL and student.photo_at is None
+                     and (await get_face_policy(db)).require_photo_match)
     return {
         "status": status,
-        "can_enroll": status in _CAN_ENROLL,
+        "can_enroll": status in _CAN_ENROLL and not photo_missing,
         "registered_at": _iso(student.face_registered_at),
         "model": student.face_model,
         "template_count": count,
         "consent_at": _iso(student.face_consent_at),
-        "message": STATUS_MESSAGES.get(status, STATUS_MESSAGES["none"]),
+        "photo_missing": photo_missing,
+        "message": PHOTO_MISSING_MESSAGE if photo_missing else STATUS_MESSAGES.get(status, STATUS_MESSAGES["none"]),
     }
 
 
@@ -266,6 +274,19 @@ def _quality(face: dict[str, Any], yaw: float) -> dict[str, Any]:
             "yaw": round(float(yaw), 4), "area_ratio": num("area_ratio")}
 
 
+def _photo_similarity(photo: dict[str, Any], valid: Sequence[dict[str, Any]], policy: FacePolicy) -> tuple[bool, float]:
+    """``(same person, similarity)``. The best front photo must match the office's photo, and every
+    other one must show that same person: nobody can pose for the front photo and let a friend turn."""
+    office = photo["face"]["embedding"]
+    faces = [(e["pose"], e["_face"]["embedding"]) for e in valid]
+    best, similarity = max(((emb, face_math.cosine_similarity(office, emb)) for pose, emb in faces if pose == FacePose.front),
+                           key=lambda found: found[1])
+    if similarity < policy.match_threshold:
+        return False, similarity
+    same = all(face_math.best_similarity([office, best], emb) >= policy.consistency_threshold for _, emb in faces)
+    return same, similarity
+
+
 # ---------------------------------------------------------------------------------------
 # Enrolment
 # ---------------------------------------------------------------------------------------
@@ -302,6 +323,9 @@ async def _enroll(db, *, student: Student, images: list[str], consent: Any, chal
 
     # 1. status
     _check_can_enroll(student)
+    photo = await student_photos.image_of(db, student.id) if policy.require_photo_match else None
+    if policy.require_photo_match and photo is None:
+        raise DomainError("photo_required", PHOTO_MISSING_MESSAGE, http_status=409)
 
     # 2. consent
     if consent is not True:
@@ -326,7 +350,9 @@ async def _enroll(db, *, student: Student, images: list[str], consent: Any, chal
 
     # 5. engine + per-frame quality
     await db.commit()  # keeps the challenge used and gives the connection back while waiting for the engine
-    results = await insightface_service.aprocess_frames(images, with_liveness=policy.require_liveness)
+    frames = images + ([student_photos.as_frame(photo)] if photo else [])
+    results = await insightface_service.aprocess_frames(frames, with_liveness=policy.require_liveness)
+    results, photo_result = results[:len(images)], results[-1]
     evaluated = evaluate_frames(results, policy)
     valid = [e for e in evaluated if e["valid"]]
     image_results = _public_results(evaluated)
@@ -386,6 +412,18 @@ async def _enroll(db, *, student: Student, images: list[str], consent: Any, chal
 
     # 8. composite
     composite = face_math.composite_embedding([e["_face"]["embedding"] for e in valid])
+
+    # 8b. the person in the office's photo
+    if photo:
+        if not photo_result.get("face"):  # checked when it was added, so only after a change of the face model
+            raise DomainError("photo_required", "Your university's photo of you can't be used. Ask the office to replace it.",
+                              http_status=409)
+        same, similarity = _photo_similarity(photo_result, valid, policy)
+        audit.attempt_details["photo_similarity"] = round(similarity, 4)
+        if not same:
+            audit.event_action = str(EnrollmentEventAction.photo_blocked)
+            audit.event_details = {"similarity": round(similarity, 4), "threshold": policy.match_threshold}
+            raise DomainError("photo_mismatch", PHOTO_MISMATCH_MESSAGE, http_status=422)
 
     # 9. duplicate check against every other enrolled student (1:N)
     best_sid, best_sim = await face_gallery.closest_student(
@@ -514,6 +552,7 @@ async def admin_face_info(db, student: Student) -> dict[str, Any]:
         "registered_at": _iso(student.face_registered_at),
         "model": student.face_model,
         "consent_at": _iso(student.face_consent_at),
+        "photo_at": _iso(student.photo_at),
         "template_count": count,
         "poses": poses,
         "events": [

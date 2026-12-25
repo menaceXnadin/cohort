@@ -51,6 +51,8 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `face_gallery.py` | Finds the registered student with the most similar face, from a copy in memory |
 | `face_queue.py` | Who is waiting for the face engine, so a student can see their place in the line (in memory) |
 | `student_import.py` | Checks a CSV of students and creates them with set-up links |
+| `student_photos.py` | The office's photo of each student: checks and stores it (face-verification.md §8b) |
+| `face_images.py` | Decodes pictures sent by browsers, without loading the face models |
 | `backup.py` | `pg_dump` backups, restores and restore tests, used by `app/cli.py` |
 | `report_cache.py` | School-wide reports at a large school (500,000+ attendance records): built in a worker thread, kept in memory and refreshed in the background. Smaller schools get live figures |
 | `materials.py` | Course materials and their files in `UPLOAD_DIR` |

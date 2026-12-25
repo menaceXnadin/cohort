@@ -40,7 +40,7 @@ const GOALS: Goal[] = [
   },
   {
     title: 'Respectful of privacy',
-    body: 'Faces are matched on the institution’s own server. Only face templates are kept, never photos, enrolment needs consent, and students can delete their data.',
+    body: 'Faces are matched on the institution’s own server. Only face templates are kept, never the photos taken at check-in, enrolment needs consent, and students can delete their data.',
   },
 ];
 

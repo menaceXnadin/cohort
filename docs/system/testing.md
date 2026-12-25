@@ -62,6 +62,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py`, `test_campus_network.py` | Pure face helpers, rotating codes, policy parsing and validation, campus addresses |
 | `tests/test_metrics_consumers.py` | Every percentage endpoint reports the same numbers |
 | `tests/test_route_guards.py` | Fails if any write endpoint lacks auth (allowlist: login, forgot/reset password) |
+| `tests/test_student_photos.py` | The office's photo: compulsory for a new student, what is refused, who may see it, adding by student ID, and face registration by another person |
 | `tests/test_student_import.py` | Importing students: problems by line, all or nothing, repeating a file, set-up links, a full file of 5,000 |
 | `tests/test_health.py` | `GET /api/health`: database, scheduler and backup problems give 503 without details |
 | `tests/test_backup.py` | Nightly and weekly runs, backup, restore into a new database, restore test, and which old files are deleted. Skipped without a `pg_dump` as new as the server |

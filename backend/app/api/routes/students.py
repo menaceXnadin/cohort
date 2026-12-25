@@ -1,7 +1,7 @@
 import logging
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, or_, select, tuple_
@@ -15,11 +15,11 @@ from app.models import Student, StudentNote, User, Faculty, AttendanceRecord
 from app.schemas import Student as StudentSchema, StudentCreate, StudentUpdate
 from app.api.dependencies import (
     ensure_permission, get_current_user, get_teacher_cohorts, get_teacher_for_user, has_role,
-    require_admin_role, require_permission, require_staff, require_teacher_or_admin, resolve_student_scope,
+    require_admin_role, require_face_engine, require_permission, require_staff, require_teacher_or_admin, resolve_student_scope,
 )
 from app.core import permissions
 from app.core.security import aget_password_hash
-from app.services import audit_log, auth_sessions, cohort_history, face_enrollment, face_store, student_import
+from app.services import audit_log, auth_sessions, cohort_history, face_enrollment, face_store, student_import, student_photos
 from app.services.domain_errors import DomainError
 from app.utils import generate_student_id
 
@@ -58,6 +58,7 @@ def _student_out(student: Student) -> dict:
         "phone_number": student.phone_number or "",
         "emergency_contact": student.emergency_contact or "",
         "profile_image_url": student.profile_image_url,
+        "photo_at": student.photo_at.isoformat() if student.photo_at else None,
         **face_store.face_fields(student),  # face_encoding is always None (§8)
         "user": {
             "id": user.id,
@@ -105,6 +106,7 @@ async def list_students(
     year: List[int] = Query([], max_length=8),
     batch: Optional[int] = None,
     face: Optional[Literal["registered", "not_registered", "reset", "deleted"]] = None,
+    without_photo: bool = False,
     removed: bool = False,
     sort: Literal["name", "semester", "year", "batch"] = "name",
     descending: bool = False,
@@ -138,6 +140,8 @@ async def list_students(
         where.append(Student.batch == batch)
     if face:
         where.append(_FACE_FILTERS[face])
+    if without_photo:
+        where.append(Student.photo_at.is_(None))
 
     def matching(what):
         return what.select_from(Student).join(User, User.id == Student.user_id).where(*where)
@@ -155,22 +159,24 @@ async def summarize_students(
     current_user: User = Depends(require_teacher_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Counts of the students the caller may see: ``{total, without_face, by_faculty, batches,
-    removed}``. Removed students count only in ``removed``."""
+    """Counts of the students the caller may see: ``{total, without_face, without_photo, by_faculty,
+    batches, removed}``. Removed students count only in ``removed``."""
     visible = await _visible_students(db, current_user)
     removed = func.coalesce(_REMOVED, False)
     rows = (await db.execute(
         select(Student.faculty_id, Student.batch, func.count().filter(~removed),
-               func.count().filter(~removed, _FACE_FILTERS["not_registered"]), func.count().filter(removed))
+               func.count().filter(~removed, _FACE_FILTERS["not_registered"]), func.count().filter(removed),
+               func.count().filter(~removed, Student.photo_at.is_(None)))
         .join(User, User.id == Student.user_id)
         .where(*visible).group_by(Student.faculty_id, Student.batch)
     )).all()
     by_faculty: dict = {}
-    for faculty, _, count, _, _ in rows:
+    for faculty, _, count, *_ in rows:
         by_faculty[faculty] = by_faculty.get(faculty, 0) + count
     return {
         "total": sum(by_faculty.values()),
         "without_face": sum(r[3] for r in rows),
+        "without_photo": sum(r[5] for r in rows),
         "by_faculty": [{"faculty_id": f, "count": n} for f, n in by_faculty.items() if n],
         "batches": sorted({r[1] for r in rows}, reverse=True),
         "removed": sum(r[4] for r in rows),
@@ -214,6 +220,84 @@ async def import_students(
         raise err.to_http_exception()
 
 
+class PhotoBody(BaseModel):
+    photo: str = Field(max_length=3_000_000)  # base64, or a data: URL
+
+
+class PhotoByCode(PhotoBody):
+    student_id: str = Field(min_length=1, max_length=50)
+
+
+async def _save_photo(db: AsyncSession, student: Student, data: str, actor: User) -> dict:
+    student_pk = student.id
+    try:
+        photo = await student_photos.check(db, data)
+        matches = await student_photos.save(db, student, photo, actor)
+        await db.commit()
+    except DomainError as err:
+        await db.rollback()
+        raise err.to_http_exception()
+    return {"id": student_pk, "photo_at": student.photo_at.isoformat(), "matches_registered_face": matches}
+
+
+@router.post("/photos/check", dependencies=[Depends(require_face_engine)])
+async def check_photo(
+    body: PhotoBody,
+    _: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Whether this picture can be a student's photo (one clear face, looking at the camera)."""
+    try:
+        await student_photos.check(db, body.photo)
+    except DomainError as err:
+        raise err.to_http_exception()
+    return {"ok": True}
+
+
+@router.post("/photos", dependencies=[Depends(require_face_engine)])
+async def add_photo_by_code(
+    body: PhotoByCode,
+    current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Add or replace the photo of the student with this student ID (for many files at once)."""
+    student = (await db.execute(
+        select(Student).join(User, User.id == Student.user_id)
+        .where(func.lower(Student.student_id) == body.student_id.strip().lower(), User.is_active.isnot(False))
+    )).scalars().first()
+    if student is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "student_not_found", "message": "No student has this student ID", "details": {}})
+    return await _save_photo(db, student, body.photo, current_user)
+
+
+@router.put("/{student_id}/photo", dependencies=[Depends(require_face_engine)])
+async def set_photo(
+    student_id: int,
+    body: PhotoBody,
+    current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Add or replace the student's photo. ``matches_registered_face`` is null without a registered face."""
+    return await _save_photo(db, await _student_or_404(db, student_id), body.photo, current_user)
+
+
+@router.get("/{student_id}/photo")
+async def get_photo(
+    student_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """The photo (JPEG): administrators, the student, and teachers of the student's class."""
+    await resolve_student_scope(current_user, student_id, db)
+    image = await student_photos.image_of(db, student_id)
+    if image is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "no_photo", "message": "This student has no photo", "details": {}})
+    return Response(image, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
 @router.get("/{student_id}")
 async def get_student(
     student_id: int,
@@ -249,6 +333,7 @@ async def get_student(
         "graduated_on": student.graduated_on.isoformat() if student.graduated_on else None,
         "phone_number": student.phone_number,
         "emergency_contact": student.emergency_contact,
+        "photo_at": student.photo_at.isoformat() if student.photo_at else None,
         "enrolled_on": student.enrolled_on.isoformat() if student.enrolled_on else None,
         "cohort_since": student.cohort_since.isoformat() if student.cohort_since else None,
         **face_store.face_fields(student),  # face_encoding is always None (§8)
@@ -261,13 +346,13 @@ async def get_student(
         } if student.user else None
     }
 
-@router.post("/")
+@router.post("/", dependencies=[Depends(require_face_engine)])
 async def create_student(
     student_data: StudentCreate,
     current_user: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):
-    """Create a new student (admin only)."""
+    """Create a new student (admin only). ``photo`` is compulsory: face registration is compared with it."""
     
     # Admin only
     if not has_role(current_user, "admin"):
@@ -303,6 +388,11 @@ async def create_student(
                 detail="Student ID already exists"
             )
     
+    try:
+        photo = await student_photos.check(db, student_data.photo)
+    except DomainError as err:
+        raise err.to_http_exception()
+
     try:
         # Create user first
         user = User(
@@ -344,8 +434,9 @@ async def create_student(
             emergency_contact=student_data.emergency_contact
         )
         db.add(student)
+        await db.flush()
+        await student_photos.save(db, student, photo, current_user)
         await db.commit()
-        await db.refresh(student)
         await db.refresh(student)
         
         # Reload the student with faculty relationship

@@ -136,6 +136,7 @@ const EVENT_META: Record<string, { label: string; tone: FaceTone }> = {
   deleted: { label: 'Deleted by student', tone: 'error' },
   duplicate_blocked: { label: 'Blocked: matches another student', tone: 'error' },
   spoof_blocked: { label: 'Blocked: possible photo/screen', tone: 'error' },
+  photo_blocked: { label: "Blocked: doesn't match the student's photo", tone: 'error' },
 };
 
 export const eventLabel = (action: string): string => EVENT_META[action]?.label ?? humanizeCode(action);
@@ -162,6 +163,7 @@ export const FACE_POLICY_DEFAULTS: FacePolicySettings = {
   match_threshold: 0.45,
   consistency_threshold: 0.3,
   duplicate_threshold: 0.45,
+  require_photo_match: true,
   require_liveness: true,
   antispoof_threshold: 0.7,
   require_head_turn: true,

@@ -205,6 +205,13 @@ const GROUPS: GroupDef[] = [
     icon: <ScanPerson20Regular />,
     fields: [
       {
+        kind: 'toggle',
+        key: 'require_photo_match',
+        label: "Compare registration with the student's photo",
+        help: 'A student can register only the face in the photo the office added. Uses the match threshold.',
+        offWarning: "Without it, anyone who has a student's password can register their own face on that account.",
+      },
+      {
         kind: 'number',
         key: 'match_threshold',
         label: 'Match threshold',
@@ -284,8 +291,9 @@ const ADVANCED_GROUP: GroupDef = {
 };
 
 const ALL_FIELDS: FieldDef[] = [...GROUPS, ADVANCED_GROUP].flatMap((g) => g.fields);
-const SECURITY_TOGGLES: BoolKey[] = ['require_liveness', 'require_head_turn', 'require_presence_code', 'require_campus_network'];
+const SECURITY_TOGGLES: BoolKey[] = ['require_photo_match', 'require_liveness', 'require_head_turn', 'require_presence_code', 'require_campus_network'];
 const TOGGLE_LABEL: Record<BoolKey, string> = {
+  require_photo_match: 'Photo comparison',
   require_liveness: 'Liveness check',
   require_head_turn: 'Head turn',
   require_presence_code: 'Classroom code',

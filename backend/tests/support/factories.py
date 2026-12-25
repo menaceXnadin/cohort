@@ -202,6 +202,12 @@ class Factory:
         row.user = user
         return row
 
+    async def student_photo(self, student: Any) -> None:
+        """The office's photo, which face registration needs (the fake engine decides who it shows:
+        the last spec of ``set_frames``)."""
+        await self.session.execute(text("INSERT INTO student_photos (student_id, image) VALUES (:s, 'jpeg')"), {"s": _id(student)})
+        await self.session.execute(text("UPDATE students SET photo_at = now() WHERE id = :s"), {"s": _id(student)})
+
     # ------------------------------------------------------------ timetable
     async def class_schedule(self, *, subject: Any, faculty: Any = _UNSET, day_of_week: Any = "MONDAY",
                              start_time: Any = "09:00", end_time: Any = "10:00", semester: int = 1,

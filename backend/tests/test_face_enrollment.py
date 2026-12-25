@@ -125,6 +125,8 @@ async def world(db, factory, frozen_now):
     other = await factory.student(faculty=fac)
     teacher = await factory.teacher(faculty=fac)
     admin = await factory.admin()
+    await factory.student_photo(student)
+    await factory.student_photo(other)
     await db.commit()
     return SimpleNamespace(clock=clock, fac=fac, student=student, other=other, teacher=teacher, admin=admin)
 
@@ -143,7 +145,7 @@ async def test_status_for_new_student_is_none(client, world, auth_headers):
     res = await client.get(STATUS, headers=auth_headers(world.student))
     assert res.status_code == 200, res.text
     body = res.json()
-    assert set(body) == {"status", "can_enroll", "registered_at", "model", "template_count", "consent_at", "message"}
+    assert set(body) == {"status", "can_enroll", "registered_at", "model", "template_count", "consent_at", "photo_missing", "message"}
     assert body["status"] == "none" and body["can_enroll"] is True
     assert body["registered_at"] is None and body["model"] is None and body["consent_at"] is None
     assert body["template_count"] == 0 and body["message"]
@@ -181,7 +183,7 @@ async def test_enrolment_happy_path(client, db, world, auth_headers, fake_face):
     assert [r["pose"] for r in d["image_results"]] == ["front", "left", "right"]
     assert all(r["valid"] is True and r["issues"] == [] for r in d["image_results"])
     assert "embedding" not in res.text and "similarity" not in res.text
-    assert ("process_frames", (3, True)) in fake_face.calls
+    assert ("process_frames", (4, True)) in fake_face.calls
 
     row = await student_row(db, world.student.id)
     assert row["status"] == "enrolled"
@@ -582,7 +584,7 @@ async def test_without_liveness_the_antispoof_check_is_skipped(client, db, world
     fake_face.set_frames(enrolment_burst(unit_embedding(10), liveness=0.1))
     res = await enrol(client, auth_headers, world.student, challenge=await new_challenge(db, world.student))
     assert res.status_code == 200, res.text
-    assert ("process_frames", (3, False)) in fake_face.calls
+    assert ("process_frames", (4, False)) in fake_face.calls
     assert (await attempts(db, world.student.id))[0]["liveness_score"] is None
 
 

@@ -725,7 +725,7 @@ async def test_policy_is_the_public_subset(client, world, auth_headers, face_pol
     assert res.status_code == 200, res.text
     assert set(res.json()) == {"require_liveness", "require_head_turn", "require_presence_code", "frames_min",
                                "frames_max", "challenge_ttl_seconds", "presence_code_period_seconds",
-                               "enrolment_min_images", "require_campus_network", "on_campus_network"}
+                               "enrolment_min_images", "require_photo_match", "require_campus_network", "on_campus_network"}
     assert res.json()["require_campus_network"] is False and res.json()["on_campus_network"] is None
     assert res.json()["frames_min"] == 3
     await face_policy(require_head_turn=False, frames_max=5, match_threshold=0.5)

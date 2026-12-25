@@ -470,6 +470,8 @@ export interface FacePublicPolicy {
   require_head_turn: boolean;
   require_presence_code: boolean;
   require_campus_network: boolean;
+  /** Whether face registration is compared with the office's photo of the student. */
+  require_photo_match: boolean;
   /** Whether this device is on the campus network now; null when the check is off. */
   on_campus_network: boolean | null;
   frames_min: number;
@@ -484,6 +486,7 @@ export interface FacePolicySettings {
   match_threshold: number;
   consistency_threshold: number;
   duplicate_threshold: number;
+  require_photo_match: boolean;
   require_liveness: boolean;
   antispoof_threshold: number;
   require_head_turn: boolean;
@@ -553,6 +556,8 @@ export interface FaceEnrollmentStatus {
   model: string | null;
   template_count: number;
   consent_at: string | null;
+  /** The office must add a photo of the student before they can register. */
+  photo_missing: boolean;
   message?: string | null;
 }
 
@@ -1002,11 +1007,13 @@ export interface StudentFaceInfo {
   registered_at: string | null;
   model: string | null;
   consent_at: string | null;
+  /** When the office's photo was added; null when there is none. */
+  photo_at: string | null;
   template_count: number;
   poses: string[];
   events: Array<{
     id: number;
-    action: 'enrolled' | 'reset' | 'deleted' | 'duplicate_blocked' | 'spoof_blocked' | string;
+    action: 'enrolled' | 'reset' | 'deleted' | 'duplicate_blocked' | 'spoof_blocked' | 'photo_blocked' | string;
     actor_name: string | null;
     reason: string | null;
     details: Record<string, unknown> | null;
@@ -1243,6 +1250,8 @@ export interface StudentListQuery {
   year?: number[];
   batch?: number | string;
   face?: 'registered' | 'not_registered' | 'reset' | 'deleted';
+  /** Only students whose photo the office hasn't added. */
+  without_photo?: boolean;
   /** Only removed students. Without it they are left out. */
   removed?: boolean;
   sort?: 'name' | 'semester' | 'year' | 'batch';
@@ -1252,10 +1261,19 @@ export interface StudentListQuery {
   limit?: number;
 }
 
+/** `PUT /students/{id}/photo`, `POST /students/photos` */
+export interface SavedPhoto {
+  id: number;
+  photo_at: string;
+  /** Null when the student has no registered face. */
+  matches_registered_face: boolean | null;
+}
+
 /** `GET /students/summary` */
 export interface StudentSummary {
   total: number;
   without_face: number;
+  without_photo: number;
   by_faculty: Array<{ faculty_id: number | null; count: number }>;
   batches: number[];
   /** Removed students, who are in none of the other counts. */
@@ -1282,6 +1300,7 @@ const toStudent = (student: Record<string, unknown>): Student => {
     face_encoding: null,
     face_registered: !!student.face_registered,
     face_registered_at: (student.face_registered_at as string | null | undefined) ?? null,
+    photo_at: (student.photo_at as string | null | undefined) ?? null,
     graduated_on: (student.graduated_on as string | null | undefined) ?? null,
     removed: user.is_active === false,
     face_enrollment_status: (student.face_enrollment_status as FaceEnrollmentStatusValue | undefined) ?? 'none',
@@ -1580,6 +1599,16 @@ export const api = {
       return apiRequest(`/students/${id}/notes`, { method: 'POST', body: JSON.stringify({ note }) });
     },
 
+    /** Whether a picture (data URL) can be a student's photo; saves nothing. Throws with the reason if not. */
+    checkPhoto: async (photo: string): Promise<{ ok: boolean }> =>
+      apiRequest('/students/photos/check', { method: 'POST', body: JSON.stringify({ photo }) }),
+    setPhoto: async (id: string | number, photo: string): Promise<SavedPhoto> =>
+      apiRequest(`/students/${id}/photo`, { method: 'PUT', body: JSON.stringify({ photo }) }),
+    /** Add or replace the photo of the student with this student ID. */
+    addPhoto: async (studentCode: string, photo: string): Promise<SavedPhoto> =>
+      apiRequest('/students/photos', { method: 'POST', body: JSON.stringify({ student_id: studentCode, photo }) }),
+    getPhoto: async (id: string | number): Promise<Blob> => apiRequest(`/students/${id}/photo`, { asBlob: true }),
+
     /** Admin: face enrolment status, templates and audit events. */
     getFace: async (id: string | number): Promise<StudentFaceInfo> => {
       return apiRequest(`/students/${id}/face`);
@@ -1610,6 +1639,7 @@ export const api = {
           batch: studentData.batch || new Date().getFullYear(),
           phone_number: studentData.phone_number || null,
           emergency_contact: studentData.emergency_contact || null,
+          photo: studentData.photo,
         }),
       });
 

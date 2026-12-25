@@ -39,7 +39,7 @@ const PRINCIPLES: Principle[] = [
     title: 'Templates, not photos',
     body: (
       <>
-        Enrolling a face needs the student’s consent. Only face templates are kept, never the photos, and students can
+        Enrolling a face needs the student’s consent. Only face templates are kept, never the camera photos, and students can
         delete their face data themselves. Similarity scores are never shown to students.
       </>
     ),

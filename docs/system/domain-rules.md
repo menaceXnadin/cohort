@@ -106,6 +106,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **Repeating a file is safe.** Students already in Cohort (same email, and same student ID if the file has one) are left unchanged. The same email with another ID, an ID that belongs to someone else, or an email of a teacher or admin is a problem.
 - Without a student ID, the next free number of the faculty and year is used (`CSCI2026001`).
 - **No password is made up or shared.** Each new account has a random password nobody knows and a single-use link, valid for 14 days, to set its own. The links are returned once. A lost or expired one is replaced through "Forgot password" or an admin's reset link. Setting a password ends every other open link of that account.
+- **Photos come after the import.** An admin adds them with files named after the student ID. A student without one can't register their face (face-verification.md §8b).
 
 ## 4. Class sessions (`class_sessions` table and service)
 - **Columns:** `schedule_id` (SET NULL on schedule delete), snapshot columns (`subject_id`, `faculty_id`, `semester`, `term_id`, `session_date`, `start_time`, `end_time`, `teacher_id`), `status`, `kind` (`regular` or `makeup`), `attendance_taken_at`, `submitted_at`/`submitted_by`, `finalized_at`, `cancelled_at`/`cancelled_by`/`cancellation_reason`, `cancelled_by_event_id`, `review_required`/`review_reason`.

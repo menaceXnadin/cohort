@@ -165,6 +165,7 @@ const ImportStudentsDialog: React.FC<{ onClose: () => void; onImported: () => vo
               A file with one sign-in link per student was downloaded. Give each student only their own link: whoever has it can set the password. The links work
               once, until {new Date(result.links_expire_at).toLocaleDateString(undefined, { dateStyle: 'long' })}.
             </p>
+            <p>Next, use &quot;Add photos&quot; to give each student a recent photo. They need it to register their face.</p>
             <p className="text-text-secondary">
               The links can&apos;t be shown again after you close this. If one is lost or runs out, the student can use &quot;Forgot password&quot;.
             </p>

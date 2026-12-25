@@ -132,10 +132,14 @@ superseded; 410 = retired.
 | Method | Path | Guard | Purpose |
 |---|---|---|---|
 | GET | /students/ | auth | `skip`,`limit` (1–1000). Admin: all. Teacher: only cohorts they teach. Student: only self. Screens for staff use `/students/list` |
-| GET | /students/list | staff | One page `{total, items}`, items as in `GET /students/`. `search` (≤ 100; name, student ID, email, phone, faculty, batch), `faculty_id`, `semester` and `year` (repeatable), `batch`, `face` (`registered`, `not_registered`, `reset`, `deleted`), `removed` (`true` = only removed students; otherwise they are left out), `sort` (`name`, `semester`, `year`, `batch`), `descending`, `skip`, `limit` (1–200, default 50). Teachers: only cohorts they teach |
-| GET | /students/summary | staff | `{total, without_face, by_faculty: [{faculty_id, count}], batches, removed}` of the same students. Removed students count only in `removed` (and their batch is listed) |
+| GET | /students/list | staff | One page `{total, items}`, items as in `GET /students/`. `search` (≤ 100; name, student ID, email, phone, faculty, batch), `faculty_id`, `semester` and `year` (repeatable), `batch`, `face` (`registered`, `not_registered`, `reset`, `deleted`), `without_photo` (`true` = only students without the office's photo), `removed` (`true` = only removed students; otherwise they are left out), `sort` (`name`, `semester`, `year`, `batch`), `descending`, `skip`, `limit` (1–200, default 50). Teachers: only cohorts they teach |
+| GET | /students/summary | staff | `{total, without_face, without_photo, by_faculty: [{faculty_id, count}], batches, removed}` of the same students. Removed students count only in `removed` (and their batch is listed) |
 | GET | /students/{student_id} | auth | One student. Teachers: only cohorts they teach. Students: only their own |
-| POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique |
+| POST | /students/ | admin | Create user + student. `faculty_id` required; `student_id` auto-generated when omitted; email and student_id must be unique. `photo` (base64 or data URL) is required: 422 `photo_required`, `photo_unreadable`, `photo_unclear` (`details.issues`) |
+| POST | /students/photos/check | perm:manage_students | `{photo}` → `{ok: true}`, or the same 422 errors. Saves nothing |
+| POST | /students/photos | perm:manage_students | `{student_id, photo}` with the student ID (`CSCI2026001`, not the row id): add or replace that student's photo → `{id, photo_at, matches_registered_face}` (null without a registered face). 404 `student_not_found` |
+| PUT | /students/{student_id}/photo | perm:manage_students | `{photo}`: the same for one student |
+| GET | /students/{student_id}/photo | auth+scope | The photo (JPEG): admins, the student, teachers of the class. 404 `no_photo` |
 | POST | /students/import/check | perm:manage_students | `{csv}` (the file's text) → `{ready, existing, problem_count, problems: [{line, message}] (first 200), ignored_columns, classes: [{faculty, semester, students}], sample}`. Changes nothing. 422 `unreadable_file` |
 | POST | /students/import | perm:manage_students | `{csv, expected}` (`expected` = `ready` from the check) → `{created, existing, links_expire_at, accounts: [{student_id, full_name, email, faculty, semester, setup_url}]}`. All or nothing; the links are returned only here. 422 `unreadable_file`, `file_has_problems`; 409 `students_changed`, `nothing_to_import`. Rules: domain-rules.md §3c |
 | PUT | /students/{student_id} | auth→admin/self | Admin: any field, validated. Student: own contact fields only (phone_number, emergency_contact, profile_image_url). A changed protected field → 403. Changing faculty or semester moves the student from today and keeps the old class in their history; `correct_mistake: true` changes it without recording a move. `graduated_on: null` undoes a graduation |
@@ -147,7 +151,7 @@ superseded; 410 = retired.
 | GET | /students/{student_id}/face | admin | Face enrolment status, template poses and the last 50 enrolment events (face-verification.md §8) |
 | POST | /students/{student_id}/face/reset | admin | `{reason}` (≥3 chars, else 400 `reason_required`). Deletes the templates; status `reset`, so the student can enrol again |
 
-Student payloads never contain embeddings: `face_encoding` is always `null`. They carry `face_registered`, `face_registered_at` and `face_enrollment_status` (`none` / `enrolled` / `reset` / `deleted`), and `graduated_on` (null until the student graduates).
+Student payloads never contain embeddings: `face_encoding` is always `null`. They carry `face_registered`, `face_registered_at` and `face_enrollment_status` (`none` / `enrolled` / `reset` / `deleted`), `photo_at` (when the office's photo was added, or null), and `graduated_on` (null until the student graduates).
 
 ### 2.3 Admins — `routes/admins.py`
 | Method | Path | Guard | Purpose |

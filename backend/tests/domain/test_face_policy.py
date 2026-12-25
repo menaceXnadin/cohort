@@ -14,6 +14,7 @@ SPEC_DEFAULTS = {
     "match_threshold": 0.45,
     "consistency_threshold": 0.30,
     "duplicate_threshold": 0.45,
+    "require_photo_match": True,
     "require_liveness": True,
     "antispoof_threshold": 0.70,
     "require_head_turn": True,
@@ -37,7 +38,7 @@ SPEC_DEFAULTS = {
     "max_brightness": 220,
     "enrolment_min_images": 3,
 }
-BOOL_FIELDS = ["require_liveness", "require_head_turn", "require_presence_code"]
+BOOL_FIELDS = ["require_photo_match", "require_liveness", "require_head_turn", "require_presence_code"]
 INT_FIELDS = ["challenge_ttl_seconds", "frames_min", "frames_max", "presence_code_period_seconds",
               "max_failed_attempts", "failed_attempt_window_minutes", "min_face_size_px", "enrolment_min_images"]
 
@@ -157,6 +158,7 @@ class TestDerived:
         pub = DEFAULT_FACE_POLICY.public_dict()
         assert pub == {
             "require_liveness": True, "require_head_turn": True, "require_presence_code": True,
+            "require_photo_match": True,
             "require_campus_network": False,
             "frames_min": 3, "frames_max": 8, "challenge_ttl_seconds": 90,
             "presence_code_period_seconds": 30, "enrolment_min_images": 3,

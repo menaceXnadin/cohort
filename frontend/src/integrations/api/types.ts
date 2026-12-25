@@ -32,6 +32,8 @@ export interface Student {
   email: string;
   faculty?: string;
   faculty_id?: number;       // Add faculty_id field for filtering
+  /** When the office's photo of the student was added; null when there is none. */
+  photo_at?: string | null;
   /** Set once the student has graduated. */
   graduated_on?: string | null;
   /** Can't sign in and is on no register; records are kept. */
@@ -60,6 +62,8 @@ export interface StudentCreateData {
   batch: number;        // Maps to batch
   phone_number?: string;     // Maps to phone_number (optional)
   emergency_contact?: string; // Maps to emergency_contact (optional)
+  /** Recent photo (data URL); face registration is compared with it. */
+  photo: string;
   // Legacy fields - can be removed in future
   rollNo?: string;      // Not used in backend
   role?: string;        // Not used in backend  

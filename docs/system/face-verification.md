@@ -11,7 +11,7 @@ This document is the spec for face enrolment, face check-in, liveness and proof 
   - **Liveness:** passive anti-spoofing (MiniFASNet) plus an active random head turn.
   - **Proof of presence:** a rotating session code shown in the classroom, and optionally the campus network.
   - **Rate limit and audit:** every attempt is logged and repeated failures lock check-in temporarily.
-- **No face images are stored.** Only embeddings (templates) and numeric measurements are kept.
+- **No camera images are stored.** Of the photos a student takes here, only embeddings (templates) and numeric measurements are kept. The one stored picture is the photo the office adds of each student (§8b).
 - **Students never see similarity scores on failure.** The legacy `confidence_score` field is `0.0` unless the result is a match.
 
 ## 2. Models
@@ -116,6 +116,7 @@ Loaded by `app/services/face_policy.py` → frozen `FacePolicy` (`get_face_polic
 | `match_threshold` | 0.45 | Min cosine similarity of the best frontal frame against the student's templates |
 | `consistency_threshold` | 0.30 | Min similarity of **every** other frame in the burst (same person throughout) |
 | `duplicate_threshold` | 0.45 | Enrolment is blocked if the new composite matches another student at or above this |
+| `require_photo_match` | true | Face registration must show the person in the office's photo (§8b) |
 | `require_liveness` | true | Passive anti-spoof check |
 | `antispoof_threshold` | 0.70 | Min mean "real" probability |
 | `require_head_turn` | true | Active challenge required (check-in and enrolment) |
@@ -137,7 +138,7 @@ Loaded by `app/services/face_policy.py` → frozen `FacePolicy` (`get_face_polic
 | `min_brightness` / `max_brightness` | 40 / 220 | Face-crop mean grey level |
 | `enrolment_min_images` | 3 | Valid frames needed to enrol |
 
-`FacePolicy.public_dict()` (served by `GET /api/face-recognition/policy` to any logged-in user) exposes only `require_liveness`, `require_head_turn`, `require_presence_code`, `require_campus_network`, `frames_min`, `frames_max`, `challenge_ttl_seconds`, `presence_code_period_seconds`, `enrolment_min_images`. The endpoint adds `on_campus_network`: whether this request comes from the campus network (`null` when the check is off).
+`FacePolicy.public_dict()` (served by `GET /api/face-recognition/policy` to any logged-in user) exposes only `require_liveness`, `require_head_turn`, `require_presence_code`, `require_photo_match`, `require_campus_network`, `frames_min`, `frames_max`, `challenge_ttl_seconds`, `presence_code_period_seconds`, `enrolment_min_images`. The endpoint adds `on_campus_network`: whether this request comes from the campus network (`null` when the check is off).
 
 The thresholds are defaults, not calibrated values. `backend/scripts/calibrate_face_threshold.py` computes genuine and impostor score distributions from a labelled folder (`<person>/<image>.jpg`) and prints FAR/FRR per threshold with a recommendation for a target FAR.
 
@@ -172,10 +173,12 @@ The thresholds are defaults, not calibrated values. `backend/scripts/calibrate_f
   - Indexes `(student_id, created_at)` and `(session_id)`.
 - **`face_enrollment_events`:**
   - `id`, `student_id` → students (CASCADE);
-  - `action` varchar(24) (`enrolled`, `reset`, `deleted`, `duplicate_blocked`, `spoof_blocked`);
+  - `action` varchar(24) (`enrolled`, `reset`, `deleted`, `duplicate_blocked`, `spoof_blocked`, `photo_blocked`);
   - `actor_user_id` → users (SET NULL), `reason` text, `details` JSONB, `created_at`.
 
-Models live in `app/models/face.py` (`FaceTemplate`, `FaceChallenge`, `FaceVerificationAttempt`, `FaceEnrollmentEvent`) and are exported from `app.models`.
+- **`student_photos`** (migration `i20270102_student_photos`): `student_id` PK → students (CASCADE), `image` bytea (JPEG), `uploaded_by` → users (SET NULL), `uploaded_at`. `students.photo_at` says when it was added, so lists never read the pictures.
+
+Models live in `app/models/face.py` (`StudentPhoto`, `FaceTemplate`, `FaceChallenge`, `FaceVerificationAttempt`, `FaceEnrollmentEvent`) and are exported from `app.models`.
 
 ## 6. Challenges
 `POST /api/face-recognition/challenge` (student). Body: `{purpose: "checkin" | "enrolment", session_id?, subject_id?, schedule_id?}`.
@@ -252,13 +255,13 @@ Statuses:
 - `deleted`: the student deleted their face data. Can't enrol until an admin resets it (`enrolment_locked`, 409).
 
 Endpoints:
-- **`GET /api/face-recognition/enrollment`** (student): `{status, can_enroll, registered_at, model, template_count, consent_at, message}`.
+- **`GET /api/face-recognition/enrollment`** (student): `{status, can_enroll, registered_at, model, template_count, consent_at, photo_missing, message}`. `can_enroll` is false while `photo_missing`.
 - **`POST /api/face-recognition/register-face-multi`** (student). Body: `{images: [b64...], consent: true, challenge_id?}`.
 
   **`POST /api/face-recognition/register-face`** accepts the same fields, plus the legacy `image_data` (a string or list, used as `images`).
 
   Steps:
-  1. Check the status (`already_enrolled` / `enrolment_locked`).
+  1. Check the status (`already_enrolled` / `enrolment_locked`) and that the office has added a photo (`photo_required`, 409).
   2. `consent` must be true → otherwise `consent_required` (400).
   3. If a head turn is required: the challenge must be a valid `enrolment` challenge → otherwise `challenge_required` / `challenge_invalid` (400). It's consumed.
   4. Need between `enrolment_min_images` and 8 images → otherwise `invalid_frames` (400).
@@ -266,6 +269,7 @@ Endpoints:
   6. Pose: classify each valid frame with `frontal_max_yaw` / `head_turn_min_yaw` as front, left or right. If a head turn is required, at least one of each is needed → otherwise `pose_coverage` (422). Otherwise at least one front is needed.
   7. Liveness, if required: `liveness_unavailable` (503), or the mean liveness of the front frames must reach `antispoof_threshold` → otherwise `spoof_suspected` (422) and a `spoof_blocked` event.
   8. Composite = `composite_embedding(valid embeddings)`.
+  8b. Same person as the office's photo (§8b) → otherwise `photo_mismatch` (422) and a `photo_blocked` event.
   9. Duplicate check: the best similarity of the composite against every other student's composite and templates. If ≥ `duplicate_threshold` → `duplicate_face` (409, message *"This face is already registered to another account. Contact an administrator."*, the other student isn't revealed) and a `duplicate_blocked` event naming the other student.
   10. Save: replace `face_templates` (one row per valid frame, with pose and quality), set `face_encoding`, `face_enrollment_status='enrolled'`, `face_registered_at`, `face_model`, `face_consent_at`, write an `enrolled` event, and log an attempt with purpose `enrolment`.
 
@@ -278,7 +282,7 @@ Student payloads (`GET /students`, `GET /students/{id}`): `face_encoding` is **a
 
 ### 8.1 Implementation decisions (enrolment)
 - A student who has a composite template but status `none` or `reset` counts as `enrolled`, so a template can't be overwritten without an admin reset.
-- The challenge is consumed at step 3; rejections at steps 1–2 (status, consent) leave it unused. A rejected enrolment rolls back its work but still commits the challenge use, the `spoof_blocked` / `duplicate_blocked` event and an attempt row (`purpose='enrolment'`, never counted as a failure).
+- The challenge is consumed at step 3; rejections at steps 1–2 (status, photo, consent) leave it unused. A rejected enrolment rolls back its work but still commits the challenge use, the `spoof_blocked` / `photo_blocked` / `duplicate_blocked` event and an attempt row (`purpose='enrolment'`, never counted as a failure).
 - `consent: null` returns 400 `consent_required` (not a schema error).
 - A valid frame whose yaw falls between `frontal_max_yaw` and `head_turn_min_yaw` is still stored as a template (labelled with the side it leans to) but doesn't count towards pose coverage; its `image_results.pose` is `null`.
 - Liveness with no front-frame scores returns `liveness_unavailable` (503).
@@ -291,6 +295,16 @@ Used by the duplicate check and staff live recognition.
 - The 200 closest composites are then compared again, with their templates, as they are in the database at that moment. So deleted, reset or changed faces are never matched from the copy.
 - A template can only match when its student's composite is among those 200. That is safe in practice, because a composite is the average of the same person's templates.
 - Every server process has its own copy; no process needs to be told about changes.
+
+## 8b. The office's photo (`student_photos.py`)
+Without it, whoever signs in to a new account first could register their own face on it.
+
+- **Compulsory for a new student.** `POST /students/` refuses a student without one. Students added before this rule, or by CSV import, need one before they can register a face; an administrator adds many at once, with files named after the student ID. Students who already registered keep checking in without it.
+- **Checked when it is added:** one readable face looking at the camera, with the check-in quality limits (`photo_unreadable`, `photo_unclear` with `details.issues`; 422). Whether it is recent can't be checked, so the form asks for a photo from the last 6 months.
+- **Stored** as one JPEG of at most 800 px without the original's metadata. No embedding is kept: registration reads the picture again, after the student's consent.
+- **At registration** (policy `require_photo_match`): the front photo most similar to it must reach `match_threshold`, and every photo must reach `consistency_threshold` against the office's photo or that front photo. The second rule stops one person posing for the front photo and another turning their head. The similarity is in the event and the attempt, for staff only.
+- **Replacing the photo** of a student with a registered face answers `matches_registered_face`; `false` warns the administrator and changes nothing else.
+- **Who sees it:** administrators, the student, and teachers of the student's class. Deleting face data or resetting it keeps the photo. `students.photo_at` puts each change in the change log.
 
 ## 9. Proof of presence
 `app/services/presence_code.py` (pure):
@@ -326,10 +340,12 @@ Off by default. It stops a student at home from using a code a friend in class s
 
   While `mark-attendance` runs, `components/face/CheckinWaiting.tsx` asks for the place in the line every 2 s: "You're in line: 12 ahead of you, about 10 seconds left", then "Checking…".
 - **Enrolment** (`components/FaceRegistration.tsx`, `pages/StudentFaceRegistrationPage.tsx`):
+  - Without the office's photo the page says to ask the office for it and offers no capture.
   - Consent checkbox, a guided front → left → right capture, and one call with all images and the challenge.
   - Once registered, "Test my face" opens `FaceRecognition` with `mode="test"` (§7.2).
   - The page shows the enrolment status, a locked state ("Ask an administrator to reset your face registration") and "Delete my face data".
 - **Staff:**
+  - The student form has a required "Photo" section (`components/students/StudentPhotoField.tsx`) that checks the picture as soon as it is chosen; "Add photos" on the Students page adds many (`AddPhotosDialog.tsx`).
   - "Show check-in code" opens a full-screen dialog with a QR code (`qrcode.react`) and large digits that refresh automatically, on the teacher register and the admin session register.
   - The live count (`components/face-admin/CheckinCount.tsx`, "42 of 60 checked in", every 5 s) is in that dialog once check-in has opened, and next to the button on both registers. When it changes, the register reloads and keeps unsaved marks.
   - A "Face check-in attempts" list per session.

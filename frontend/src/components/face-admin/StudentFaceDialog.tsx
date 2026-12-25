@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MessageBar } from '@/components/attendance-admin/shared';
+import StudentPhoto from '@/components/students/StudentPhoto';
 import { api, parseApiError, type StudentFaceInfo } from '@/integrations/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { FaceStatusBadge, ToneDot } from './FaceBadges';
@@ -185,6 +186,14 @@ const FaceDetails: React.FC<{
           <FaceStatusBadge status={info.status} registered={info.template_count > 0} />
         </div>
         <p className="text-body text-text-secondary">{FACE_STATUS_META[status].description}</p>
+        <div className="flex items-center gap-3">
+          <StudentPhoto studentId={student.id} name={student.name} photoAt={info.photo_at} className="h-24 w-20" />
+          <p className="text-body text-text-secondary">
+            {info.photo_at
+              ? `Photo added ${formatStamp(info.photo_at)}. Face registration is compared with it.`
+              : 'No photo yet. Edit the student to add one; they need it to register their face.'}
+          </p>
+        </div>
         <dl className="grid grid-cols-1 gap-3 rounded-md border border-border-subtle bg-surface-subtle p-3 sm:grid-cols-2">
           <Field label="Registered">{info.registered_at ? formatStamp(info.registered_at) : '—'}</Field>
           <Field label="Consent given">{info.consent_at ? formatStamp(info.consent_at) : '—'}</Field>

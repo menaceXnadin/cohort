@@ -25,6 +25,9 @@ const MESSAGES: Record<string, string> = {
   pose_coverage: 'We need one photo looking straight, one turned left and one turned right.',
   spoof_suspected: "We couldn't verify a live face. Make sure you're in good light and not using a photo or screen.",
   liveness_unavailable: 'Face verification is temporarily unavailable; contact your administrator.',
+  photo_required: "Your university hasn't added a photo of you that can be used. Ask the office to add one, then come back.",
+  photo_mismatch:
+    "Your face doesn't match the photo your university has of you. Try again in good light. If that photo is old or wrong, ask the office to replace it.",
   duplicate_face: 'This face is already registered to another account. Contact an administrator.',
 };
 
@@ -36,6 +39,7 @@ const RETRYABLE = new Set([
   'low_quality',
   'pose_coverage',
   'spoof_suspected',
+  'photo_mismatch',
 ]);
 
 export interface EnrolmentErrorView {
@@ -108,6 +112,6 @@ export const describeEnrolmentError = (info: ApiErrorInfo, sentPoses: EnrolPose[
     details,
     retryable: !code || RETRYABLE.has(code),
     needsConsent: code === 'consent_required',
-    refreshState: code === 'already_enrolled' || code === 'enrolment_locked',
+    refreshState: code === 'already_enrolled' || code === 'enrolment_locked' || code === 'photo_required',
   };
 };

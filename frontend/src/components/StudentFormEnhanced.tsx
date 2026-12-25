@@ -7,9 +7,9 @@ import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useToast } from '@/hooks/use-toast';
 import {
   Person20Regular,
+  Camera20Regular,
   HatGraduation20Regular,
   Call20Regular,
   LockClosed20Regular,
@@ -18,6 +18,7 @@ import {
   PersonAdd20Regular,
 } from '@fluentui/react-icons';
 import { api } from '@/integrations/api/client';
+import StudentPhotoField from '@/components/students/StudentPhotoField';
 import StudentClassHistory from '@/components/StudentClassHistory';
 import StudentResults from '@/components/results/StudentResults';
 import type { Faculty } from '@/integrations/api/types';
@@ -43,6 +44,9 @@ export interface StudentFormData {
   emergency_contact?: string;
   password?: string;
   confirmPassword?: string;
+  /** A newly chosen photo (data URL). */
+  photo?: string;
+  photo_at?: string | null;
   /** The old faculty or semester was never true: fix it without recording a move. */
   correct_mistake?: boolean;
 }
@@ -107,7 +111,7 @@ const FormSection = ({ icon, title, description, optional, children }: SectionPr
 );
 
 const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormProps) => {
-  const { register, handleSubmit, formState: { errors }, reset, watch, setValue, control } = useForm<StudentFormData>({
+  const { register, handleSubmit, formState: { errors }, reset, watch, setValue, clearErrors, control } = useForm<StudentFormData>({
     defaultValues: initialData || {
       full_name: '',
       student_id: '',
@@ -118,7 +122,7 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
       batch: new Date().getFullYear(),
     },
   });
-  const { toast } = useToast();
+  const [checkingPhoto, setCheckingPhoto] = React.useState(false);
   const [previewStudentId, setPreviewStudentId] = React.useState<string>('');
 
   // Fetch faculties for dropdown
@@ -158,13 +162,6 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
     }
   }, [watchedFacultyId, watchedBatch, faculties, initialData]);
 
-  const handleFormSubmit = (data: StudentFormData) => {
-    onSubmit(data);
-    if (!initialData) {
-      reset();
-    }
-  };
-
   return (
     <div className="w-full">
       <div className="mx-auto max-w-5xl">
@@ -185,7 +182,7 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
             </div>
           </CardHeader>
 
-          <form onSubmit={handleSubmit(handleFormSubmit)}>
+          <form onSubmit={handleSubmit(onSubmit)}>
             <CardContent className="divide-y divide-border-subtle px-6 py-6">
 
               {/* Personal Information Section */}
@@ -222,6 +219,32 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
                     />
                   </Field>
                 </div>
+              </FormSection>
+
+              <FormSection
+                icon={<Camera20Regular aria-hidden />}
+                title="Photo"
+                description="A recent photo of the student's face"
+                optional={!!initialData}
+              >
+                <Controller
+                  name="photo"
+                  control={control}
+                  rules={{ required: initialData ? false : 'Add a photo of the student' }}
+                  render={({ field }) => (
+                    <StudentPhotoField
+                      value={field.value}
+                      onChange={(photo) => {
+                        field.onChange(photo);
+                        if (photo) clearErrors('photo');
+                      }}
+                      onChecking={setCheckingPhoto}
+                      student={initialData?.id ? { id: initialData.id, name: initialData.full_name, photoAt: initialData.photo_at } : undefined}
+                      error={errors.photo?.message}
+                      disabled={isLoading}
+                    />
+                  )}
+                />
               </FormSection>
 
               {/* Academic Information Section */}
@@ -490,7 +513,7 @@ const StudentForm = ({ onSubmit, initialData, isLoading = false }: StudentFormPr
               </Button>
               <Button
                 type="submit"
-                disabled={isLoading}
+                disabled={isLoading || checkingPhoto}
                 className="min-w-[140px]"
               >
                 {isLoading ? (

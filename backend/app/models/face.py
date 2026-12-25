@@ -17,6 +17,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -65,6 +66,7 @@ class EnrollmentEventAction(enum.StrEnum):
     deleted = "deleted"
     duplicate_blocked = "duplicate_blocked"
     spoof_blocked = "spoof_blocked"
+    photo_blocked = "photo_blocked"  # not the person in the office's photo
 
 
 ENROLLMENT_STATUSES_ALLOWING_ENROLMENT = frozenset({FaceEnrollmentStatus.none, FaceEnrollmentStatus.reset})
@@ -72,6 +74,17 @@ ENROLLMENT_STATUSES_ALLOWING_ENROLMENT = frozenset({FaceEnrollmentStatus.none, F
 
 def _in_check(column: str, values) -> str:
     return f"{column} IN ({', '.join(repr(str(v)) for v in values)})"
+
+
+class StudentPhoto(Base):
+    """The office's photo of a student (§8b). Apart from ``students`` so that lists never load it."""
+
+    __tablename__ = "student_photos"
+
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    image = Column(LargeBinary, nullable=False)  # JPEG
+    uploaded_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    uploaded_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class FaceTemplate(Base):
