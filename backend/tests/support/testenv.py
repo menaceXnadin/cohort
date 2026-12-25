@@ -36,8 +36,8 @@ DEFAULT_TEST_DB_NAME = "attendancedb_test"
 BASELINE_REVISION = "n20251103_payload_receipts"  # same as app.cli.BASELINE_REVISION
 
 APP_TIMEZONE = "Asia/Kathmandu"
-#: Spelling used by the live server's ``TimeZone`` setting; both names are valid in PostgreSQL.
-PG_TIMEZONE = "Asia/Katmandu"
+#: The local server uses the old spelling "Asia/Katmandu", which PostgreSQL on Debian (CI, Docker) rejects.
+PG_TIMEZONE = "Asia/Kathmandu"
 
 #: Not a real secret: only signs JWTs inside the test process.
 TEST_SECRET_KEY = "attendai-pytest-only-signing-key-0f1e2d3c4b5a69788796a5b4c3d2e1f0"

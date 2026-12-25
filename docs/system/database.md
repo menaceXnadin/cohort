@@ -15,7 +15,7 @@ Generated on 2026-10-18 from the live schema (read-only queries against `informa
 ## 1. Overview
 
 - **Server:** PostgreSQL 17.5, local DB `attendancedb`. The URL is in `backend/.env` (`DATABASE_URL` for asyncpg, `DATABASE_URL_SYNC` for psycopg2/Alembic). The data is dummy, so resetting it is fine.
-- **Timezone:** the DB `timezone` is `Asia/Katmandu`. The app setting `APP_TIMEZONE` defaults to `Asia/Kathmandu`. They are aliases for the same zone (UTC+05:45). **Every timestamp column is `timestamptz`** (migration `r20261212_timestamptz` converted the last 16 naive tables, each in the zone its values were written in). Write instants with `app.core.clock.utc_now()`, never `datetime.now()`/`utcnow()`.
+- **Timezone:** the local DB `timezone` is `Asia/Katmandu`, the old spelling, which PostgreSQL on Debian (CI, Docker) rejects: always write `Asia/Kathmandu`. The app setting `APP_TIMEZONE` defaults to `Asia/Kathmandu`. They are aliases for the same zone (UTC+05:45). **Every timestamp column is `timestamptz`** (migration `r20261212_timestamptz` converted the last 16 naive tables, each in the zone its values were written in). Write instants with `app.core.clock.utc_now()`, never `datetime.now()`/`utcnow()`.
 - **ORM:** SQLAlchemy 2 async with declarative `Base` from `app/core/database.py`. `get_db` is async; a few legacy routes use the sync `get_sync_db`.
 
 | Model file | Contents |
