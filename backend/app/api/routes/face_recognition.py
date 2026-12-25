@@ -33,6 +33,7 @@ from app.services.face_verification import (
     MAX_SECONDARY_FACE_RATIO,
     frame_list,
     run_face_checkin,
+    run_face_test,
     run_verify_identity,
 )
 from app.services.insightface_service import insightface_service
@@ -72,6 +73,20 @@ class FaceCheckinResponse(FaceRecognitionResponse):
     closes_at: Optional[str] = None
     quality_issues: Optional[List[str]] = None  # low_quality rejections
     retry_after_seconds: Optional[int] = None  # too_many_attempts rejections
+
+
+class FaceTestRequest(BaseModel):
+    """The same burst a check-in sends, without a class or a code."""
+    frames: List[str] = Field(default_factory=list)
+    challenge_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class FaceTestResponse(BaseModel):
+    passed: bool
+    message: str
+    code: Optional[str] = None
+    quality_issues: Optional[List[str]] = None
+    retry_after_seconds: Optional[int] = None
 
 
 class FaceChallengeRequest(BaseModel):
@@ -215,6 +230,26 @@ async def mark_attendance_with_face(
             detail={"code": "internal_error", "message": "Error processing face check-in; please try again"},
         )
     return FaceCheckinResponse(**result.as_dict())
+
+
+@router.post("/test", response_model=FaceTestResponse, dependencies=[Depends(require_face_engine)])
+async def test_my_face(
+    body: FaceTestRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_student: Student = Depends(get_current_student),
+):
+    """The student tries their face registration: the camera checks of a check-in, any time and
+    anywhere, without recording attendance (face-verification.md §7.2). A failed test is HTTP 200
+    with ``passed: false`` and a ``code``. Needs a ``checkin`` challenge."""
+    try:
+        result = await run_face_test(db, student=current_student, frames=body.frames,
+                                     challenge_id=body.challenge_id, ip_address=_client_ip(request))
+    except Exception:
+        logger.exception("Face test failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail={"code": "internal_error", "message": "Error testing your face; please try again"})
+    return FaceTestResponse(**result.as_dict())
 
 
 @router.get("/checkin-progress")

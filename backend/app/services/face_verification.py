@@ -5,9 +5,10 @@ biometric and anti-fraud layer (lock-out, presence code, challenge, quality, ide
 turn, passive liveness) in front of the unchanged attendance rules
 (``attendance_recording.find_checkin_session`` / ``student_self_checkin``).
 ``run_verify_identity`` is the legacy ``POST /face-recognition/verify-identity`` (steps 1, 2,
-6, 7 and 8 only).
+6, 7 and 8 only). ``run_face_test`` is ``POST /face-recognition/test``: the student tries their
+registration (steps 1, 2 and 5-10) and nothing is marked.
 
-Transactions: unlike the domain services, these two functions **own the transaction** of the
+Transactions: unlike the domain services, these functions **own the transaction** of the
 request (the routes only delegate). Every request writes exactly one
 ``face_verification_attempts`` row:
 
@@ -122,6 +123,20 @@ class VerifyIdentityResult:
 
     matched: bool
     confidence_score: float
+    message: str
+    code: Optional[str] = None
+    quality_issues: Optional[list[str]] = None
+    retry_after_seconds: Optional[int] = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class FaceTestResult:
+    """Body of ``POST /face-recognition/test``. Never carries a score."""
+
+    passed: bool
     message: str
     code: Optional[str] = None
     quality_issues: Optional[list[str]] = None
@@ -393,12 +408,13 @@ async def _record_internal_error(db, *, student_id: int, purpose: str, attempt: 
         await db.rollback()
 
 
-async def _lockout(db, *, student_id: int, policy: FacePolicy, now: datetime) -> None:
-    locked, retry = await face_attempts.lockout_status(db, student_id=student_id, policy=policy, now=now)
+async def _lockout(db, *, student_id: int, policy: FacePolicy, now: datetime, test: bool = False) -> None:
+    locked, retry = await face_attempts.lockout_status(db, student_id=student_id, policy=policy, now=now,
+                                                       include_tests=test)
     if locked:
         minutes = max(1, -(-int(retry or 60) // 60))
         raise _reject("too_many_attempts",
-                      f"Too many failed face check-in attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+                      f"Too many failed face {'test' if test else 'check-in'} attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
                       retry_after_seconds=retry)
 
 
@@ -596,7 +612,54 @@ async def run_verify_identity(db, *, student: Student, frames: Sequence[str],
                                 message="Identity verified")
 
 
+# ============================================================================ test my face (§7.2)
+
+
+async def run_face_test(db, *, student: Student, frames: Sequence[str], challenge_id: Optional[str] = None,
+                        ip_address: Optional[str] = None) -> FaceTestResult:
+    """The camera part of a check-in (steps 1, 2 and 5-10) with no class, code or campus network,
+    and without recording attendance. Failures count only towards the limit on tests."""
+    student_id = student.id
+    now = app_now()
+    attempt = _Attempt(challenge_id=challenge_id or None)
+    finish = dict(student_id=student_id, purpose=AttemptPurpose.test, attempt=attempt, now=now,
+                  ip_address=ip_address, requested_session_id=None, challenge_purpose=ChallengePurpose.checkin)
+    try:
+        policy = await get_face_policy(db)
+        try:
+            await _lockout(db, student_id=student_id, policy=policy, now=now, test=True)
+            if not student.face_encoding:
+                raise _reject("no_registered_face")
+            action = None
+            if policy.require_head_turn:
+                if not challenge_id:
+                    raise _reject("challenge_required")
+                attempt.challenge_referenced = True
+                try:
+                    challenge = await consume_challenge(db, student=student, challenge_id=challenge_id,
+                                                        purpose=ChallengePurpose.checkin, now=now)
+                except DomainError as err:
+                    raise _reject(err.code)
+                action = challenge.action
+                attempt.details["action"] = action
+            await _analyse_frames(db, student=student, frames=list(frames or []), policy=policy,
+                                  head_turn=policy.require_head_turn, action=action,
+                                  liveness=policy.require_liveness, attempt=attempt)
+            await _write_attempt(db, outcome="success", **finish)
+            await db.commit()
+        except DomainError as err:
+            await _finish_rejection(db, err=err, **finish)
+            issues = err.details.get("quality_issues")
+            return FaceTestResult(passed=False, message=err.message, code=err.code,
+                                  quality_issues=list(issues) if issues else None,
+                                  retry_after_seconds=err.details.get("retry_after_seconds"))
+    except Exception:
+        await _record_internal_error(db, **finish)
+        raise
+    return FaceTestResult(passed=True, message="Your face registration works. No attendance was recorded.")
+
+
 __all__ = [
-    "FaceCheckinResult", "VerifyIdentityResult", "MAX_SECONDARY_FACE_RATIO", "frame_list",
-    "run_face_checkin", "run_verify_identity",
+    "FaceCheckinResult", "FaceTestResult", "VerifyIdentityResult", "MAX_SECONDARY_FACE_RATIO", "frame_list",
+    "run_face_checkin", "run_face_test", "run_verify_identity",
 ]

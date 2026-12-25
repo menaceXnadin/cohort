@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import StudentSidebar from '@/components/StudentSidebar';
+import FaceRecognition from '@/components/FaceRecognition';
 import FaceRegistration from '@/components/FaceRegistration';
 import FaceMessage from '@/components/face/FaceMessage';
 import { invalidateStudentFaceViews, useFaceEnrollment } from '@/components/face/faceQueries';
@@ -37,6 +38,7 @@ const StudentFaceRegistrationPage = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const enrollment = useFaceEnrollment();
+  const [testing, setTesting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -86,6 +88,8 @@ const StudentFaceRegistrationPage = () => {
         {parseApiError(enrollment.error).message || 'Please try again in a moment.'}
       </FaceMessage>
     );
+  } else if (data.status === 'enrolled' && testing) {
+    body = <FaceRecognition mode="test" autoFocus onDone={() => setTesting(false)} onCancel={() => setTesting(false)} />;
   } else if (data.status === 'enrolled') {
     body = (
       <Card className="border-border-subtle bg-surface-default shadow">
@@ -97,8 +101,8 @@ const StudentFaceRegistrationPage = () => {
             <div className="min-w-0">
               <h2 className="text-subheading text-text-primary">Face registered</h2>
               <p className="text-body text-text-secondary">
-                {registeredOn ? `Registered on ${registeredOn}.` : 'Your face is registered.'} You can check in to your classes with
-                your face.
+                {registeredOn ? `Registered on ${registeredOn}.` : 'Your face is registered.'} Test it now to make sure
+                it works before your next class.
               </p>
             </div>
           </div>
@@ -124,12 +128,15 @@ const StudentFaceRegistrationPage = () => {
               <Delete20Regular aria-hidden />
               Delete my face data
             </Button>
-            <Button asChild>
-              <Link to="/student/attendance/mark">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button asChild variant="outline">
+                <Link to="/student/attendance/mark">Check in to a class</Link>
+              </Button>
+              <Button onClick={() => setTesting(true)}>
                 <ScanPerson20Regular aria-hidden />
-                Check in to a class
-              </Link>
-            </Button>
+                Test my face
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -139,7 +146,7 @@ const StudentFaceRegistrationPage = () => {
       <FaceRegistration
         resetByAdmin={data.status === 'reset'}
         onSuccess={() => {
-          toast({ title: 'Face registered', description: 'You can now check in with your face.' });
+          toast({ title: 'Face registered', description: 'Test it now to make sure it works.' });
           refresh();
         }}
         onCancel={() => navigate('/student')}

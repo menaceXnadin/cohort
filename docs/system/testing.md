@@ -57,7 +57,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_report_cache.py` | School-wide reports at a large school: kept, refreshed, prepared in advance; live at a small one |
 | `tests/test_student_list.py` | Student list: search, filters, order, pages, counts, who sees whom, removing and restoring |
 | `tests/test_checkin_live.py` | The line for the face engine (order, estimate, `checkin-progress`) and the class count (`checkin-count`) |
-| `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, lock-out, attempts log, challenges, presence-code and attempts endpoints |
+| `tests/test_face_checkin.py`, `test_face_presence.py` | Face check-in: every §7 code path, the student face test (§7.2), lock-out, attempts log, challenges, presence-code and attempts endpoints |
 | `tests/test_face_enrollment.py` | Enrolment, deletion, admin reset, duplicate and spoof blocking, student payload privacy |
 | `tests/domain/test_face_math.py`, `test_presence_code.py`, `test_face_policy.py`, `test_campus_network.py` | Pure face helpers, rotating codes, policy parsing and validation, campus addresses |
 | `tests/test_metrics_consumers.py` | Every percentage endpoint reports the same numbers |

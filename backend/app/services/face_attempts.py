@@ -12,7 +12,7 @@ from typing import Any, Optional
 from sqlalchemy import func, select
 
 from app.core.clock import app_now
-from app.models import FaceVerificationAttempt
+from app.models import AttemptPurpose, FaceVerificationAttempt
 from app.services.face_policy import FacePolicy
 
 #: Outcomes that count towards the lock-out.
@@ -49,18 +49,24 @@ async def record_attempt(db, *, student_id: int, purpose: str, outcome: str,
     return attempt
 
 
-async def lockout_status(db, *, student_id: int, policy: FacePolicy,
+async def lockout_status(db, *, student_id: int, policy: FacePolicy, include_tests: bool = False,
                          now: Optional[datetime] = None) -> tuple[bool, Optional[int]]:
     """``(locked, retry_after_seconds)``: locked when the student has at least
     ``max_failed_attempts`` failures in the last ``failed_attempt_window_minutes``; the retry
-    time is when the oldest counted failure leaves the window."""
+    time is when the oldest counted failure leaves the window.
+
+    Failed face tests only count with ``include_tests`` (for the test itself), so trying out a
+    registration never locks a student out of checking in."""
     now = now or app_now()
     since = now - timedelta(minutes=policy.failed_attempt_window_minutes)
+    counted = [FaceVerificationAttempt.student_id == student_id,
+               FaceVerificationAttempt.counts_as_failure.is_(True),
+               FaceVerificationAttempt.created_at > since]
+    if not include_tests:
+        counted.append(FaceVerificationAttempt.purpose != AttemptPurpose.test)
     rows = (await db.execute(
         select(FaceVerificationAttempt.created_at)
-        .where(FaceVerificationAttempt.student_id == student_id,
-               FaceVerificationAttempt.counts_as_failure.is_(True),
-               FaceVerificationAttempt.created_at > since)
+        .where(*counted)
         .order_by(FaceVerificationAttempt.created_at.desc())
         .limit(policy.max_failed_attempts)
     )).scalars().all()

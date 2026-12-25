@@ -534,6 +534,15 @@ export interface FaceChallenge {
   instructions: string;
 }
 
+/** `POST /face-recognition/test`: the camera checks of a check-in; nothing is recorded as attendance. */
+export interface FaceTestResult {
+  passed: boolean;
+  message: string;
+  code: string | null;
+  quality_issues: FaceQualityIssue[] | null;
+  retry_after_seconds: number | null;
+}
+
 export type FaceEnrollmentStatusValue = 'none' | 'enrolled' | 'reset' | 'deleted';
 
 /** `GET /face-recognition/enrollment` (student's own enrolment state). */
@@ -2014,6 +2023,14 @@ export const api = {
         quality_issues: Array.isArray(response?.quality_issues) ? response.quality_issues : null,
         retry_after_seconds: typeof response?.retry_after_seconds === 'number' ? response.retry_after_seconds : null,
       };
+    },
+
+    /** Try the student's own face registration (same photos and `checkin` challenge as a check-in). */
+    testFace: async (frames: string[], challengeId?: string | null): Promise<FaceTestResult> => {
+      return apiRequest('/face-recognition/test', {
+        method: 'POST',
+        body: JSON.stringify(compact({ frames, challenge_id: challengeId || undefined })),
+      });
     },
 
     /** Where the student's running check-in is in the line for the face engine. */

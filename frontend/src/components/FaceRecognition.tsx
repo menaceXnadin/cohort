@@ -8,6 +8,9 @@
  *    most-turned frames from the head turn.
  * 4. ONE `mark-attendance` call with frames + challenge + presence code. The server decides
  *    identity, liveness, the session and present/late. No scores are ever shown.
+ *
+ * With `mode="test"` the same capture goes to `/face-recognition/test` instead: no class, code or
+ * campus network, and no attendance.
  */
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,6 +30,7 @@ import {
   parseApiError,
   type FaceChallenge,
   type FaceCheckinResult,
+  type FaceTestResult,
 } from '@/integrations/api/client';
 import {
   checkinRejectionMessage,
@@ -47,6 +51,8 @@ import { useFacePolicy } from '@/components/face/faceQueries';
 import { cn } from '@/lib/utils';
 
 interface FaceRecognitionProps {
+  /** `test`: try the face registration without checking in. */
+  mode?: 'checkin' | 'test';
   /** Class being checked in to (the server still picks the open session). */
   subjectId?: string | number | null;
   sessionId?: number | null;
@@ -84,6 +90,14 @@ const TERMINAL_TITLES: Record<string, string> = {
   no_registered_face: 'Face not registered',
   liveness_unavailable: 'Face check-in unavailable',
   off_campus_network: 'Connect to the campus Wi-Fi',
+};
+
+/** Where the check-in wording doesn't fit a test. */
+const TEST_MESSAGES: Record<string, string> = {
+  face_mismatch:
+    "We couldn't match your face to your registration. Try again in good light, without glasses, a mask or a hat. If it keeps failing, ask an administrator to reset your face registration so you can register again.",
+  too_many_attempts: 'Too many failed tries. Please wait a little before testing again.',
+  liveness_unavailable: "The real-person check isn't available right now, so your face can't be tested. Please try again later.",
 };
 
 const ALIGN_HOLD_MS = 600;
@@ -140,6 +154,7 @@ const pickTurnFrames = (samples: CapturedFrame[], sign: number, count: number): 
 };
 
 const FaceRecognition = ({
+  mode = 'checkin',
   subjectId,
   sessionId,
   scheduleId,
@@ -155,8 +170,10 @@ const FaceRecognition = ({
   const policy = policyQuery.data;
   const refetchPolicy = policyQuery.refetch;
   const requireTurn = policy?.require_head_turn ?? true;
-  const requireCode = policy?.require_presence_code ?? false;
-  const offCampus = policy?.on_campus_network === false;
+  const testing = mode === 'test';
+  const requireCode = !testing && (policy?.require_presence_code ?? false);
+  const offCampus = !testing && policy?.on_campus_network === false;
+  const failTitle = testing ? "The test didn't pass" : "We couldn't check you in";
 
   const camera = useCameraStream();
   const [phase, setPhase] = useState<Phase>('intro');
@@ -220,9 +237,9 @@ const FaceRecognition = ({
   useEffect(() => {
     if (!autoFocus || autoFocusedRef.current || !policy || phase !== 'intro') return;
     autoFocusedRef.current = true;
-    if (policy.require_presence_code && !isCompletePresenceCode(code)) codeInputRef.current?.focus();
+    if (requireCode && !isCompletePresenceCode(code)) codeInputRef.current?.focus();
     else startButtonRef.current?.focus();
-  }, [autoFocus, policy, phase, code]);
+  }, [autoFocus, policy, requireCode, phase, code]);
 
   useEffect(() => {
     if (retryLeft <= 0) return;
@@ -270,13 +287,14 @@ const FaceRecognition = ({
     (codeValue: string | null, serverMessage?: string | null, extra: Partial<Outcome> = {}): Outcome => ({
       kind: 'rejected',
       code: codeValue,
-      title: (codeValue && TERMINAL_TITLES[codeValue]) || "We couldn't check you in",
-      message: checkinRejectionMessage(codeValue, serverMessage),
+      title:
+        testing && codeValue === 'too_many_attempts' ? 'Testing paused' : (codeValue && TERMINAL_TITLES[codeValue]) || failTitle,
+      message: (testing && codeValue && TEST_MESSAGES[codeValue]) || checkinRejectionMessage(codeValue, serverMessage),
       hints: [],
       retryable: isRetryableCheckinCode(codeValue),
       ...extra,
     }),
-    []
+    [failTitle, testing]
   );
 
   const failFromError = useCallback(
@@ -293,7 +311,7 @@ const FaceRecognition = ({
       showOutcome({
         kind: 'error',
         code: null,
-        title: "We couldn't check you in",
+        title: failTitle,
         message:
           info.status && info.message && info.message !== 'Request failed'
             ? info.message
@@ -302,7 +320,28 @@ const FaceRecognition = ({
         retryable: true,
       });
     },
-    [backToCode, rejection, showOutcome]
+    [backToCode, failTitle, rejection, showOutcome]
+  );
+
+  const handleTestResult = useCallback(
+    (result: FaceTestResult) => {
+      if (result.passed) {
+        showOutcome({
+          kind: 'success',
+          code: null,
+          title: 'Your face registration works',
+          message: 'We recognised you, so face check-in should work in class. No attendance was recorded.',
+          hints: [],
+          retryable: false,
+        });
+        return;
+      }
+      showOutcome(
+        rejection(result.code, result.message, { hints: faceQualityHints(result.quality_issues) }),
+        result.retry_after_seconds
+      );
+    },
+    [rejection, showOutcome]
   );
 
   const handleResult = useCallback(
@@ -388,7 +427,7 @@ const FaceRecognition = ({
       showOutcome({
         kind: 'error',
         code: null,
-        title: "We couldn't check you in",
+        title: failTitle,
         message: 'The camera stopped sending video. Please try again.',
         hints: [],
         retryable: true,
@@ -466,9 +505,17 @@ const FaceRecognition = ({
     setStill(front[0].dataUrl);
     camera.stop();
     setPhase('verifying');
+    const photos = [...front, ...turnFrames].map((f) => f.base64);
     try {
+      if (testing) {
+        const tested = await api.faceRecognition.testFace(photos, ch?.challenge.challenge_id);
+        if (!alive()) return;
+        challengeRef.current = null; // single use
+        handleTestResult(tested);
+        return;
+      }
       const result = await api.faceRecognition.markAttendance(
-        [...front, ...turnFrames].map((f) => f.base64),
+        photos,
         {
           subjectId: subjectId ?? undefined,
           sessionId: sessionId ?? null,
@@ -643,7 +690,7 @@ const FaceRecognition = ({
     guide = turnFeedback === 'done' ? 'aligned' : 'active';
     chip = { label: 'Capturing', tone: 'busy', pulse: true };
   } else if (phase === 'verifying') {
-    overlay = <CheckinWaiting />;
+    overlay = <CheckinWaiting checking={testing ? "Verifying it's you." : undefined} />;
   }
 
   const progress =
@@ -663,7 +710,7 @@ const FaceRecognition = ({
           </div>
           <div className="min-w-0 flex-1">
             <CardTitle className="flex flex-wrap items-center gap-2 text-subheading text-text-primary">
-              Face check-in
+              {testing ? 'Test your face' : 'Face check-in'}
               {contextLabel && (
                 <span className="rounded-md border border-border-subtle bg-surface-subtle px-2 py-0.5 text-caption text-text-secondary">
                   {contextLabel}
@@ -671,6 +718,7 @@ const FaceRecognition = ({
               )}
             </CardTitle>
             <CardDescription className="mt-0.5 text-caption text-text-muted">
+              {testing && 'This works like a real check-in, but no attendance is recorded. '}
               {requireTurn
                 ? 'Look at the camera, then turn your head when the arrow appears.'
                 : 'Look at the camera while a few photos are taken.'}
@@ -696,7 +744,7 @@ const FaceRecognition = ({
               </Button>
             }
           >
-            Face check-in stays closed until the settings load.
+            {testing ? 'Your face can be tested once' : 'Face check-in stays closed until'} the settings load.
           </FaceMessage>
         ) : phase === 'intro' ? (
           <div className="space-y-5">
@@ -732,7 +780,7 @@ const FaceRecognition = ({
             )}
             {!requireCode && codeError && <FaceMessage tone="error">{codeError}</FaceMessage>}
 
-            <ol className="space-y-3" aria-label="How face check-in works">
+            <ol className="space-y-3" aria-label="How it works">
               {[
                 { t: 'Find good light', d: 'Face a light source and remove sunglasses, masks or hats.' },
                 { t: 'Look at the camera', d: 'Keep your face inside the oval while the first photos are taken.' },
@@ -784,7 +832,7 @@ const FaceRecognition = ({
               promptRef={promptRef}
             />
             {phase !== 'starting' && phase !== 'verifying' && (
-              <ol className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1" aria-label="Check-in steps">
+              <ol className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1" aria-label={testing ? 'Test steps' : 'Check-in steps'}>
                 {steps.map((label, i) => {
                   const state = i < stepIndex ? 'done' : i === stepIndex ? 'current' : 'upcoming';
                   return (

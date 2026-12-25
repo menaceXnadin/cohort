@@ -165,7 +165,7 @@ The thresholds are defaults, not calibrated values. `backend/scripts/calibrate_f
   - Index `(student_id, created_at)`.
 - **`face_verification_attempts`:**
   - `id`, `student_id` → students (CASCADE), `session_id` → class_sessions (SET NULL), `challenge_id` varchar(32);
-  - `purpose` varchar(16) (`checkin` | `verify` | `enrolment`), `outcome` varchar(32) NN, `counts_as_failure` bool NN;
+  - `purpose` varchar(16) (`checkin` | `verify` | `enrolment` | `test`), `outcome` varchar(32) NN, `counts_as_failure` bool NN;
   - `similarity` numeric(6,4), `liveness_score` numeric(6,4);
   - `details` JSONB (frame count, yaw values, quality metrics, quality issues), `ip_address` varchar(45);
   - `created_at` NN default now().
@@ -197,7 +197,7 @@ Request (all optional except one of `frames` / `image_data`):
 `image_data` (legacy) is treated as `frames=[image_data]`. Business outcomes are **HTTP 200** with `{success:false, code, message}`, as before. The response adds `quality_issues: string[] | null` and `retry_after_seconds: int | null` to the existing fields.
 
 Order of checks (the first failure wins):
-1. **Lock-out:** count `counts_as_failure` attempts in the last `failed_attempt_window_minutes`. If the count is ≥ `max_failed_attempts` → `too_many_attempts` (with `retry_after_seconds` until the oldest counted failure leaves the window). Logged, but doesn't count as a failure.
+1. **Lock-out:** count `counts_as_failure` attempts in the last `failed_attempt_window_minutes`. If the count is ≥ `max_failed_attempts` → `too_many_attempts` (with `retry_after_seconds` until the oldest counted failure leaves the window). Logged, but doesn't count as a failure. Failed face tests (§7.2) aren't counted here.
 2. **`no_registered_face`** if the student has no composite template.
 3. **Session:** `find_checkin_session` (existing rules: `between_terms`, `no_session_today`, `not_enrolled`, `session_cancelled`, `window_closed`).
    - **Campus network**, if required: the request's address isn't in `campus_networks` → `off_campus_network` (not a failure). It comes before the code, so codes can't be tested from outside.
@@ -235,6 +235,14 @@ Every request writes one `face_verification_attempts` row: `outcome` = `success`
 - runs steps 1, 2, 6, 7 and 8;
 - logs an attempt with purpose `verify` (a mismatch counts as a failure);
 - never returns a score on a mismatch.
+
+### 7.2 Test my face (`POST /api/face-recognition/test`)
+A student can try their registration at any time, instead of finding out in class that it doesn't work.
+- **Same checks as a check-in:** steps 1, 2 and 5–10 (registered face, challenge, frames, quality, identity, head turn, passive liveness), with the same thresholds and a `checkin` challenge.
+- **Left out:** the class, its window, the campus network and the presence code. No attendance is written.
+- **Response** (always HTTP 200): `{passed, message, code, quality_issues, retry_after_seconds}`. Never a score.
+- **Attempts** are logged with purpose `test` and no session, so they don't appear in a class's attempts.
+- **Limit:** all recent failures, tests and check-ins, count towards pausing the test (`max_failed_attempts`). Failed tests never pause check-in. This keeps the test from being used to try photos without end, and an honest student from losing a check-in by practising.
 
 ## 8. Enrolment
 Statuses:
@@ -319,6 +327,7 @@ Off by default. It stops a student at home from using a code a friend in class s
   While `mark-attendance` runs, `components/face/CheckinWaiting.tsx` asks for the place in the line every 2 s: "You're in line: 12 ahead of you, about 10 seconds left", then "Checking…".
 - **Enrolment** (`components/FaceRegistration.tsx`, `pages/StudentFaceRegistrationPage.tsx`):
   - Consent checkbox, a guided front → left → right capture, and one call with all images and the challenge.
+  - Once registered, "Test my face" opens `FaceRecognition` with `mode="test"` (§7.2).
   - The page shows the enrolment status, a locked state ("Ask an administrator to reset your face registration") and "Delete my face data".
 - **Staff:**
   - "Show check-in code" opens a full-screen dialog with a QR code (`qrcode.react`) and large digits that refresh automatically, on the teacher register and the admin session register.

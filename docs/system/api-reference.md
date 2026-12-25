@@ -353,6 +353,7 @@ The rules are in [face-verification.md](face-verification.md). Model work always
 | POST | /face-recognition/challenge | student | Single-use liveness challenge `{purpose: checkin|enrolment, session_id?, subject_id?, schedule_id?}` → §6 payload. 400 `invalid_purpose`, 409 `no_registered_face` (check-in), 404 `session_not_found` |
 | POST | /face-recognition/mark-attendance | student | Self check-in with frames + challenge + presence code (§3.1) |
 | GET | /face-recognition/checkin-progress | student | Place of the own running check-in in the line for the engine: `{state: idle\|waiting\|checking, ahead, estimated_seconds (or null)}` |
+| POST | /face-recognition/test | student | Try the own face registration: `{frames[], challenge_id}` (a `checkin` challenge). Same camera checks as a check-in, no class, code or attendance. Always 200: `{passed, message, code, quality_issues, retry_after_seconds}`; codes as in §3.1 (`no_registered_face`, `too_many_attempts`, `challenge_*`, `face_mismatch`, …) |
 | POST | /face-recognition/verify-identity | student | Legacy identity check (1..frames_max frames, most frontal matched). `{matched, confidence_score (0.0 unless matched), message, code, quality_issues, retry_after_seconds}`; 400 `no_registered_face`. Logged and rate-limited like check-in |
 | GET | /face-recognition/enrollment | student | Own enrolment state `{status, can_enroll, registered_at, model, template_count, consent_at, message}` |
 | POST | /face-recognition/register-face-multi | student | Enrol `{images[], consent, challenge_id?}` (§3.12) |
@@ -580,6 +581,7 @@ Full rules and check order: [face-verification.md §7](face-verification.md). Re
   `spoof_suspected`, `already_recorded`.
 - Failures that count towards the lock-out: `face_mismatch`, `liveness_failed`, `spoof_suspected`,
   `presence_code_invalid`, `challenge_invalid`. Every request writes one `face_verification_attempts` row.
+  Failed face tests (`POST /face-recognition/test`) never lock check-in.
 - Unexpected exceptions give HTTP 500 `{detail: {code: "internal_error", message}}` (logged as an attempt).
   A missing student profile gives 404 (from the `get_current_student` guard).
 

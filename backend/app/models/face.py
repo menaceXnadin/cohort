@@ -56,6 +56,7 @@ class AttemptPurpose(enum.StrEnum):
     checkin = "checkin"
     verify = "verify"
     enrolment = "enrolment"
+    test = "test"  # the student trying their registration; never marks attendance
 
 
 class EnrollmentEventAction(enum.StrEnum):
@@ -116,7 +117,7 @@ class FaceChallenge(Base):
 
 
 class FaceVerificationAttempt(Base):
-    """One face check-in / verify / enrolment attempt and its outcome (§7)."""
+    """One face check-in / verify / enrolment / test attempt and its outcome (§7)."""
 
     __tablename__ = "face_verification_attempts"
 

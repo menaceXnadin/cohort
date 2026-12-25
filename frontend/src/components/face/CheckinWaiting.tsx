@@ -11,9 +11,9 @@ const timeLeft = (seconds: number | null): string => {
   return `about ${Math.max(5, Math.ceil(seconds / 5) * 5)} seconds`;
 };
 
-const describe = (progress: CheckinProgress | undefined): { title: string; detail: string } => {
+const describe = (progress: CheckinProgress | undefined, checking: string): { title: string; detail: string } => {
   if (progress?.state !== 'waiting') {
-    return { title: 'Checking…', detail: "Verifying it's you and recording your attendance." };
+    return { title: 'Checking…', detail: checking };
   }
   const place = progress.ahead > 0 ? `${progress.ahead} ahead of you` : "You're next";
   const wait = timeLeft(progress.estimated_seconds);
@@ -23,8 +23,10 @@ const describe = (progress: CheckinProgress | undefined): { title: string; detai
   };
 };
 
-/** Shown while `mark-attendance` runs. Mounted only then, so nothing is asked at other times. */
-const CheckinWaiting: React.FC = () => {
+/** Shown while a check-in or a face test runs. Mounted only then, so nothing is asked at other times. */
+const CheckinWaiting: React.FC<{ checking?: string }> = ({
+  checking = "Verifying it's you and recording your attendance.",
+}) => {
   const { data } = useQuery({
     queryKey: ['checkin-progress'],
     queryFn: () => api.faceRecognition.getCheckinProgress(),
@@ -33,7 +35,7 @@ const CheckinWaiting: React.FC = () => {
     refetchInterval: REFRESH_MS,
     retry: false,
   });
-  const { title, detail } = describe(data);
+  const { title, detail } = describe(data, checking);
   return (
     <>
       <StageBusy title={title} detail={detail} />

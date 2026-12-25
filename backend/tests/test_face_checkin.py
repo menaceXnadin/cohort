@@ -651,6 +651,72 @@ async def test_verify_identity_without_face_and_lockout(client, db, world, auth_
     assert body["matched"] is False and body["code"] == "too_many_attempts" and body["retry_after_seconds"] > 0
 
 
+# ============================================================================ test my face (§7.2)
+
+TEST_URL = "/api/face-recognition/test"
+
+
+async def _face_test(client, auth_headers, fake_face, student, emb=EMB, **body) -> dict:
+    ch = await _challenge(client, auth_headers, student)
+    fake_face.set_frames(checkin_burst(emb, _direction(ch["action"])))
+    res = await client.post(TEST_URL, json={"frames": [FRAME] * 3, "challenge_id": ch["challenge_id"], **body},
+                            headers=auth_headers(student))
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+async def test_face_test_works_without_a_class_or_code_and_marks_nothing(client, db, world, auth_headers, fake_face,
+                                                                         face_policy):
+    await face_policy(require_campus_network=True, campus_networks=["203.0.113.0/24"])  # testing works from home
+    world.clock.advance(hours=12)  # 21:05, no class is open
+    body = await _face_test(client, auth_headers, fake_face, world.student)
+    assert body["passed"] is True and body["code"] is None
+    assert not any(c.isdigit() for c in body["message"])
+    assert await _records(db, world.student.id) == []
+    [attempt] = await _attempts(db, world.student.id)
+    assert (attempt["purpose"], attempt["outcome"], attempt["session_id"]) == ("test", "success", None)
+    assert await _challenge_used(db, attempt["challenge_id"]) is True
+
+
+async def test_face_test_runs_every_camera_check(client, db, world, auth_headers, fake_face):
+    async def run(specs):
+        ch = await _challenge(client, auth_headers, world.student)
+        fake_face.set_frames(specs(ch["action"]))
+        return (await client.post(TEST_URL, json={"frames": [FRAME] * 3, "challenge_id": ch["challenge_id"]},
+                                  headers=auth_headers(world.student))).json()
+
+    assert (await run(lambda a: checkin_burst(OTHER, _direction(a))))["code"] == "face_mismatch"
+    assert (await run(lambda a: checkin_burst(EMB, _opposite(a))))["code"] == "liveness_failed"
+    assert (await run(lambda a: checkin_burst(EMB, _direction(a), liveness=0.1)))["code"] == "spoof_suspected"
+    res = await client.post(TEST_URL, json={"frames": [FRAME] * 3}, headers=auth_headers(world.student))
+    assert res.json()["code"] == "challenge_required"
+    assert len(await _attempts(db, world.student.id)) == 4
+
+
+async def test_failed_face_tests_pause_testing_but_never_checkin(client, db, world, auth_headers, fake_face):
+    for _ in range(5):
+        assert (await _face_test(client, auth_headers, fake_face, world.student, emb=OTHER))["code"] == "face_mismatch"
+    body = await _face_test(client, auth_headers, fake_face, world.student)
+    assert body["passed"] is False and body["code"] == "too_many_attempts" and body["retry_after_seconds"] > 0
+
+    sid, ch = await _ready(client, auth_headers, fake_face, db, world)
+    body = await _post(client, auth_headers, world.student, challenge_id=ch["challenge_id"],
+                       presence_code=_code(sid, world.clock.now))
+    assert body["success"] is True, body
+
+
+async def test_failed_checkins_also_pause_testing(client, db, world, auth_headers, fake_face):
+    await _seed_failures(db, world.student.id, world.clock.now, [1, 2, 3, 4, 5])
+    assert (await _face_test(client, auth_headers, fake_face, world.student))["code"] == "too_many_attempts"
+
+
+async def test_face_test_needs_a_student_with_a_registered_face(client, world, auth_headers, fake_face):
+    res = await client.post(TEST_URL, json={"frames": [FRAME] * 3}, headers=auth_headers(world.faceless))
+    assert res.json()["passed"] is False and res.json()["code"] == "no_registered_face"
+    res = await client.post(TEST_URL, json={"frames": [FRAME] * 3}, headers=auth_headers(world.teacher))
+    assert res.status_code == 403
+
+
 # ============================================================================ /policy, /challenge
 
 
