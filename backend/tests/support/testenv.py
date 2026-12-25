@@ -172,6 +172,7 @@ def configure_environment() -> HarnessDBConfig:
         "SMTP_PASSWORD": "",
         "SMTP_FROM": "",
         "SMTP_SECURITY": "starttls",
+        "GUARDIAN_EMAIL_HOUR": "18",
         "FRONTEND_BASE_URL": "http://frontend.test",
         "FRONTEND_PORT": "8080",
         # Application

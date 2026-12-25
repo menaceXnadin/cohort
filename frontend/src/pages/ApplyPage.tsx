@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import { api } from '@/integrations/api/client';
 
-const Sent: React.FC<{ reference: string; email: string }> = ({ reference, email }) => {
+const Sent: React.FC<{ reference: string; email: string; emailed: boolean }> = ({ reference, email, emailed }) => {
   const { toast } = useToast();
   const copy = async () => {
     try {
@@ -36,7 +36,14 @@ const Sent: React.FC<{ reference: string; email: string }> = ({ reference, email
         </div>
       </div>
       <p className="text-body text-text-primary">
-        <strong className="font-semibold">Save it now.</strong> We don't send emails. You see our answer on this website with this reference and {email}, and we can't show the reference again.
+        {emailed ? (
+          <>
+            We are sending this reference to <span className="break-all">{email}</span>, and our answer when the office has decided.{' '}
+            <strong className="font-semibold">Save it anyway:</strong> if no email arrives, you see our answer on this website with it, and we can't show it again.
+          </>
+        ) : (
+          <><strong className="font-semibold">Save it now.</strong> We don't send emails. You see our answer on this website with this reference and {email}, and we can't show the reference again.</>
+        )}
       </p>
       <Button asChild variant="outline">
         <Link to="/apply/status" state={{ reference, email }}>See your application</Link>
@@ -47,7 +54,7 @@ const Sent: React.FC<{ reference: string; email: string }> = ({ reference, email
 
 /** Public: apply to the university. */
 const ApplyPage: React.FC = () => {
-  const [sent, setSent] = useState<{ reference: string; email: string } | null>(null);
+  const [sent, setSent] = useState<{ reference: string; email: string; emailed: boolean } | null>(null);
   const query = useQuery({ queryKey: ['admissions', 'open'], queryFn: api.admissions.getOpen, refetchOnWindowFocus: false });
   // In braces: newer browsers return a promise, which React would take for a clean-up function.
   useEffect(() => { window.scrollTo(0, 0); }, [sent]);

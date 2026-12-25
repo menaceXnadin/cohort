@@ -51,6 +51,7 @@ venv/Scripts/python.exe -m pytest -q        # ~70 s, 695 tests at last count
 | `tests/test_exams.py` | Exam times, rooms, seats (kept, shared, too few), invigilators, who may sit, publishing and notifications, what students, teachers and invigilators see |
 | `tests/test_leave.py` | Asking, deciding, withdrawing and cancelling leave; what it does to existing records, registers and the finalizer; who may see it |
 | `tests/test_promotion.py` | Promoting a faculty: moves, graduates, repeaters, undo, warnings, refusals, permissions, faculty length |
+| `tests/test_applicant_guardian_emails.py` | Emails to applicants (reference, last decision only) and the guardians' evening summary: what is in it, once a day, nothing twice, switched off |
 | `tests/test_email.py` | Email off by default, reset by email, retries, who gets a notification, ordering, purge (fake mail server) |
 | `tests/test_permissions.py` | Every admin write names a permission (allowlist with reasons), view-only admins, reset links, managing admins |
 | `tests/test_audit_log.py` | Change log: actor, old and new values, deletes, rollbacks, no secrets, filters and paging |

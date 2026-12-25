@@ -99,6 +99,7 @@ class SchedulerService:
                 await self._run_auto_absent_task()
                 await self._purge_old_rows()
                 await self._remind_borrowers()
+                await self._queue_guardian_summaries()  # after the absences of the day
                 await self._warm_reports()
             except asyncio.CancelledError:
                 logger.info("Scheduler task cancelled")
@@ -144,6 +145,14 @@ class SchedulerService:
                 await library.send_reminders(db)
         except Exception:
             logger.exception("Error sending library reminders")
+
+    async def _queue_guardian_summaries(self) -> None:
+        """In the evening: one email for each guardian with news. Does nothing while email is off."""
+        try:
+            async with AsyncSessionLocal() as db:
+                await email_outbox.queue_guardian_summaries(db)
+        except Exception:
+            logger.exception("Error queueing guardian summaries")
 
     async def _warm_reports(self) -> None:
         """At a large school: prepare the slow school-wide reports before somebody opens them."""

@@ -1917,6 +1917,8 @@ export interface ApplicationDetail extends ApplicationRow, ApplicationPerson {
   taken: number;
   /** Somebody already has an account with this email, so this person can't be enrolled. */
   email_in_use: boolean;
+  /** The applicant gets the decision by email too. */
+  emails_applicant: boolean;
   files: { id: number; file_name: string; size_bytes: number }[];
 }
 
@@ -1940,6 +1942,8 @@ export interface GuardianStudent {
   semester: number;
   graduated_on: string | null;
   relation: GuardianRelation;
+  /** Whether the evening email includes this student; null while the server sends no email. */
+  email_updates: boolean | null;
 }
 
 interface GuardianMetrics {
@@ -3219,7 +3223,7 @@ export const api = {
   },
   admissions: {
     getOpen: async (): Promise<OpenAdmissions> => apiRequest('/admissions/open', { skipAuth: true }),
-    apply: async (application: ApplicationForm, photo: Blob, files: File[]): Promise<{ reference: string }> => {
+    apply: async (application: ApplicationForm, photo: Blob, files: File[]): Promise<{ reference: string; emailed: boolean }> => {
       const form = new FormData();
       form.set('application', JSON.stringify(application));
       form.set('photo', photo, 'photo.jpg');
@@ -3249,6 +3253,8 @@ export const api = {
   /** The guardian portal. Guardians may call nothing else but `auth`. */
   guardian: {
     getStudents: async (): Promise<GuardianStudent[]> => apiRequest('/guardian/students'),
+    setEmailUpdates: async (studentId: number, on: boolean): Promise<{ email_updates: boolean }> =>
+      apiRequest(`/guardian/students/${studentId}/email-updates`, { method: 'PUT', body: JSON.stringify({ on }) }),
     getAttendance: async (studentId: number): Promise<GuardianAttendance> => apiRequest(`/guardian/students/${studentId}/attendance`),
     getRecords: async (
       studentId: number, params: Record<string, string | number | undefined>,

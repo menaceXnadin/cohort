@@ -20,16 +20,19 @@ from typing import Any, NamedTuple, Optional
 from sqlalchemy import delete, func, insert, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock import utc_now
+from app.core.clock import app_now, utc_now
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.models import EmailOutbox, User
+from app.models import AdmissionRound, Application, EmailOutbox, Faculty, JobRun, User
 from app.models.notifications import EnhancedNotification
-from app.services import auth_sessions
+from app.services import auth_sessions, guardian_news, university
 
 logger = logging.getLogger(__name__)
 
 PASSWORD_RESET, PASSWORD_CHANGED, NOTIFICATION = "password_reset", "password_changed", "notification"
+APPLICATION_RECEIVED, APPLICATION_DECIDED = "application_received", "application_decided"
+GUARDIAN_SUMMARY = "guardian_summary"
+BULK = (NOTIFICATION, GUARDIAN_SUMMARY)  # may go to thousands; everything else goes first
 
 BATCH_SIZE = 20
 POLL_SECONDS = 10
@@ -39,17 +42,26 @@ RETRY_AFTER = [timedelta(minutes=m) for m in (1, 5, 30, 120, 480)]
 #: A worker that took a mail and died releases it after this long.
 CLAIM_TIME = timedelta(minutes=15)
 #: Security mails that are this late would only confuse people.
-MAX_AGE = {PASSWORD_RESET: timedelta(hours=1), PASSWORD_CHANGED: timedelta(days=2)}
+MAX_AGE = {PASSWORD_RESET: timedelta(hours=1), PASSWORD_CHANGED: timedelta(days=2), GUARDIAN_SUMMARY: timedelta(days=2)}
 MAX_RESETS_PER_HOUR = 3
 KEEP_FINISHED = timedelta(days=30)
+#: Time for the office to correct a wrong click before the applicant reads it.
+DECISION_DELAY = timedelta(minutes=10)
+SUMMARY_JOB = "guardian_summaries"  # in job_runs: when summaries were last queued
+SUMMARY_LOCK = 720_114  # pg advisory lock
+#: How far a summary looks back after a pause, such as a server that was off.
+SUMMARY_REACH = timedelta(days=7)
 
 
 class Job(NamedTuple):
     """A taken queue row. Not the ORM object: that one expires when a failed mail rolls back."""
     id: int
     kind: str
-    user_id: int
+    user_id: Optional[int]
     notification_id: Optional[int]
+    application_id: Optional[int]
+    since: Optional[datetime]
+    until: Optional[datetime]
     created_at: datetime
     attempts: int
 
@@ -89,6 +101,41 @@ async def enqueue_notification(db: AsyncSession, notification_id: int, recipient
     return result.rowcount
 
 
+async def enqueue_application(db: AsyncSession, kind: str, application_id: int) -> None:
+    """Queue a mail to an applicant. A newer decision replaces one that wasn't sent yet. The caller commits."""
+    if not enabled():
+        return
+    now, E = utc_now(), EmailOutbox
+    if kind == APPLICATION_DECIDED:
+        await db.execute(delete(E).where(E.application_id == application_id, E.kind == kind,
+                                         E.sent_at.is_(None), E.failed_at.is_(None)))
+    await db.execute(insert(E).values(kind=kind, application_id=application_id, created_at=now,
+                                      next_attempt_at=now + (DECISION_DELAY if kind == APPLICATION_DECIDED else timedelta())))
+
+
+async def queue_guardian_summaries(db: AsyncSession) -> int:
+    """Once a day, after ``GUARDIAN_EMAIL_HOUR``: one mail for each guardian with news since the last
+    time (called by the scheduler). Commits. Returns how many were queued."""
+    now = app_now()
+    slot = now.replace(hour=settings.guardian_email_hour, minute=0, second=0, microsecond=0)
+    if not enabled() or now < slot:
+        return 0
+    if not (await db.execute(select(func.pg_try_advisory_xact_lock(SUMMARY_LOCK)))).scalar_one():
+        return 0
+    last = (await db.execute(select(func.max(JobRun.started_at)).where(JobRun.job_name == SUMMARY_JOB))).scalar()
+    if last and last >= slot:
+        await db.commit()
+        return 0
+    since = max(last or now - timedelta(days=1), now - SUMMARY_REACH)
+    rows = select(literal(GUARDIAN_SUMMARY), User.id, literal(since), literal(now), literal(now), literal(now)).where(
+        User.id.in_(guardian_news.recipients(since, now)), User.is_active.is_(True))
+    queued = (await db.execute(insert(EmailOutbox).from_select(
+        ["kind", "user_id", "since", "until", "created_at", "next_attempt_at"], rows))).rowcount
+    db.add(JobRun(job_name=SUMMARY_JOB, started_at=now, finished_at=utc_now(), status="success", result={"queued": queued}))
+    await db.commit()
+    return queued
+
+
 # ------------------------------------------------------------------------------- content
 def _link(action_url: Optional[str]) -> str:
     """An address inside the app. Anything else falls back to the start page, so a notification
@@ -98,7 +145,7 @@ def _link(action_url: Optional[str]) -> str:
     return settings.frontend_base_url.rstrip("/") + (path if inside else "/")
 
 
-def compose(to: User, subject: str, paragraphs: list[str], link: Optional[tuple[str, str]] = None) -> EmailMessage:
+def compose(to: User | Application, subject: str, paragraphs: list[str], link: Optional[tuple[str, str]] = None) -> EmailMessage:
     """A plain and an HTML version of the same text. ``link`` is (label, url)."""
     message = EmailMessage()
     sender_name, sender = parseaddr(settings.smtp_from or settings.smtp_user)
@@ -120,8 +167,40 @@ def compose(to: User, subject: str, paragraphs: list[str], link: Optional[tuple[
     return message
 
 
+async def _to_applicant(db: AsyncSession, job: Job) -> Optional[EmailMessage]:
+    """Says what the application is now, not what it was when the mail was queued."""
+    row = await db.get(Application, job.application_id, populate_existing=True)
+    if row is None or row.status == "withdrawn":
+        return None
+    round_, faculty = await db.get(AdmissionRound, row.round_id), await db.get(Faculty, row.faculty_id)
+    place = f"{faculty.name}, {round_.name}" + (f", at {name}" if (name := (await university.get(db))["name"]) else "")
+    see = ("See your application", _link("/apply/status"))
+    reference = f"Your reference: {row.reference}"
+    if job.kind == APPLICATION_RECEIVED:
+        return compose(row, "We received your application", [
+            f"We received your application for {place}.",
+            f"{reference}\nKeep it. With it and this email address you can see your application on our website.",
+            "We will email you when the office has decided.",
+            "If you didn't apply, somebody used your address by mistake. You can ignore this email.",
+        ], see)
+    starts = f"{round_.starts_on.day} {round_.starts_on:%B %Y}"
+    said = {
+        "accepted": ("You have been accepted", f"You have a place: {place}. Classes start on {starts}. "
+                                               "The office will give you your student account."),
+        "waitlisted": ("You are on the waiting list", f"All seats are taken for now: {place}. "
+                                                      "You get one if somebody gives theirs up."),
+        "rejected": ("About your application", f"We are sorry, we could not offer you a place: {place}."),
+    }.get("accepted" if row.status == "enrolled" else row.status)
+    if said is None:
+        return None
+    note = [f"From the office:\n{row.decision_note}"] if row.decision_note else []
+    return compose(row, said[0], [said[1], *note, reference], see)
+
+
 async def _build(db: AsyncSession, job: Job) -> Optional[EmailMessage]:
     """The mail for a queued row, or ``None`` when it is no longer wanted."""
+    if job.application_id is not None:
+        return await _to_applicant(db, job)
     user = await db.get(User, job.user_id)
     max_age = MAX_AGE.get(job.kind)
     if user is None or not user.is_active or (max_age and utc_now() - job.created_at > max_age):
@@ -140,6 +219,14 @@ async def _build(db: AsyncSession, job: Job) -> Optional[EmailMessage]:
             "The password of your account was just changed, and other devices were signed out.",
             "If it wasn't you, reset your password now and tell an administrator.",
         ], ("Reset password", _link("/forgot-password")))
+    if job.kind == GUARDIAN_SUMMARY:
+        news = await guardian_news.news(db, user.id, job.since, job.until)
+        if not news:
+            return None
+        return compose(user, f"News about {news[0][0] if len(news) == 1 else f'{len(news)} students'}", [
+            *("\n".join([name, *(f"- {line}" for line in lines)]) for name, lines in news),
+            "You get this email only on days with news. You can turn it off under My account.",
+        ], ("Open in " + settings.project_name, _link("/guardian")))
     notification = await db.get(EnhancedNotification, job.notification_id)
     if notification is None or not notification.is_active or (
             notification.expires_at and notification.expires_at <= utc_now()):
@@ -183,22 +270,23 @@ def _is_permanent(exc: Exception) -> bool:
 
 
 async def _claim(db: AsyncSession) -> list[Job]:
-    """Take the next due mails. Several workers never take the same one. Account mails go first:
+    """Take the next due mails. Several workers never take the same one. Mails to one person go first:
     nobody should wait for a reset link behind an announcement to everyone."""
     now = utc_now()
     E = EmailOutbox
     # MATERIALIZED: as a plain subquery the planner may run it twice and take more than one batch.
     due = select(E.id).where(
         E.sent_at.is_(None), E.failed_at.is_(None), E.next_attempt_at <= now,
-    ).order_by(E.kind == NOTIFICATION, E.next_attempt_at, E.id).limit(BATCH_SIZE).with_for_update(
+    ).order_by(E.kind.in_(BULK), E.next_attempt_at, E.id).limit(BATCH_SIZE).with_for_update(
         skip_locked=True).cte("due").prefix_with("MATERIALIZED", dialect="postgresql")
     rows = (await db.execute(
         update(E).where(E.id == due.c.id).values(attempts=E.attempts + 1, next_attempt_at=now + CLAIM_TIME)
-        .returning(E.id, E.kind, E.user_id, E.notification_id, E.created_at, E.attempts)
+        .returning(E.id, E.kind, E.user_id, E.notification_id, E.application_id, E.since, E.until,
+                   E.created_at, E.attempts)
         .execution_options(synchronize_session=False)
     )).all()
     await db.commit()
-    return sorted((Job(*row) for row in rows), key=lambda j: (j.kind == NOTIFICATION, j.id))
+    return sorted((Job(*row) for row in rows), key=lambda j: (j.kind in BULK, j.id))
 
 
 async def _finish(db: AsyncSession, job_id: int, **values: Any) -> None:

@@ -8,7 +8,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 - **Roles:** admin, teacher (the DB role is `faculty`; the profile lives in `teachers`), student and guardian.
 - **Students** check in with their face during a time window around each class.
 - **Teachers** take class registers.
-- **Guardians** only look at the attendance, results and fees of the students the office linked them to.
+- **Guardians** only look at the attendance, results and fees of the students the office linked them to, and get an evening email about them.
 - **Applicants** apply on the website without an account; the office decides and enrols them.
 - **Admins** manage students, teachers, faculties, timetables, terms, the calendar, attendance corrections, fees, the library, hostels, staff and salaries, and analytics.
 - **A scheduler** creates class sessions and adds automatic absences after classes that were held.
@@ -17,7 +17,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
 | Path | What |
 |---|---|
 | `backend/app/` | FastAPI app: `main.py`, `core/` (config, db, security, **clock**), `api/routes/*.py` + `api/calendar.py`, `api/dependencies.py` (auth guards), `models/`, `services/` (domain logic) |
-| `backend/alembic/` | Migrations (head `q20270110_id_cards`) |
+| `backend/alembic/` | Migrations (head `r20270111_more_emails`) |
 | `backend/models/anti_spoof/` | MiniFASNet anti-spoofing ONNX models (Apache-2.0, committed) |
 | `.github/workflows/ci.yml` | CI: backend suite, frontend type check, lint and build, server images on pushes to `master` and on pull requests |
 | `deploy/` | One-server setup: `docker-compose.yml`, `init.sh`; the images are `backend/Dockerfile` and `frontend/Dockerfile` + `Caddyfile` ([guide](docs/system/deployment.md)) |

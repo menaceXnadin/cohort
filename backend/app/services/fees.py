@@ -323,6 +323,17 @@ def _settle(charges: Iterable[FeeCharge], credit: Decimal) -> dict[int, Decimal]
     return still_open
 
 
+async def unpaid(db, student_id: int) -> list[tuple[FeeCharge, Decimal]]:
+    """The charges that aren't fully paid, oldest due date first, with what is still open of each."""
+    charges = (await db.execute(select(FeeCharge).where(
+        FeeCharge.student_id == student_id, FeeCharge.cancelled_at.is_(None)))).scalars().all()
+    paid = (await db.execute(select(func.coalesce(func.sum(FeePayment.amount), ZERO)).where(
+        FeePayment.student_id == student_id, FeePayment.cancelled_at.is_(None)))).scalar_one()
+    owed = {c.id: c for c in charges if c.amount > 0}
+    still_open = _settle(owed.values(), paid - sum((c.amount for c in charges if c.amount < 0), ZERO))
+    return [(owed[i], amount) for i, amount in still_open.items() if amount]
+
+
 async def account(db, student_id: int, *, for_student: bool = False) -> dict[str, Any]:
     student, name = await _student(db, student_id)
     who, by = aliased(User), aliased(User)

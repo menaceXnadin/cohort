@@ -139,7 +139,7 @@ const ApplicationDialog: React.FC<{ applicationId: number; onClose: () => void }
                 <Label htmlFor="decision-note">Note to the applicant (needed to reject)</Label>
                 <Textarea id="decision-note" value={note} maxLength={1000} aria-describedby="decision-note-hint" onChange={(e) => setTyped(e.target.value)} />
                 <p id="decision-note-hint" className="text-caption text-text-muted">
-                  {d.full_name} reads it on the website. {d.seats === null ? `${d.taken} accepted, no limit.` : `${d.taken} of ${d.seats} seats taken.`}
+                  {d.full_name} reads it on the website{d.emails_applicant && ' and gets it by email 10 minutes after you decide'}. {d.seats === null ? `${d.taken} accepted, no limit.` : `${d.taken} of ${d.seats} seats taken.`}
                 </p>
               </div>
             ) : (

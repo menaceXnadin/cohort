@@ -21,6 +21,7 @@ WITHOUT_PERMISSION = {
     ("POST", "/api/face-recognition/live-recognition"): "recognises a face, changes nothing",
     ("POST", "/api/face-recognition/verify-face"): "compares faces, changes nothing",
     ("POST", "/api/face-recognition/detect-faces"): "finds faces, changes nothing",
+    ("PUT", "/api/guardian/students/{student_id}/email-updates"): "own emails",
     ("PUT", "/api/notifications/{notification_id}/read"): "own inbox",
     ("POST", "/api/notifications/{notification_id}/mark-read"): "own inbox",
     ("POST", "/api/notifications/{notification_id}/dismiss"): "own inbox",

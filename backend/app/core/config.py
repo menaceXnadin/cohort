@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""  # "Name <address>" or an address; empty = smtp_user
     smtp_security: Literal["starttls", "ssl", "none"] = "starttls"  # ssl usually goes with port 465
+    guardian_email_hour: int = 18  # guardians get their summary of the day after this hour (app_timezone)
     # Frontend base URL for building links (used in reset links)
     # If empty, will be constructed from frontend_port.
     frontend_base_url: str = ""

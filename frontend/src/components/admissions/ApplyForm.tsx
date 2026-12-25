@@ -28,7 +28,7 @@ const LENGTHS: Record<TextName, number> = {
 
 interface ApplyFormProps {
   offer: OpenAdmissions;
-  onDone: (sent: { reference: string; email: string }) => void;
+  onDone: (sent: { reference: string; email: string; emailed: boolean }) => void;
 }
 
 const ApplyForm: React.FC<ApplyFormProps> = ({ offer, onDone }) => {
@@ -56,7 +56,7 @@ const ApplyForm: React.FC<ApplyFormProps> = ({ offer, onDone }) => {
         files,
       );
     },
-    onSuccess: ({ reference }) => onDone({ reference, email: person.email.trim() }),
+    onSuccess: ({ reference, emailed }) => onDone({ reference, emailed, email: person.email.trim() }),
   });
 
   const submit = (e: React.FormEvent) => {

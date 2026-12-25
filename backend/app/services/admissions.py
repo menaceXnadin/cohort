@@ -17,7 +17,7 @@ from app.core.clock import app_now, app_today, utc_now
 from app.models import (
     AdmissionPlace, AdmissionRound, Application, ApplicationFile, Faculty, PublicRequest, Student, User,
 )
-from app.services import audit_log, class_content, student_import, student_photos
+from app.services import audit_log, class_content, email_outbox, student_import, student_photos
 from app.services.auth_sessions import SETUP_LINK_LIFETIME
 from app.services.domain_errors import DomainError, conflict, invalid, not_found
 
@@ -244,6 +244,7 @@ async def apply(db, round_id: int, faculty_id: int, person: Person, *, photo: by
         raise conflict("already_applied", "There is already an application with this email.") from None
     if files:
         await db.execute(insert(ApplicationFile), [{**f, "application_id": application_id} for f in files])
+    await email_outbox.enqueue_application(db, email_outbox.APPLICATION_RECEIVED, application_id)
     return reference
 
 
@@ -324,7 +325,7 @@ async def application(db, application_id: int) -> dict[str, Any]:
         **_list_view(row, faculty.name), **{f: getattr(row, f) for f in Person._fields}, "decision_note": row.decision_note,
         "decided_by": decided_by, "decided_at": row.decided_at, "student_id": row.student_id, "student_number": number,
         "seats": place["seats"] if place else None, "taken": place["taken"] if place else 0,
-        "email_in_use": account is not None and row.status != "enrolled",
+        "emails_applicant": email_outbox.enabled(), "email_in_use": account is not None and row.status != "enrolled",
         "files": [{"id": f.id, "file_name": f.file_name, "size_bytes": f.size_bytes} for f in files],
     }
 
@@ -359,6 +360,8 @@ async def decide(db, application_id: int, actor: User, *, decision: str, note: O
             Application.status.in_(_TAKES_A_SEAT)))).scalar_one()
         if place and place.seats is not None and taken >= place.seats and not over_seats:
             raise conflict("no_seats_left", "The only seat is taken." if place.seats == 1 else f"All {place.seats} seats are taken.", seats=place.seats, taken=taken)
+    if (decision, note) != (row.status, row.decision_note):
+        await email_outbox.enqueue_application(db, email_outbox.APPLICATION_DECIDED, row.id)
     row.status, row.decision_note, row.decided_by, row.decided_at = decision, note, actor.id, app_now()
     await db.flush()
     return row

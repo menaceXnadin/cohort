@@ -17,7 +17,7 @@ from app.api.dependencies import client_ip, require_face_engine, require_permiss
 from app.core import permissions
 from app.core.database import get_db
 from app.models import User
-from app.services import admissions, class_content, student_photos
+from app.services import admissions, class_content, email_outbox, student_photos
 from app.services.admissions import FOLDER, Person, RoundValues
 from app.services.domain_errors import DomainError, invalid
 
@@ -113,7 +113,7 @@ async def open_rounds(db: AsyncSession = Depends(get_db)):
 async def apply(request: Request, application: str = Form(max_length=20_000), photo: UploadFile = File(),
                 files: List[UploadFile] = File([]), db: AsyncSession = Depends(get_db)):
     """``application`` is the form as JSON; ``photo`` must show one clear face; ``files`` are the
-    certificates. Answers with the reference, which opens the status page."""
+    certificates. Answers with the reference, which opens the status page, and whether it is emailed too."""
     stored: list = []
     try:
         ip = client_ip(request)
@@ -139,7 +139,7 @@ async def apply(request: Request, application: str = Form(max_length=20_000), ph
             stored.append(await class_content.store_file(FOLDER, f.filename, f.file, f.size or 0))
         reference = await admissions.apply(db, body.round_id, body.faculty_id, person, photo=checked.image, files=stored)
         await db.commit()
-        return {"reference": reference}
+        return {"reference": reference, "emailed": email_outbox.enabled()}
     except BaseException as err:
         await db.rollback()
         for f in stored:

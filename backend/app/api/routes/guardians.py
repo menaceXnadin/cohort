@@ -2,7 +2,7 @@
 
 ``/guardians``: the office links them to students (``manage_students``); a student sees who is linked.
 ``/guardian``: what a guardian sees. These are the only endpoints, with those for their own sign-in,
-that a guardian may call, and all of them only read.
+that a guardian may call. All of them only read, except the one for the guardian's own emails.
 """
 from typing import Annotated, Literal, Optional
 
@@ -29,6 +29,10 @@ class GuardianBody(BaseModel):
     email: EmailStr
     relation: Literal["father", "mother", "spouse", "guardian", "other"]
     use_existing: bool = False
+
+
+class EmailUpdatesBody(BaseModel):
+    on: bool
 
 
 async def _commit(db: AsyncSession, change):
@@ -91,6 +95,14 @@ async def _my_student(student_id: int, guardian: User = Depends(get_current_guar
 @portal.get("/students")
 async def my_students(guardian: User = Depends(get_current_guardian), db: AsyncSession = Depends(get_db)):
     return await guardians.students_of(db, guardian.id)
+
+
+@portal.put("/students/{student_id}/email-updates")
+async def set_email_updates(body: EmailUpdatesBody, student: Student = Depends(_my_student),
+                            guardian: User = Depends(get_current_guardian), db: AsyncSession = Depends(get_db)):
+    """Whether the evening email includes this student."""
+    await _commit(db, guardians.set_email_updates(db, guardian, student.id, body.on))
+    return {"email_updates": body.on}
 
 
 @portal.get("/students/{student_id}/attendance")

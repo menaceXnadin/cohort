@@ -16,6 +16,7 @@ OPEN_TO_GUARDIANS = {
     ("GET", "/api/auth/me"), ("POST", "/api/auth/logout"), ("POST", "/api/auth/refresh-token"),
     ("POST", "/api/auth/change-password"),
     ("GET", "/api/guardian/students"),
+    ("PUT", "/api/guardian/students/{student_id}/email-updates"),  # their own emails, not a record
     ("GET", "/api/guardian/students/{student_id}/attendance"),
     ("GET", "/api/guardian/students/{student_id}/attendance/records"),
     ("GET", "/api/guardian/students/{student_id}/results"),

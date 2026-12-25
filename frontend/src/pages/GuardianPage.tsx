@@ -1,6 +1,6 @@
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Certificate20Filled,
   Certificate20Regular,
@@ -20,9 +20,12 @@ import GuardianAttendance from '@/components/guardian/GuardianAttendance';
 import { AppShell, type NavGroup } from '@/components/layout/AppShell';
 import { ResultsView } from '@/components/results/StudentResults';
 import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/contexts/useAuth';
-import { api } from '@/integrations/api/client';
+import { useToast } from '@/hooks/use-toast';
+import { api, type GuardianStudent } from '@/integrations/api/client';
 
 type Section = 'attendance' | 'results' | 'fees' | 'account';
 
@@ -47,14 +50,48 @@ const Fees: React.FC<{ studentId: number }> = ({ studentId }) => {
   );
 };
 
-const Account: React.FC = () => (
-  <Card>
-    <div className="border-b border-border-subtle px-5 py-4">
-      <h2 className="text-subheading text-text-primary">Change password</h2>
-      <p className="text-caption text-text-muted">You stay signed in here. Every other device is signed out.</p>
-    </div>
-    <ChangePasswordForm />
-  </Card>
+/** The evening email, switched on or off for each student. */
+const EmailUpdates: React.FC<{ students: GuardianStudent[] }> = ({ students }) => {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: ({ id, on }: { id: number; on: boolean }) => api.guardian.setEmailUpdates(id, on),
+    onSuccess: ({ email_updates }, { id }) =>
+      queryClient.setQueryData<GuardianStudent[]>(['guardian', 'students'], (all) => all?.map((s) => (s.id === id ? { ...s, email_updates } : s))),
+    onError: (error) => toast({ title: "Couldn't save it", description: error.message, variant: 'destructive' }),
+  });
+  return (
+    <Card>
+      <div className="border-b border-border-subtle px-5 py-4">
+        <h2 className="text-subheading text-text-primary">Evening email</h2>
+        <p className="text-caption text-text-muted">Missed classes, new results and fees. You get one only on days with news.</p>
+      </div>
+      <ul className="divide-y divide-border-subtle">
+        {students.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-4 px-5 py-3">
+            <Label htmlFor={`email-${s.id}`} className="min-w-0 break-words">{s.name}</Label>
+            <Switch
+              id={`email-${s.id}`} checked={!!s.email_updates} disabled={save.isPending}
+              onCheckedChange={(on) => save.mutate({ id: s.id, on })}
+            />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+};
+
+const Account: React.FC<{ students: GuardianStudent[] }> = ({ students }) => (
+  <>
+    {students.some((s) => s.email_updates !== null) && <EmailUpdates students={students} />}
+    <Card>
+      <div className="border-b border-border-subtle px-5 py-4">
+        <h2 className="text-subheading text-text-primary">Change password</h2>
+        <p className="text-caption text-text-muted">You stay signed in here. Every other device is signed out.</p>
+      </div>
+      <ChangePasswordForm />
+    </Card>
+  </>
 );
 
 const TITLES: Record<Section, string> = { attendance: 'Attendance', results: 'Results', fees: 'Fees', account: 'My account' };
@@ -78,7 +115,7 @@ const GuardianPage: React.FC<{ section: Section }> = ({ section }) => {
   }];
 
   let body: React.ReactNode;
-  if (section === 'account') body = <Account />;
+  if (section === 'account') body = <Account students={students} />;
   else if (query.isError) body = <ErrorState title="Couldn't load your students" message={query.error.message} onRetry={() => void query.refetch()} />;
   else if (!query.data) body = <Skeleton className="h-64 w-full" />;
   else if (!student) body = <EmptyState title="No student to show" description="Ask the student office to link you to your student." />;

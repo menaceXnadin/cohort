@@ -60,6 +60,7 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `fees.py` | Fees of classes, students' accounts, payments and receipts |
 | `guardians.py` | Which guardian sees which student, their accounts, and the students' held classes |
 | `admissions.py` | Admission rounds, applications from the website, decisions, and enrolling the accepted (through `student_import.create`) |
+| `guardian_news.py` | What the guardians' evening email tells (reads only) |
 | `library.py` | Library catalogue, copies, loans, returns, rules and reminders; fines go through `fees.add_charge` |
 | `hostel.py` | Hostels, rooms, places of students and monthly fees; charges go through `fees.charge_students` and `fees.cancel_charges` |
 | `hr.py` | Staff records and contracts, leave the office records, everybody's own record |
@@ -124,9 +125,10 @@ Conventions:
 ## Email
 **Off by default.** Nothing is queued or sent unless `EMAIL_ENABLED=true` and `SMTP_HOST` is set, even when SMTP credentials are in `.env`. `FRONTEND_BASE_URL` must be the public address, because the links start with it.
 - **Queue (`services/email_outbox.py`, table `email_outbox`).** A request adds a row in its own transaction; the mail is written when it is sent. No text and no reset link is ever stored.
-- **Worker.** `email_worker` starts with the app when email is on and `RUN_SCHEDULER` is true. Every 10 seconds it takes up to 20 due mails (`FOR UPDATE SKIP LOCKED`, so several processes are safe) and sends them over one connection in a thread. Account mails go before notifications.
+- **Worker.** `email_worker` starts with the app when email is on and `RUN_SCHEDULER` is true. Every 10 seconds it takes up to 20 due mails (`FOR UPDATE SKIP LOCKED`, so several processes are safe) and sends them over one connection in a thread. Mails to one person go before notifications and guardians' summaries.
 - **Failures.** Retried after 1, 5, 30, 120 and 480 minutes, then given up (`failed_at`). A 5xx refusal of the address or message is final at once. Delivery is at-least-once: a crash between sending and recording repeats that mail after 15 minutes.
-- **What is sent:** a reset link after "Forgot password" (at most 3 an hour per account; earlier links keep working), a notice after a password change, and a copy of a notification when the sender ticks "Also send by email". Deactivated accounts get nothing. Links always stay inside the app.
+- **What is sent:** a reset link after "Forgot password" (at most 3 an hour per account; earlier links keep working), a notice after a password change, and a copy of a notification when the sender ticks "Also send by email"; to applicants, that their application arrived and what the office decided (domain-rules.md §15); to guardians, an evening summary (§14, `services/guardian_news.py`). Applicants have no account, so their row names the application instead of a user. Deactivated accounts get nothing. Links always stay inside the app.
+- **Guardians' summaries.** After `GUARDIAN_EMAIL_HOUR` the scheduler queues, once a day, one mail for each guardian with possible news since the last time (at most 7 days back). When it was last done is in `job_runs` (`guardian_summaries`). If nothing is left to tell when the mail is written, such as a fee paid since, it is dropped.
 - With email off, "Forgot password" puts the request on the admins' list instead.
 - The scheduler deletes finished rows after 30 days.
 
@@ -137,6 +139,7 @@ Conventions:
 - Face engine: `INSIGHTFACE_DET_SIZE` (default 640; 320–480 is faster for webcam selfies), `FACE_MAX_CONCURRENCY` (face-engine calls running at once, default 2), `ANTISPOOF_MODEL_DIR` (empty = `backend/models/anti_spoof`), `FACE_RECOGNITION_TOLERANCE` (legacy `compare_embeddings` only). `DEVELOPMENT_MODE` is ignored (the mock face mode was removed) and is kept only so existing `.env` files still load. Verification thresholds live in the `face_verification` system setting.
 - `UPLOAD_DIR` (default `uploads`, inside the folder the server starts in): course materials, assignment files and applicants' documents. `MAX_FILE_SIZE` in bytes (default 25 MB); `frontend/Caddyfile` lets requests up to 30 MB through, so raise both
 - `EMAIL_ENABLED` (default false), `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` ("Name <address>"; empty = `SMTP_USER`), `SMTP_SECURITY` (`starttls`, `ssl` or `none`)
+- `GUARDIAN_EMAIL_HOUR` (18): guardians get their summary after this hour (`APP_TIMEZONE`)
 - `FRONTEND_BASE_URL`: address used in reset links and emails (default `http://localhost:8080`)
 - `SESSION_MAX_DAYS` (default 7): how long one sign-in can last
 - `SQL_ECHO` (default false): log SQL statements. Parameters are never logged

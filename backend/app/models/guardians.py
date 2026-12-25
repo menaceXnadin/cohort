@@ -3,7 +3,7 @@
 Created by alembic revision ``l20270105_guardians``; keep the model in sync with it.
 Written by ``app.services.guardians`` only (docs/system/domain-rules.md §14).
 """
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, text
 from sqlalchemy.sql import func
 
 from app.core.database import Base
@@ -17,6 +17,7 @@ class GuardianLink(Base):
     guardian_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     student_id = Column(Integer, ForeignKey("students.id", ondelete="RESTRICT"), nullable=False)
     relation = Column(String(16), nullable=False)
+    email_updates = Column(Boolean, nullable=False, default=True, server_default=text("true"))  # the guardian's choice
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

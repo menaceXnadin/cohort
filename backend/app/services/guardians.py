@@ -19,7 +19,7 @@ from app.models import (
     AttendanceRecord, AttendanceStatus, ClassSession, Faculty, GuardianLink, PasswordResetToken, SessionStatus, Student,
     Subject, User, UserRole,
 )
-from app.services import audit_log, auth_sessions
+from app.services import audit_log, auth_sessions, email_outbox
 from app.services.domain_errors import conflict, not_found
 
 RELATIONS = ("father", "mother", "spouse", "guardian", "other")
@@ -133,12 +133,13 @@ async def of_student(db, student_id: int) -> list[dict[str, Any]]:
 async def students_of(db, guardian_id: int) -> list[dict[str, Any]]:
     """The students a guardian sees. Removed students are left out."""
     rows = (await db.execute(
-        select(Student, User.full_name, Faculty.name, GuardianLink.relation)
+        select(Student, User.full_name, Faculty.name, GuardianLink)
         .join(GuardianLink, GuardianLink.student_id == Student.id).join(User, User.id == Student.user_id)
         .outerjoin(Faculty, Faculty.id == Student.faculty_id)
         .where(GuardianLink.guardian_id == guardian_id, User.is_active.is_(True)).order_by(User.full_name, Student.id))).all()
     return [{"id": s.id, "name": name, "student_number": s.student_id, "faculty_name": faculty, "semester": s.semester,
-             "graduated_on": s.graduated_on, "relation": relation} for s, name, faculty, relation in rows]
+             "graduated_on": s.graduated_on, "relation": link.relation,
+             "email_updates": link.email_updates if email_outbox.enabled() else None} for s, name, faculty, link in rows]
 
 
 async def linked_student(db, guardian_id: int, student_id: int) -> Student:
@@ -149,6 +150,16 @@ async def linked_student(db, guardian_id: int, student_id: int) -> Student:
     if student is None:
         raise not_found("student")
     return student
+
+
+async def set_email_updates(db, guardian: User, student_id: int, on: bool) -> None:
+    """Whether the guardian's evening email includes this student."""
+    link = (await db.execute(select(GuardianLink).where(
+        GuardianLink.guardian_id == guardian.id, GuardianLink.student_id == student_id))).scalar_one()
+    student, person = await _student(db, student_id)
+    link.audit_name = f"{guardian.full_name} of {person.full_name} ({student.student_id})"
+    link.email_updates = on
+    await db.flush()
 
 
 async def class_history(db, student_id: int, *, status: Optional[str], skip: int, limit: int) -> dict[str, Any]:
@@ -170,4 +181,4 @@ async def class_history(db, student_id: int, *, status: Optional[str], skip: int
 
 
 __all__ = ["RELATIONS", "STATUSES", "SetupLink", "add", "class_history", "linked_student", "new_setup_link", "of_student",
-           "remove", "students_of"]
+           "remove", "set_email_updates", "students_of"]
