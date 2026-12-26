@@ -12,7 +12,7 @@ from datetime import date, datetime
 from app.core.clock import app_today, utc_now
 from app.core.database import get_db
 from app.models import Student, StudentNote, User, Faculty, AttendanceRecord
-from app.schemas import Student as StudentSchema, StudentCreate, StudentUpdate
+from app.schemas import CsvFile, CsvImport, Student as StudentSchema, StudentCreate, StudentUpdate
 from app.api.dependencies import (
     ensure_permission, get_current_user, get_teacher_cohorts, get_teacher_for_user, has_role,
     require_admin_role, require_face_engine, require_permission, require_staff, require_teacher_or_admin, resolve_student_scope,
@@ -182,17 +182,9 @@ async def summarize_students(
     }
 
 
-class ImportFile(BaseModel):
-    csv: str = Field(min_length=1, max_length=3_000_000)
-
-
-class ImportRequest(ImportFile):
-    expected: int = Field(ge=0)
-
-
 @router.post("/import/check")
 async def check_import(
-    body: ImportFile,
+    body: CsvFile,
     _: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):
@@ -205,7 +197,7 @@ async def check_import(
 
 @router.post("/import")
 async def import_students(
-    body: ImportRequest,
+    body: CsvImport,
     _: User = Depends(require_permission(permissions.MANAGE_STUDENTS)),
     db: AsyncSession = Depends(get_db)
 ):

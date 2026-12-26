@@ -72,6 +72,13 @@ class User(UserBase):
     class Config:
         from_attributes = True
 
+# Adding people from a CSV file
+class CsvFile(BaseModel):
+    csv: str = Field(min_length=1, max_length=3_000_000)
+
+class CsvImport(CsvFile):
+    expected: int = Field(ge=0)  # the number of new people the admin saw when checking the file
+
 # Student schemas
 class StudentBase(BaseModel):
     student_id: Optional[str] = None  # Make optional - will be auto-generated if not provided

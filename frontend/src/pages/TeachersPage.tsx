@@ -48,6 +48,7 @@ import {
   Dismiss16Regular,
   People20Regular,
   PersonAdd20Regular,
+  DocumentArrowUp20Regular,
   Add20Regular,
   Edit20Regular,
   Delete20Regular,
@@ -62,6 +63,9 @@ import {
   CheckmarkCircle20Regular,
   Filter20Regular,
 } from '@fluentui/react-icons';
+import ImportTeachersDialog from '@/components/people/ImportTeachersDialog';
+import { useAuth } from '@/contexts/useAuth';
+import { hasPermission } from '@/lib/permissions';
 import SetupLinkDialog, { type NewAccount } from '@/components/students/SetupLinkDialog';
 import { useConfirmAddress } from '@/hooks/useConfirmAddress';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -231,6 +235,8 @@ const TeachersPage: React.FC = () => {
     office_location: '',
   });
 
+  const { user } = useAuth();
+  const [importing, setImporting] = useState(false);
   const [added, setAdded] = useState<NewAccount | null>(null);
   const confirmAddress = useConfirmAddress();
 
@@ -869,12 +875,17 @@ const TeachersPage: React.FC = () => {
       <section aria-label="Faculty Roster" className="overflow-hidden rounded-lg bg-surface-default shadow">
         {/* Command bar */}
         <div className="flex flex-col gap-3 border-b border-border-subtle px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button onClick={handleAddTeacher}>
               <PersonAdd20Regular aria-hidden />
               <span>Add Teacher</span>
             </Button>
-            <div className="hidden h-6 w-px bg-border-subtle sm:block" aria-hidden />
+            {hasPermission(user, 'manage_teachers') && (
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                <DocumentArrowUp20Regular aria-hidden />
+                Import teachers
+              </Button>
+            )}
             <div className="min-w-0">
               <h2 className="text-body-strong text-text-primary">Faculty Roster</h2>
               <p className="text-caption text-text-muted tabular-nums">
@@ -1050,6 +1061,14 @@ const TeachersPage: React.FC = () => {
         )}
       </section>
 
+      {importing && (
+        <ImportTeachersDialog
+          onClose={() => setImporting(false)}
+          onImported={() => {
+            void queryClient.invalidateQueries({ queryKey: ['teachers'] });
+          }}
+        />
+      )}
       <SetupLinkDialog account={added} onClose={() => setAdded(null)} />
 
       {/* Add Teacher Dialog */}

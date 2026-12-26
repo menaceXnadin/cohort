@@ -120,6 +120,11 @@ A timetable row `S` produces an expected session on date `D` only when all of th
 - **No password is made up or shared.** Each new account has a random password nobody knows and a single-use link, valid for 14 days, to set its own. The links are returned once; while email is on, each student is also emailed one. A lost or expired one is replaced through "Forgot password" or an admin's reset link. Setting a password ends every other open link of that account. The same goes for students, teachers and admins added one by one (`services/account_setup.py`): the form has no password field, and while email is on the office first confirms the address.
 - **Photos come after the import.** An admin adds them with files named after the student ID. A student without one can't register their face (face-verification.md §8b).
 
+## 3d. Importing teachers (`teacher_import`)
+- An admin with `manage_teachers` adds up to 5,000 teachers from one CSV file. Checking, importing, repeating a file and passwords work as for students (§3c; the shared part is `csv_import`).
+- Needed columns: `full_name`, `email`. Optional: `teacher_id`, `faculty` (name or code), `department`, `phone_number`, `office_location`. Without a teacher ID, the next free one of the year is used (`TCHR2026001`).
+- The import doesn't give anyone classes; that is done in the teacher list or the timetable.
+
 ## 4. Class sessions (`class_sessions` table and service)
 - **Columns:** `schedule_id` (SET NULL on schedule delete), snapshot columns (`subject_id`, `faculty_id`, `semester`, `term_id`, `session_date`, `start_time`, `end_time`, `teacher_id`), `status`, `kind` (`regular` or `makeup`), `attendance_taken_at`, `submitted_at`/`submitted_by`, `finalized_at`, `cancelled_at`/`cancelled_by`/`cancellation_reason`, `cancelled_by_event_id`, `review_required`/`review_reason`.
 - **Uniqueness:**

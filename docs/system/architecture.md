@@ -50,6 +50,8 @@ The rules live in [domain-rules.md](domain-rules.md).
 | `auto_absent_service.py` | `run()`: materializes sessions and finalizes held sessions. Uses an advisory lock and writes `job_runs` |
 | `face_gallery.py` | Finds the registered student with the most similar face, from a copy in memory |
 | `face_queue.py` | Who is waiting for the face engine, so a student can see their place in the line (in memory) |
+| `csv_import.py` | Reading and checking a CSV of people, and the next free number; shared by the two imports |
+| `teacher_import.py` | Checks a CSV of teachers and creates them with set-up links; also gives the next teacher ID |
 | `student_import.py` | Checks a CSV of students; `create` makes students with set-up links (also for admissions) |
 | `student_photos.py` | The office's photo of each student: checks and stores it (face-verification.md §8b) |
 | `face_images.py` | Decodes pictures sent by browsers, without loading the face models |
@@ -129,7 +131,7 @@ Conventions:
 - **Worker.** `email_worker` starts with the app when email is on and `RUN_SCHEDULER` is true. Every 10 seconds it takes up to 20 due mails (`FOR UPDATE SKIP LOCKED`, so several processes are safe) and sends them over one connection in a thread. Password and application mails go before the kinds that can go to thousands: notifications, guardians' summaries and first-password links.
 - **Failures.** Retried after 1, 5, 30, 120 and 480 minutes, then given up (`failed_at`). A 5xx refusal of the address or message is final at once. Delivery is at-least-once: a crash between sending and recording repeats that mail after 15 minutes.
 - **What is sent:** a reset link after "Forgot password" (at most 3 an hour per account; earlier links keep working), a notice after a password change, and a copy of a notification when the sender ticks "Also send by email"; to everyone who gets an account, a link to choose their first password; to applicants, that their application arrived and what the office decided (domain-rules.md §15); to guardians, an evening summary (§14, `services/guardian_news.py`). Applicants have no account, so their row names the application instead of a user. Deactivated accounts get nothing. Links always stay inside the app.
-- **First-password links.** Whatever makes a set-up link for the office (adding a student, teacher or admin, student import, enrolling an applicant, adding a guardian, a guardian's new link) also queues `account_setup`. The mail gets a link of its own, because the office's isn't stored; choosing a password ends both. If that already happened, nothing is sent.
+- **First-password links.** Whatever makes a set-up link for the office (adding a student, teacher or admin, importing students or teachers, enrolling an applicant, adding a guardian, a guardian's new link) also queues `account_setup`. The mail gets a link of its own, because the office's isn't stored; choosing a password ends both. If that already happened, nothing is sent.
 - **Guardians' summaries.** After `GUARDIAN_EMAIL_HOUR` the scheduler queues, once a day, one mail for each guardian with possible news since the last time (at most 7 days back). When it was last done is in `job_runs` (`guardian_summaries`). If nothing is left to tell when the mail is written, such as a fee paid since, it is dropped.
 - With email off, "Forgot password" puts the request on the admins' list instead.
 - The scheduler deletes finished rows after 30 days.

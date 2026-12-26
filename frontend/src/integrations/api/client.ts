@@ -2004,20 +2004,37 @@ const compact = <T extends object>(obj: T): Partial<T> =>
   Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 // Core fetch wrapper that injects Authorization header and parses JSON
-export interface StudentImportCheck {
+/** What importing a file of people would do. */
+export interface ImportCheck {
   ready: number;
   existing: number;
   problem_count: number;
   problems: { line: number; message: string }[];
   ignored_columns: string[];
+}
+
+export interface ImportResult {
+  created: number;
+  existing: number;
+  links_expire_at: string;
+}
+
+export interface TeacherImportCheck extends ImportCheck {
+  faculties: { faculty: string | null; teachers: number }[];
+  sample: { line: number; full_name: string; email: string; teacher_id: string | null; faculty: string | null; department: string | null }[];
+}
+
+export interface TeacherImportResult extends ImportResult {
+  /** The links are returned only here */
+  accounts: { teacher_id: string; full_name: string; email: string; faculty: string | null; setup_url: string }[];
+}
+
+export interface StudentImportCheck extends ImportCheck {
   classes: { faculty: string; semester: number; students: number }[];
   sample: { line: number; full_name: string; email: string; student_id: string | null; faculty: string; semester: number; batch: number }[];
 }
 
-export interface StudentImportResult {
-  created: number;
-  existing: number;
-  links_expire_at: string;
+export interface StudentImportResult extends ImportResult {
   /** The links are returned only here */
   accounts: { student_id: string; full_name: string; email: string; faculty: string; semester: number; setup_url: string }[];
 }
@@ -4171,9 +4188,17 @@ export const api = {
   // Teachers Admin methods (for admin panel teacher management)
   teachers: {
     getAll: async (facultyId?: number) => {
-      const params = facultyId ? `?faculty_id=${facultyId}` : '';
-      return apiRequest(`/teachers/${params}`);
+      const params = new URLSearchParams({ limit: '1000' }); // the most the server gives
+      if (facultyId) params.set('faculty_id', String(facultyId));
+      return apiRequest(`/teachers/?${params}`);
     },
+
+    /** What importing this CSV text would do; changes nothing. */
+    checkImport: async (csv: string): Promise<TeacherImportCheck> =>
+      apiRequest('/teachers/import/check', { method: 'POST', body: JSON.stringify({ csv }) }),
+    /** `expected`: `ready` from the check. */
+    runImport: async (csv: string, expected: number): Promise<TeacherImportResult> =>
+      apiRequest('/teachers/import', { method: 'POST', body: JSON.stringify({ csv, expected }) }),
 
     /** Active teachers whose name or teacher ID contains the text, at most 20. */
     search: async (text: string): Promise<{ id: number; name: string; teacher_id: string }[]> =>

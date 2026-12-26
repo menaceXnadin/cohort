@@ -43,7 +43,7 @@ Cohort (formerly AttendAI) is a campus platform for universities, built around f
    - `class_sessions.py` manages class sessions;
    - `auto_absent_service.py` is the finalizer that adds automatic absences;
    - `grading.py` turns marks into grades and GPA, `results.py` is the only writer of result sheets, and `retakes.py` of retakes;
-   - `student_import.py` adds students in bulk;
+   - `student_import.py` adds students in bulk and `teacher_import.py` teachers (what both share is in `csv_import.py`);
    - `leave.py` is the only writer of leave requests; approved student leave makes absences excused;
    - `exams.py` schedules exams, gives seats and decides who may sit;
    - `materials.py` is the only writer of course materials and their files, and `assignments.py` of assignments, handed-in work and its marks; what both share (who belongs to a class, stored files) is in `class_content.py`;

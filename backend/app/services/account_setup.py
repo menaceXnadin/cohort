@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Sequence
 
 from sqlalchemy import update
 
@@ -35,6 +35,15 @@ async def new_link(db, user: User) -> SetupLink:
     await db.flush()
     await email_outbox.enqueue_setup_links(db, [user.id])
     return SetupLink(auth_sessions.reset_url(raw), token.expires_at)
+
+
+async def new_links(db, user_ids: Sequence[int]) -> list[str]:
+    """Links for accounts that were just made, in the same order. The caller commits."""
+    made = [auth_sessions.new_reset_token(i, "setup") for i in user_ids]
+    db.add_all(token for token, _ in made)
+    await db.flush()
+    await email_outbox.enqueue_setup_links(db, user_ids)
+    return [auth_sessions.reset_url(raw) for _, raw in made]
 
 
 def link_fields(link: Optional[SetupLink]) -> dict:

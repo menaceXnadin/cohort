@@ -8,15 +8,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
-from app.services import account_setup, audit_log
+from app.services import account_setup, audit_log, teacher_import
+from app.services.domain_errors import DomainError
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
 from app.core.clock import app_today
 from app.core.database import get_db
 from app.services.class_sessions import studying_on
 from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student, AttendanceRecord
-from app.schemas import TeacherCreate, TeacherCreated, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
-from app.utils.teacher_id_generator import generate_teacher_id
+from app.schemas import CsvFile, CsvImport, TeacherCreate, TeacherCreated, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
 from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
 from app.core import permissions
 from app.api.routes.schedules import find_schedule_conflicts
@@ -108,7 +108,7 @@ async def create_teacher(
             await db.flush()
             
             # Determine teacher_id (auto-generate if not provided)
-            new_teacher_id = teacher_data.teacher_id or await generate_teacher_id(db, teacher_data.faculty_id)
+            new_teacher_id = teacher_data.teacher_id or await teacher_import.next_teacher_id(db)
 
             # Create teacher profile
             teacher = Teacher(
@@ -163,6 +163,35 @@ def _visible_teacher(teacher: Teacher, viewer: User) -> TeacherSchema:
     if not (has_role(viewer, "admin") or teacher.user_id == viewer.id):
         out.phone_number = None
     return out
+
+
+@router.post("/import/check")
+async def check_import(
+    body: CsvFile,
+    _: User = Depends(require_permission(permissions.MANAGE_TEACHERS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """What importing this CSV text would do; changes nothing."""
+    try:
+        return (await teacher_import.plan(db, body.csv)).to_dict()
+    except DomainError as err:
+        raise err.to_http_exception()
+
+
+@router.post("/import")
+async def import_teachers(
+    body: CsvImport,
+    _: User = Depends(require_permission(permissions.MANAGE_TEACHERS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Create every new teacher of the file, or nobody. The set-up links are returned only here."""
+    try:
+        result = await teacher_import.run(db, body.csv, expected=body.expected)
+        await db.commit()
+        return result
+    except DomainError as err:
+        await db.rollback()
+        raise err.to_http_exception()
 
 
 @router.get("/", response_model=List[TeacherSchema])

@@ -5,30 +5,21 @@ kept between the two. Flushes; the caller commits.
 """
 from __future__ import annotations
 
-import csv
-import io
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
-from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.clock import app_today, utc_now
 from app.models import Faculty, Student, User, UserRole
-from app.services import email_outbox
-from app.services.account_setup import first_password_hash
-from app.services.auth_sessions import SETUP_LINK_LIFETIME, new_reset_token, reset_url
+from app.services import csv_import
+from app.services.account_setup import first_password_hash, new_links
+from app.services.auth_sessions import SETUP_LINK_LIFETIME
 from app.services.domain_errors import DomainError
 from app.utils.student_id_generator import generate_faculty_code
-
-MAX_ROWS = 5000
-PROBLEMS_SHOWN = 200
-SAMPLE_ROWS = 10
-LOOKUP_CHUNK = 1000
 
 REQUIRED = ("full_name", "email", "faculty", "semester")
 #: Other names a column may have in the file
@@ -39,8 +30,6 @@ ALIASES = {
     "emergency_phone": "emergency_contact",
 }
 COLUMNS = (*REQUIRED, "student_id", "batch", "phone_number", "emergency_contact", "enrolled_on")
-_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/-]{0,49}")
-_PHONE = re.compile(r"[0-9+() -]{5,20}")
 
 
 @dataclass
@@ -67,85 +56,26 @@ class Plan:
     def to_dict(self) -> dict[str, Any]:
         classes = Counter((r.faculty.name, r.semester) for r in self.rows)
         return {
-            "ready": len(self.rows), "existing": self.existing, "problem_count": len(self.problems),
-            "problems": [{"line": line, "message": message} for line, message in sorted(self.problems, key=lambda p: p[0])[:PROBLEMS_SHOWN]],
-            "ignored_columns": self.ignored_columns,
+            **csv_import.report(self.rows, self.existing, self.problems, self.ignored_columns),
             "classes": [{"faculty": f, "semester": s, "students": n} for (f, s), n in sorted(classes.items())],
             "sample": [{"line": r.line, "full_name": r.full_name, "email": r.email, "student_id": r.student_id,
-                        "faculty": r.faculty.name, "semester": r.semester, "batch": r.batch} for r in self.rows[:SAMPLE_ROWS]],
+                        "faculty": r.faculty.name, "semester": r.semester, "batch": r.batch} for r in self.rows[:csv_import.SAMPLE_ROWS]],
         }
 
 
-def _file_error(message: str) -> DomainError:
-    return DomainError("unreadable_file", message, http_status=422)
-
-
-def _read(text: str) -> tuple[list[tuple[int, dict[str, str], bool]], list[str]]:
-    """``(line, values, too_many_cells)`` for each filled row, and the columns that aren't used."""
-    text = text.lstrip("\ufeff")
-    if "\x00" in text or "\ufffd" in text:
-        raise _file_error('The file has unreadable characters. In Excel, save it as "CSV UTF-8 (Comma delimited)".')
-    first = next((line for line in text.splitlines() if line.strip()), "")
-    delimiter = max(",;\t", key=first.count)  # Excel uses ; in some regions
-    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
-    header: Optional[list[str]] = None
-    rows, titles = [], []
-    try:
-        for cells in reader:
-            cells = [" ".join(c.split()) for c in cells]
-            if not any(cells):
-                continue
-            if header is None:
-                titles = cells
-                header = [re.sub(r"[ \-.]+", "_", c.lower()).strip("_") for c in cells]
-                header = [ALIASES.get(h, h) for h in header]
-                continue
-            if len(rows) == MAX_ROWS:
-                raise _file_error(f"One file can have at most {MAX_ROWS} students. Split it into several.")
-            rows.append((reader.line_num, dict(zip(header, cells)), any(cells[len(header):])))
-    except csv.Error as exc:
-        raise _file_error(f"Line {reader.line_num} can't be read: {exc}.") from None
-    if header is None:
-        raise _file_error("The file is empty.")
-    if missing := [c for c in REQUIRED if c not in header]:
-        raise _file_error(f"The first line must name the columns. Missing: {', '.join(missing)}.")
-    if twice := [c for c in COLUMNS if header.count(c) > 1]:
-        raise _file_error(f"The file has more than one column for {', '.join(twice)}.")
-    if not rows:
-        raise _file_error("The file has no students.")
-    return rows, [t for t, h in zip(titles, header) if t and h not in COLUMNS]
-
-
 def _check_row(line: int, v: dict[str, str], faculties: dict[str, Faculty], this_year: int) -> tuple[Optional[Row], list[str]]:
-    wrong: list[str] = []
-    for column in REQUIRED:
-        if not v.get(column):
-            wrong.append(f"{column} is empty")
-    name = v.get("full_name", "")
-    if len(name) > 255:
-        wrong.append("full_name is too long")
-    email = v.get("email", "")
-    if email:
-        try:
-            email = validate_email(email, check_deliverability=False).normalized.lower()
-        except EmailNotValidError:
-            wrong.append(f"{email} is not a valid email address")
+    email, wrong = csv_import.check_person(v, required=REQUIRED, id_column="student_id")
     faculty = faculties.get(v.get("faculty", "").lower())
     if v.get("faculty") and faculty is None:
         wrong.append(f"There is no faculty named {v['faculty']}")
-    semester = _whole_number(v.get("semester"))
+    semester = csv_import.whole_number(v.get("semester"))
     last = faculty.duration_semesters if faculty else 12
     if v.get("semester") and (semester is None or not 1 <= semester <= last):
         wrong.append(f"semester must be a number from 1 to {last}")
-    batch = _whole_number(v["batch"]) if v.get("batch") else this_year
+    batch = csv_import.whole_number(v["batch"]) if v.get("batch") else this_year
     if batch is None or not 1990 <= batch <= 2100:
         wrong.append("batch must be a year, such as 2026")
-    student_id = v.get("student_id") or None
-    if student_id and not _ID.fullmatch(student_id):
-        wrong.append("student_id can have letters, digits, spaces and . _ / - (at most 50)")
-    for column in ("phone_number", "emergency_contact"):
-        if v.get(column) and not _PHONE.fullmatch(v[column]):
-            wrong.append(f"{column} is not a phone number: {v[column][:30]}")
+    wrong += csv_import.check_phones(v, "phone_number", "emergency_contact")
     enrolled_on = None
     if v.get("enrolled_on"):
         try:
@@ -154,58 +84,30 @@ def _check_row(line: int, v: dict[str, str], faculties: dict[str, Faculty], this
             wrong.append("enrolled_on must be a date like 2026-09-13")
     if wrong:
         return None, wrong
-    return Row(line, name, email, faculty, semester, batch, student_id, v.get("phone_number") or None,
+    return Row(line, v["full_name"], email, faculty, semester, batch, v.get("student_id") or None, v.get("phone_number") or None,
                v.get("emergency_contact") or None, enrolled_on), []
 
 
-def _whole_number(value: Optional[str]) -> Optional[int]:
-    return int(value) if value and re.fullmatch(r"[0-9]{1,4}", value) else None
-
-
-async def _lookup(db, column, values: Iterable[str], *columns) -> list[Any]:
-    """Rows whose text ``column`` is one of ``values``, a chunk at a time."""
-    found, values = [], sorted(set(values))
-    for i in range(0, len(values), LOOKUP_CHUNK):
-        found += (await db.execute(select(*columns).select_from(User).outerjoin(Student, Student.user_id == User.id)
-                                   .where(column.in_(values[i:i + LOOKUP_CHUNK])))).all()
-    return found
-
-
 async def plan(db, text: str) -> Plan:
-    rows, ignored = _read(text)
+    rows, ignored = csv_import.read(text, required=REQUIRED, columns=COLUMNS, aliases=ALIASES, people="students")
     out = Plan(ignored_columns=ignored)
-    faculties: dict[str, Faculty] = {}
-    for f in (await db.execute(select(Faculty))).scalars():
-        for key in (f.code, f.name):  # a name wins over another faculty's code
-            if key:
-                faculties[" ".join(key.split()).lower()] = f
+    faculties = await csv_import.faculties_by_name(db)
     this_year, checked = app_today().year, []
     for line, values, too_many in rows:
         if too_many:
-            out.problems.append((line, "This row has more cells than there are columns. Put values with a comma in quotes."))
+            out.problems.append((line, csv_import.TOO_MANY_CELLS))
             continue
         row, wrong = _check_row(line, values, faculties, this_year)
         out.problems += [(line, w + ".") for w in wrong]
         if row:
             checked.append(row)
 
-    seen: dict[tuple[str, str], int] = {}
-    unique = []
-    for r in checked:
-        twice = [(label, value, seen[kind, value.lower()]) for kind, label, value in
-                 (("email", "Email", r.email), ("id", "Student ID", r.student_id)) if value and (kind, value.lower()) in seen]
-        if twice:
-            out.problems += [(r.line, f"{label} {value} is also on line {line}.") for label, value, line in twice]
-            continue
-        seen["email", r.email] = r.line
-        if r.student_id:
-            seen["id", r.student_id.lower()] = r.line
-        unique.append(r)
-
-    lower_id = func.lower(Student.student_id)
-    by_email = {e: (role, sid) for e, role, sid in await _lookup(
-        db, func.lower(User.email), [r.email for r in unique], func.lower(User.email), User.role, Student.student_id)}
-    by_id = dict(await _lookup(db, lower_id, [r.student_id.lower() for r in unique if r.student_id], lower_id, func.lower(User.email)))
+    unique = csv_import.drop_repeated(checked, "student_id", "Student ID", out.problems)
+    lower_id, lower_email = func.lower(Student.student_id), func.lower(User.email)
+    accounts = select(lower_email, User.role, Student.student_id).outerjoin(Student, Student.user_id == User.id)
+    by_email = {e: (role, sid) for e, role, sid in await csv_import.lookup(db, accounts, lower_email, [r.email for r in unique])}
+    holders = select(lower_id, lower_email).join(User, User.id == Student.user_id)
+    by_id = dict(await csv_import.lookup(db, holders, lower_id, [r.student_id.lower() for r in unique if r.student_id]))
     for r in unique:
         account = by_email.get(r.email)
         holder = by_id.get(r.student_id.lower()) if r.student_id else None
@@ -232,9 +134,7 @@ async def _number(db, rows: list[Row]) -> None:
             continue
         prefix = f"{r.faculty.code or generate_faculty_code(r.faculty.name)}{year}"
         if prefix not in following:
-            used = (await db.execute(select(Student.student_id).where(
-                func.lower(Student.student_id).startswith(prefix.lower(), autoescape=True)))).scalars()
-            following[prefix] = max([int(i[len(prefix):]) for i in used if re.fullmatch("[0-9]{1,9}", i[len(prefix):])], default=0) + 1
+            following[prefix] = await csv_import.next_number(db, Student.student_id, prefix)
         while f"{prefix}{following[prefix]:03d}".lower() in taken:
             following[prefix] += 1
         r.student_id = f"{prefix}{following[prefix]:03d}"
@@ -255,14 +155,7 @@ async def create(db, rows: list[Row]) -> list[tuple[Student, str]]:
                                 emergency_contact=r.emergency_contact, enrolled_on=r.enrolled_on))
     db.add_all(students)
     await db.flush()
-    out = []
-    for s in students:
-        token, raw = new_reset_token(s.user_id, "setup")
-        db.add(token)
-        out.append((s, reset_url(raw)))
-    await db.flush()
-    await email_outbox.enqueue_setup_links(db, [s.user_id for s in students])
-    return out
+    return list(zip(students, await new_links(db, [s.user_id for s in students])))
 
 
 async def run(db, text: str, *, expected: int) -> dict[str, Any]:
