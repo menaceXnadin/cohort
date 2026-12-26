@@ -171,6 +171,7 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | POST | /teachers/ | admin | Create teacher account (201). `setup_url` and `link_expires_at` as for `POST /students/` |
 | POST | /teachers/import/check | perm:manage_teachers | `{csv}` → as `/students/import/check`, with `faculties: [{faculty, teachers}]` (`faculty` null = none given) instead of `classes` |
 | POST | /teachers/import | perm:manage_teachers | `{csv, expected}` → `{created, existing, links_expire_at, accounts: [{teacher_id, full_name, email, faculty, setup_url}]}`. All or nothing; the links are returned only here. 422 `unreadable_file`, `file_has_problems`; 409 `teachers_changed`, `nothing_to_import`. Rules: domain-rules.md §3d |
+| GET | /teachers/list | admin | One page of all teachers by name: `{total, items}` (`search`: name, teacher ID, email or department; `faculty_id`, `skip`, `limit` ≤ 200, default 50) |
 | GET | /teachers/ | auth | List teachers (`skip`,`limit`,`faculty_id`,`search`: name or teacher ID, active accounts only). `phone_number` is null unless the caller is an admin or that teacher |
 | GET | /teachers/me | auth→faculty | Own teacher profile |
 | PUT | /teachers/me | auth→faculty | Update own contact fields (`phone_number`, `office_location`); other fields are ignored |

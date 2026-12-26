@@ -197,6 +197,10 @@ class Teacher(TeacherBase):
     class Config:
         from_attributes = True
 
+class TeacherPage(BaseModel):
+    total: int
+    items: List[Teacher]
+
 class TeacherCreated(Teacher, SetupLinkFields):
     pass
 

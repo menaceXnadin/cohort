@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+from datetime import datetime
 import json
 from types import SimpleNamespace
 
@@ -162,3 +163,17 @@ async def test_the_right_person_registers_and_a_new_photo_is_compared(client, db
         res = await client.put(f"/api/students/{world.student.id}/photo", headers=world.admin, json={"photo": picture()})
         assert res.json()["matches_registered_face"] is expected
     assert (await client.get(f"/api/students/{world.student.id}/face", headers=world.admin)).json()["photo_at"]
+
+
+async def test_a_new_student_without_an_id_gets_the_next_number(client, db, factory, world, fake_face, frozen_now):
+    frozen_now(datetime(2026, 9, 1, 10))
+    law = await factory.faculty(name="Law", code="LAWS")
+    for number in ("LAWS2026999", "LAWS20261000", "LAWS20261001", "LAWS2025007"):
+        await factory.student(faculty=law, student_id=number)
+    await db.commit()
+    fake_face.set_frames([frontal(ME)])
+    res = await client.post("/api/students/", headers=world.admin, json=new_student(law, student_id=""))
+    assert (res.status_code, res.json().get("student_id")) == (200, "LAWS20261002")
+
+    unknown = new_student(SimpleNamespace(id=999999), student_id="")
+    assert (await client.post("/api/students/", headers=world.admin, json=unknown)).status_code == 400

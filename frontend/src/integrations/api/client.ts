@@ -1336,6 +1336,19 @@ const appendIfDefined = (params: URLSearchParams, key: string, value: unknown) =
   if (value !== undefined && value !== null && value !== '') params.append(key, String(value));
 };
 
+/** A teacher in `GET /teachers/list`. */
+export interface DirectoryTeacher {
+  id: number;
+  teacher_id: string;
+  name: string;
+  user: { id: number; email: string; full_name: string; role: string };
+  faculty_id?: number;
+  department?: string;
+  phone_number?: string;
+  office_location?: string;
+  created_at: string;
+}
+
 /** Query of `GET /students/list`. */
 export interface StudentListQuery {
   /** Name, student ID, email, phone number, faculty or batch. */
@@ -4187,10 +4200,11 @@ export const api = {
 
   // Teachers Admin methods (for admin panel teacher management)
   teachers: {
-    getAll: async (facultyId?: number) => {
-      const params = new URLSearchParams({ limit: '1000' }); // the most the server gives
-      if (facultyId) params.set('faculty_id', String(facultyId));
-      return apiRequest(`/teachers/?${params}`);
+    /** One page of all teachers by name. `search`: name, teacher ID, email or department. */
+    list: async (query: { search?: string; faculty_id?: number; skip?: number; limit?: number } = {}): Promise<{ total: number; items: DirectoryTeacher[] }> => {
+      const params = new URLSearchParams();
+      Object.entries(query).forEach(([key, value]) => appendIfDefined(params, key, value));
+      return apiRequest(withQuery('/teachers/list', params));
     },
 
     /** What importing this CSV text would do; changes nothing. */
@@ -4272,7 +4286,7 @@ export const api = {
       return apiRequest(`/teachers/schedules/unassigned${query}`);
     },
 
-    getCount: async (facultyId?: number) => {
+    getCount: async (facultyId?: number): Promise<{ total_teachers: number }> => {
       const params = facultyId ? `?faculty_id=${facultyId}` : '';
       return apiRequest(`/teachers/stats/count${params}`);
     },

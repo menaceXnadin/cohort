@@ -124,15 +124,25 @@ async def plan(db, text: str) -> Plan:
     return out
 
 
+def _prefix(faculty: Faculty) -> str:
+    return f"{faculty.code or generate_faculty_code(faculty.name)}{app_today().year}"
+
+
+async def next_student_id(db, faculty: Faculty) -> str:
+    """The next free ID of the faculty in this year, such as CSCI2026001. Two requests can get the
+    same one: the column is unique, so the second fails."""
+    prefix = _prefix(faculty)
+    return f"{prefix}{await csv_import.next_number(db, Student.student_id, prefix):03d}"
+
+
 async def _number(db, rows: list[Row]) -> None:
     """Give the rows without a student ID the next ones of their faculty and year (CSCI2026001)."""
-    year = app_today().year
     taken = {r.student_id.lower() for r in rows if r.student_id}
     following: dict[str, int] = {}
     for r in rows:
         if r.student_id:
             continue
-        prefix = f"{r.faculty.code or generate_faculty_code(r.faculty.name)}{year}"
+        prefix = _prefix(r.faculty)
         if prefix not in following:
             following[prefix] = await csv_import.next_number(db, Student.student_id, prefix)
         while f"{prefix}{following[prefix]:03d}".lower() in taken:

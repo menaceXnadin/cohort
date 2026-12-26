@@ -20,7 +20,6 @@ from app.api.dependencies import (
 from app.core import permissions
 from app.services import account_setup, audit_log, auth_sessions, cohort_history, face_enrollment, face_store, student_import, student_photos
 from app.services.domain_errors import DomainError
-from app.utils import generate_student_id
 
 logger = logging.getLogger(__name__)
 
@@ -362,15 +361,10 @@ async def create_student(
     
     # Auto-generate student ID if not provided
     if not student_data.student_id:
-        try:
-            generated_id = await generate_student_id(student_data.faculty_id, db)
-            student_data.student_id = generated_id
-        except Exception:
-            logger.exception("Failed to generate a student ID")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to generate student ID"
-            )
+        faculty = await db.get(Faculty, student_data.faculty_id) if student_data.faculty_id else None
+        if faculty is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Choose an existing faculty")
+        student_data.student_id = await student_import.next_student_id(db, faculty)
     else:
         # Check if manually provided student ID already exists
         result = await db.execute(select(Student).where(Student.student_id == student_data.student_id))

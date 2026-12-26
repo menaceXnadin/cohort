@@ -16,7 +16,7 @@ from app.core.clock import app_today
 from app.core.database import get_db
 from app.services.class_sessions import studying_on
 from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student, AttendanceRecord
-from app.schemas import CsvFile, CsvImport, TeacherCreate, TeacherCreated, Teacher as TeacherSchema, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
+from app.schemas import CsvFile, CsvImport, TeacherCreate, TeacherCreated, Teacher as TeacherSchema, TeacherPage, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
 from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
 from app.core import permissions
 from app.api.routes.schedules import find_schedule_conflicts
@@ -219,6 +219,33 @@ async def list_teachers(
     query = query.order_by(Teacher.id).offset(skip).limit(limit)
     result = await db.execute(query)
     return [_visible_teacher(t, current_user) for t in result.scalars().all()]
+
+
+@router.get("/list", response_model=TeacherPage)
+async def list_teachers_page(
+    search: str = Query("", max_length=100),
+    faculty_id: Optional[int] = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    _: User = Depends(require_admin_role),
+    db: AsyncSession = Depends(get_db)
+):
+    """One page of all teachers by name: ``{total, items}``. ``search`` looks in the name, teacher ID,
+    email and department."""
+    where = []
+    if term := search.strip():
+        where.append(or_(*(c.icontains(term, autoescape=True)
+                           for c in (Teacher.name, Teacher.teacher_id, User.email, Teacher.department))))
+    if faculty_id is not None:
+        where.append(Teacher.faculty_id == faculty_id)
+
+    def matching(what):
+        return what.select_from(Teacher).join(User, User.id == Teacher.user_id).where(*where)
+
+    total = (await db.execute(matching(select(func.count())))).scalar_one()
+    rows = await db.execute(matching(select(Teacher)).options(selectinload(Teacher.user))
+                            .order_by(Teacher.name, Teacher.id).offset(skip).limit(limit))
+    return {"total": total, "items": rows.scalars().all()}
 
 
 @router.get("/me", response_model=TeacherSchema)

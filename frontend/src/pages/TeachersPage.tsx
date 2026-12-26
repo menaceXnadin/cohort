@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -68,11 +68,14 @@ import { useAuth } from '@/contexts/useAuth';
 import { hasPermission } from '@/lib/permissions';
 import SetupLinkDialog, { type NewAccount } from '@/components/students/SetupLinkDialog';
 import { useConfirmAddress } from '@/hooks/useConfirmAddress';
+import { useDebounced } from '@/hooks/useDebounced';
 import { EmptyState } from '@/components/feedback/EmptyState';
+import { ErrorState } from '@/components/feedback/ErrorState';
 import { LoadingState } from '@/components/feedback/LoadingState';
+import Pager from '@/components/leave/Pager';
 import { useToast } from '@/hooks/use-toast';
-import { api, type AccountSetup } from '@/integrations/api/client';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, type AccountSetup, type DirectoryTeacher as Teacher } from '@/integrations/api/client';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/fluent/fields';
 
@@ -117,22 +120,7 @@ const fieldLabelClass = 'text-body-strong text-text-primary';
 const filterLabelClass = 'text-caption-strong text-text-secondary';
 const tableHeadClass = 'h-9 text-caption-strong text-text-secondary';
 
-interface Teacher {
-  id: number;
-  teacher_id: string;
-  name: string;
-  user: {
-    id: number;
-    email: string;
-    full_name: string;
-    role: string;
-  };
-  faculty_id?: number;
-  department?: string;
-  phone_number?: string;
-  office_location?: string;
-  created_at: string;
-}
+const PAGE = 50;
 
 interface Faculty {
   id: number;
@@ -243,15 +231,30 @@ const TeachersPage: React.FC = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  // Fetch teachers
-  const { data: teachers = [], isLoading } = useQuery<Teacher[]>({
-    queryKey: ['teachers', selectedFaculty],
-    queryFn: async () => {
-      const facultyId = selectedFaculty !== 'all' ? parseInt(selectedFaculty, 10) : undefined;
-      const res = await api.teachers.getAll(facultyId);
-      return (res as unknown as Teacher[]) || [];
-    },
+  const filters = {
+    search: useDebounced(searchQuery.trim()),
+    faculty_id: selectedFaculty !== 'all' ? parseInt(selectedFaculty, 10) : undefined,
+  };
+  // Another search or faculty starts at its first page.
+  const filterKey = JSON.stringify(filters);
+  const [position, setPosition] = useState({ filterKey, page: 0 });
+  const page = position.filterKey === filterKey ? position.page : 0;
+
+  const { data, isLoading, isPlaceholderData, error, refetch } = useQuery({
+    queryKey: ['teachers', 'list', filters, page],
+    queryFn: async () => ({ page, ...(await api.teachers.list({ ...filters, skip: page * PAGE, limit: PAGE })) }),
+    placeholderData: keepPreviousData,
   });
+  const teachers = data?.items ?? [];
+  const matching = data?.total ?? 0;
+
+  // The last teacher of the last page is gone: show the page before it.
+  const beyondEnd = !!data && !isPlaceholderData && page > 0 && data.items.length === 0;
+  useEffect(() => {
+    if (beyondEnd) setPosition({ filterKey, page: Math.max(0, Math.ceil(matching / PAGE) - 1) });
+  }, [beyondEnd, filterKey, matching]);
+
+  const { data: count } = useQuery({ queryKey: ['teachers', 'count'], queryFn: () => api.teachers.getCount() });
 
   // Fetch faculties for dropdown
   const { data: faculties = [] } = useQuery<Faculty[]>({
@@ -498,19 +501,6 @@ const TeachersPage: React.FC = () => {
     },
   });
 
-  // Filter teachers
-  const filteredTeachers = useMemo(() => {
-    return teachers.filter((teacher: Teacher) => {
-      const query = searchQuery.toLowerCase();
-      return (
-        teacher.name?.toLowerCase().includes(query) ||
-        teacher.teacher_id?.toLowerCase().includes(query) ||
-        teacher.user?.email?.toLowerCase().includes(query) ||
-        teacher.department?.toLowerCase().includes(query)
-      );
-    });
-  }, [teachers, searchQuery]);
-
   const resetForm = () => {
     setFormData({
       full_name: '',
@@ -756,9 +746,9 @@ const TeachersPage: React.FC = () => {
   const isFiltered = Boolean(searchQuery || selectedFaculty !== 'all');
 
   const statTiles = [
-    { label: 'Total Teachers', value: teachers.length, Icon: People20Regular },
+    { label: 'Total Teachers', value: count?.total_teachers.toLocaleString() ?? '—', Icon: People20Regular },
     { label: 'Faculties', value: faculties.length, Icon: HatGraduation20Regular },
-    { label: 'Active Filter Results', value: filteredTeachers.length, Icon: PeopleSearch20Regular },
+    { label: 'Active Filter Results', value: data ? matching.toLocaleString() : '—', Icon: PeopleSearch20Regular },
   ];
 
   // Shared subject-assignment picker used by the Add and Edit dialogs
@@ -889,7 +879,7 @@ const TeachersPage: React.FC = () => {
             <div className="min-w-0">
               <h2 className="text-body-strong text-text-primary">Faculty Roster</h2>
               <p className="text-caption text-text-muted tabular-nums">
-                Showing {filteredTeachers.length} of {teachers.length} teacher{teachers.length === 1 ? '' : 's'}
+                {data ? `${matching.toLocaleString()} teacher${matching === 1 ? '' : 's'}${isFiltered ? ' found' : ''}` : 'Loading…'}
               </p>
             </div>
           </div>
@@ -939,7 +929,11 @@ const TeachersPage: React.FC = () => {
           <div className="p-4">
             <LoadingState rows={6} columns={7} />
           </div>
-        ) : filteredTeachers.length === 0 ? (
+        ) : error && !data ? (
+          <div className="p-4">
+            <ErrorState title="Couldn't load the teachers" message={error.message} onRetry={() => void refetch()} />
+          </div>
+        ) : matching === 0 ? (
           <div className="p-6">
             <EmptyState
               title={isFiltered ? 'No teachers found' : 'No teachers registered yet'}
@@ -978,7 +972,7 @@ const TeachersPage: React.FC = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredTeachers.map((teacher: Teacher) => (
+                {teachers.map((teacher) => (
                   <TableRow
                     key={teacher.id}
                     className="group border-b border-border-subtle transition-colors duration-150 hover:bg-surface-hover"
@@ -1057,6 +1051,11 @@ const TeachersPage: React.FC = () => {
                 ))}
               </TableBody>
             </Table>
+            {matching > PAGE && (
+              <div className="sticky left-0 border-t border-border-subtle px-4 py-3">
+                <Pager page={data?.page ?? 0} size={PAGE} total={matching} onChange={(next) => setPosition({ filterKey, page: next })} />
+              </div>
+            )}
           </div>
         )}
       </section>

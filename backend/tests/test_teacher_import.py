@@ -122,3 +122,7 @@ async def test_more_than_999_teachers_in_a_year(client, imp):
     res = await client.post("/api/teachers/", headers=imp.admin,
                             json={"name": "One More", "user": {"email": "more@example.com", "full_name": "One More"}})
     assert (res.status_code, res.json().get("teacher_id")) == (201, "TCHR20261006")
+
+    # The Teachers page shows all of them, a page at a time.
+    last = (await client.get("/api/teachers/list", headers=imp.admin, params={"skip": 1000, "limit": 50})).json()
+    assert (last["total"], len(last["items"])) == (1006, 6)
