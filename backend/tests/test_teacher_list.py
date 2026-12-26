@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
 
 pytestmark = pytest.mark.integration
 
@@ -33,3 +34,48 @@ async def test_only_admins(client, db, factory, auth_headers):
     await db.commit()
     for person in (teacher, student):
         assert (await client.get("/api/teachers/list", headers=auth_headers(person))).status_code == 403
+
+
+async def test_removed_teachers_are_apart_until_restored(client, db, factory, auth_headers):
+    world = await factory.cohort(n_students=0)
+    other = await factory.teacher(full_name="Other")
+    admin, limited = auth_headers(await factory.admin()), auth_headers(await factory.admin(permissions=[]))
+    await db.commit()
+    url, me = f"/api/teachers/{world.teacher.id}", auth_headers(world.teacher)
+
+    async def ids(**params):
+        return [t["id"] for t in (await client.get("/api/teachers/list", headers=admin, params=params)).json()["items"]]
+
+    async def classes():
+        return (await db.execute(text("SELECT count(*) FROM class_schedules WHERE teacher_id = :t"), {"t": world.teacher.id})).scalar()
+
+    before = await classes()
+    assert (await client.delete(url, headers=limited)).status_code == 403
+    assert (await client.delete(url, headers=admin)).status_code == 204
+    assert (await client.get("/api/teachers/me", headers=me)).status_code == 401
+    assert (await ids(), await ids(removed=True)) == ([other.id], [world.teacher.id])
+    counts = (await client.get("/api/teachers/stats/count", headers=admin)).json()
+    assert (counts["total_teachers"], counts["removed"]) == (1, 1)
+    assert before > 0 and await classes() == before
+
+    slot = (await db.execute(text("SELECT id FROM class_schedules LIMIT 1"))).scalar()
+    assert (await client.post(f"{url}/assignments", headers=admin, json={"schedule_id": slot})).status_code == 409
+
+    assert (await client.post(f"{url}/restore", headers=limited)).status_code == 403
+    assert (await client.post("/api/teachers/999999/restore", headers=admin)).status_code == 404
+    assert (await client.post(f"{url}/restore", headers=admin)).json() == {"id": world.teacher.id, "is_active": True}
+    assert (await client.get("/api/teachers/me", headers=me)).status_code == 200
+    assert await ids(removed=True) == []
+
+
+async def test_deleting_for_good_needs_an_unused_teacher(client, db, factory, auth_headers):
+    used, unused = await factory.teacher(), await factory.teacher()
+    admin = await factory.admin()
+    await factory.attendance_record(student=await factory.student(), subject=await factory.subject(), date="2026-01-05", marked_by=used)
+    await db.commit()
+    headers = auth_headers(admin)
+    assert (await client.delete(f"/api/teachers/{used.id}?hard=true", headers=headers)).status_code == 409
+    assert (await client.delete(f"/api/teachers/{unused.id}?hard=true", headers=headers)).status_code == 204
+    left = (await db.execute(text("SELECT id FROM teachers"))).scalars().all()
+    assert left == [used.id]
+    assert (await db.execute(text("SELECT count(*) FROM users WHERE id = :u"), {"u": unused.user_id})).scalar() == 0

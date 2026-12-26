@@ -171,16 +171,17 @@ Student payloads never contain embeddings: `face_encoding` is always `null`. The
 | POST | /teachers/ | admin | Create teacher account (201). `setup_url` and `link_expires_at` as for `POST /students/` |
 | POST | /teachers/import/check | perm:manage_teachers | `{csv}` → as `/students/import/check`, with `faculties: [{faculty, teachers}]` (`faculty` null = none given) instead of `classes` |
 | POST | /teachers/import | perm:manage_teachers | `{csv, expected}` → `{created, existing, links_expire_at, accounts: [{teacher_id, full_name, email, faculty, setup_url}]}`. All or nothing; the links are returned only here. 422 `unreadable_file`, `file_has_problems`; 409 `teachers_changed`, `nothing_to_import`. Rules: domain-rules.md §3d |
-| GET | /teachers/list | admin | One page of all teachers by name: `{total, items}` (`search`: name, teacher ID, email or department; `faculty_id`, `skip`, `limit` ≤ 200, default 50) |
+| GET | /teachers/list | admin | One page of the teachers by name: `{total, items}` (`search`: name, teacher ID, email or department; `faculty_id`; `removed`: `true` = only removed teachers, who are otherwise left out; `skip`, `limit` ≤ 200, default 50) |
 | GET | /teachers/ | auth | List teachers (`skip`,`limit`,`faculty_id`,`search`: name or teacher ID, active accounts only). `phone_number` is null unless the caller is an admin or that teacher |
 | GET | /teachers/me | auth→faculty | Own teacher profile |
 | PUT | /teachers/me | auth→faculty | Update own contact fields (`phone_number`, `office_location`); other fields are ignored |
 | GET | /teachers/{teacher_id} | auth | One teacher |
 | PUT | /teachers/{teacher_id} | admin | Update teacher |
-| DELETE | /teachers/{teacher_id} | admin | Delete teacher (204) |
-| GET | /teachers/stats/count | admin | Count (optional `faculty_id`) |
+| DELETE | /teachers/{teacher_id} | perm:manage_teachers | Remove the teacher (204): login deactivated, signed out everywhere, profile, classes and records kept. `?hard=true` deletes for good, 409 when other records refer to them |
+| POST | /teachers/{teacher_id}/restore | perm:manage_teachers | Undo a removal → `{id, is_active: true}`. Same password and classes as before; old sign-ins stay ended |
+| GET | /teachers/stats/count | admin | `{total_teachers, removed}`: current and removed teachers (optional `faculty_id`) |
 | GET | /teachers/{teacher_id}/assignments | admin | Schedule rows assigned to the teacher in the timetable in use, or in `term_id` |
-| POST | /teachers/{teacher_id}/assignments | admin | Assign: sets `class_schedules.teacher_id` |
+| POST | /teachers/{teacher_id}/assignments | admin | Assign: sets `class_schedules.teacher_id`. 409 for a removed teacher |
 | DELETE | /teachers/{teacher_id}/assignments/{schedule_id} | admin | Unassign: sets `teacher_id = NULL` (204) |
 | GET | /teachers/schedules/unassigned | admin | Schedule rows without a teacher (`faculty_id`, `semester`, `term_id`; default: the timetable in use) |
 

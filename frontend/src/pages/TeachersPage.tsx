@@ -27,16 +27,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -67,6 +57,7 @@ import ImportTeachersDialog from '@/components/people/ImportTeachersDialog';
 import { useAuth } from '@/contexts/useAuth';
 import { hasPermission } from '@/lib/permissions';
 import SetupLinkDialog, { type NewAccount } from '@/components/students/SetupLinkDialog';
+import { confirmDialog } from '@/lib/confirmDialog';
 import { useConfirmAddress } from '@/hooks/useConfirmAddress';
 import { useDebounced } from '@/hooks/useDebounced';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -202,7 +193,7 @@ const TeachersPage: React.FC = () => {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
   const [isAddAssignmentDialogOpen, setIsAddAssignmentDialogOpen] = useState(false);
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [showRemoved, setShowRemoved] = useState(false);
   const [selectedTeacher, setSelectedTeacher] = useState<Teacher | null>(null);
   const [assignmentSearchQuery, setAssignmentSearchQuery] = useState<string>('');
   const [filterFacultyId, setFilterFacultyId] = useState<string>('all');
@@ -234,8 +225,9 @@ const TeachersPage: React.FC = () => {
   const filters = {
     search: useDebounced(searchQuery.trim()),
     faculty_id: selectedFaculty !== 'all' ? parseInt(selectedFaculty, 10) : undefined,
+    removed: showRemoved,
   };
-  // Another search or faculty starts at its first page.
+  // Another search, faculty or list starts at its first page.
   const filterKey = JSON.stringify(filters);
   const [position, setPosition] = useState({ filterKey, page: 0 });
   const page = position.filterKey === filterKey ? position.page : 0;
@@ -430,27 +422,25 @@ const TeachersPage: React.FC = () => {
     },
   });
 
-  // Delete teacher mutation
-  const deleteTeacherMutation = useMutation({
-    mutationFn: async (id: number) => {
-      return await api.teachers.delete(id);
+  const removeTeacherMutation = useMutation({
+    mutationFn: (teacher: Teacher) => api.teachers.delete(teacher.id),
+    onSuccess: (_, teacher) => {
+      void queryClient.invalidateQueries({ queryKey: ['teachers'] });
+      toast({ title: 'Teacher removed', description: `${teacher.name} can't sign in any more. You can restore them from the removed teachers.` });
     },
-    onSuccess: () => {
-      toast({
-        title: 'Success',
-        description: 'Teacher deleted successfully',
-      });
-      setIsDeleteDialogOpen(false);
-      setSelectedTeacher(null);
-      queryClient.invalidateQueries({ queryKey: ['teachers'] });
+    onError: (error) => {
+      toast({ title: "Couldn't remove the teacher", description: error.message, variant: 'destructive' });
     },
-    onError: (error: unknown) => {
-      const err = error as { message?: string };
-      toast({
-        title: 'Error',
-        description: err.message || 'Failed to delete teacher',
-        variant: 'destructive',
-      });
+  });
+
+  const restoreTeacherMutation = useMutation({
+    mutationFn: (teacher: Teacher) => api.teachers.restore(teacher.id),
+    onSuccess: (_, teacher) => {
+      void queryClient.invalidateQueries({ queryKey: ['teachers'] });
+      toast({ title: 'Teacher restored', description: `${teacher.name} can sign in again with their old password.` });
+    },
+    onError: (error) => {
+      toast({ title: "Couldn't restore the teacher", description: error.message, variant: 'destructive' });
     },
   });
 
@@ -575,9 +565,22 @@ const TeachersPage: React.FC = () => {
     }
   };
 
-  const handleDeleteTeacher = (teacher: Teacher) => {
-    setSelectedTeacher(teacher);
-    setIsDeleteDialogOpen(true);
+  const handleRemoveTeacher = async (teacher: Teacher) => {
+    const confirmed = await confirmDialog({
+      title: `Remove ${teacher.name}?`,
+      description: 'They will no longer be able to sign in. Their records are kept, and you can restore them later. Their classes stay with them until you unassign them.',
+      action: 'Remove',
+    });
+    if (confirmed) removeTeacherMutation.mutate(teacher);
+  };
+
+  const handleRestoreTeacher = async (teacher: Teacher) => {
+    const confirmed = await confirmDialog({
+      title: `Restore ${teacher.name}?`,
+      description: 'They can sign in again with their old password, and have the classes that are still assigned to them.',
+      action: 'Restore',
+    });
+    if (confirmed) restoreTeacherMutation.mutate(teacher);
   };
 
   const handleSubmitCreate = async () => {
@@ -591,12 +594,6 @@ const TeachersPage: React.FC = () => {
         id: selectedTeacher.id,
         data: formData,
       });
-    }
-  };
-
-  const handleSubmitDelete = () => {
-    if (selectedTeacher) {
-      deleteTeacherMutation.mutate(selectedTeacher.id);
     }
   };
 
@@ -744,6 +741,7 @@ const TeachersPage: React.FC = () => {
   };
 
   const isFiltered = Boolean(searchQuery || selectedFaculty !== 'all');
+  const removedCount = count?.removed ?? 0;
 
   const statTiles = [
     { label: 'Total Teachers', value: count?.total_teachers.toLocaleString() ?? '—', Icon: People20Regular },
@@ -879,7 +877,19 @@ const TeachersPage: React.FC = () => {
             <div className="min-w-0">
               <h2 className="text-body-strong text-text-primary">Faculty Roster</h2>
               <p className="text-caption text-text-muted tabular-nums">
-                {data ? `${matching.toLocaleString()} teacher${matching === 1 ? '' : 's'}${isFiltered ? ' found' : ''}` : 'Loading…'}
+                {data ? `${matching.toLocaleString()} ${showRemoved ? 'removed ' : ''}teacher${matching === 1 ? '' : 's'}${isFiltered ? ' found' : ''}` : 'Loading…'}
+                {(showRemoved || removedCount > 0) && (
+                  <>
+                    <span aria-hidden> · </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowRemoved(!showRemoved)}
+                      className="rounded text-brand-foreground hover:text-brand-foreground-hover hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-primary"
+                    >
+                      {showRemoved ? 'Back to current teachers' : `${removedCount.toLocaleString()} removed`}
+                    </button>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -936,21 +946,23 @@ const TeachersPage: React.FC = () => {
         ) : matching === 0 ? (
           <div className="p-6">
             <EmptyState
-              title={isFiltered ? 'No teachers found' : 'No teachers registered yet'}
+              title={isFiltered ? 'No teachers found' : showRemoved ? 'No removed teachers' : 'No teachers registered yet'}
               description={
                 isFiltered
                   ? 'Try clearing or changing your filters to see more results.'
-                  : 'Get started by creating your first teacher profile.'
+                  : showRemoved
+                    ? 'Teachers you remove are kept here.'
+                    : 'Get started by creating your first teacher profile.'
               }
               isFiltered={isFiltered}
-              actionLabel={isFiltered ? 'Reset Filters' : 'Add Teacher'}
+              actionLabel={isFiltered ? 'Reset Filters' : showRemoved ? 'Back to current teachers' : 'Add Teacher'}
               onAction={
                 isFiltered
                   ? () => {
                       setSearchQuery('');
                       setSelectedFaculty('all');
                     }
-                  : handleAddTeacher
+                  : showRemoved ? () => setShowRemoved(false) : handleAddTeacher
               }
               className="border-0"
             />
@@ -981,6 +993,7 @@ const TeachersPage: React.FC = () => {
                       <div className="flex items-center gap-3">
                         <TeacherAvatar name={teacher.name} />
                         <span className="truncate text-body-strong text-text-primary">{teacher.name}</span>
+                        {!teacher.user.is_active && <Badge variant="warning" shape="pill">Removed</Badge>}
                       </div>
                     </TableCell>
                     <TableCell className="py-2">
@@ -1004,6 +1017,9 @@ const TeachersPage: React.FC = () => {
                     </TableCell>
                     <TableCell className="py-2 pr-4 text-right">
                       <div className="flex items-center justify-end gap-0.5">
+                        {!teacher.user.is_active && (
+                          <Button variant="outline" size="sm" onClick={() => void handleRestoreTeacher(teacher)}>Restore</Button>
+                        )}
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1035,14 +1051,18 @@ const TeachersPage: React.FC = () => {
                               <Edit20Regular className="h-4 w-4 text-text-muted" aria-hidden />
                               Edit Personal Information
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onSelect={() => handleDeleteTeacher(teacher)}
-                              className="gap-2 text-status-error focus:bg-status-error-subtle focus:text-status-error"
-                            >
-                              <Delete20Regular className="h-4 w-4" aria-hidden />
-                              Delete Teacher
-                            </DropdownMenuItem>
+                            {teacher.user.is_active && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onSelect={() => void handleRemoveTeacher(teacher)}
+                                  className="gap-2 text-status-error focus:bg-status-error-subtle focus:text-status-error"
+                                >
+                                  <Delete20Regular className="h-4 w-4" aria-hidden />
+                                  Remove teacher
+                                </DropdownMenuItem>
+                              </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -1349,10 +1369,12 @@ const TeachersPage: React.FC = () => {
                 </h3>
                 <p className="text-caption text-text-muted">Courses currently linked to this teacher.</p>
               </div>
-              <Button onClick={handleAddAssignment} size="sm">
-                <Add20Regular aria-hidden />
-                <span>Add Assignment</span>
-              </Button>
+              {selectedTeacher?.user.is_active && (
+                <Button onClick={handleAddAssignment} size="sm">
+                  <Add20Regular aria-hidden />
+                  <span>Add Assignment</span>
+                </Button>
+              )}
             </div>
 
             {groupedAssignments.length === 0 ? (
@@ -1652,32 +1674,6 @@ const TeachersPage: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Delete Confirmation Alert Dialog */}
-      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Teacher Account</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to permanently delete teacher{' '}
-              <strong className="font-semibold text-text-primary">{selectedTeacher?.name}</strong>? This action removes
-              their user credentials, profile records, and course assignments. It cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteTeacherMutation.isPending}>
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleSubmitDelete}
-              disabled={deleteTeacherMutation.isPending}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteTeacherMutation.isPending ? 'Deleting...' : 'Delete Teacher'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 };

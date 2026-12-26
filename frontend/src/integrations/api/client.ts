@@ -1341,7 +1341,7 @@ export interface DirectoryTeacher {
   id: number;
   teacher_id: string;
   name: string;
-  user: { id: number; email: string; full_name: string; role: string };
+  user: { id: number; email: string; full_name: string; role: string; is_active: boolean };
   faculty_id?: number;
   department?: string;
   phone_number?: string;
@@ -4200,8 +4200,8 @@ export const api = {
 
   // Teachers Admin methods (for admin panel teacher management)
   teachers: {
-    /** One page of all teachers by name. `search`: name, teacher ID, email or department. */
-    list: async (query: { search?: string; faculty_id?: number; skip?: number; limit?: number } = {}): Promise<{ total: number; items: DirectoryTeacher[] }> => {
+    /** One page of the current teachers by name, or with `removed` of the removed ones. `search`: name, teacher ID, email or department. */
+    list: async (query: { search?: string; faculty_id?: number; removed?: boolean; skip?: number; limit?: number } = {}): Promise<{ total: number; items: DirectoryTeacher[] }> => {
       const params = new URLSearchParams();
       Object.entries(query).forEach(([key, value]) => appendIfDefined(params, key, value));
       return apiRequest(withQuery('/teachers/list', params));
@@ -4254,10 +4254,14 @@ export const api = {
       });
     },
 
+    /** Remove a teacher: no sign-in any more, everything kept. `restore` undoes it. */
     delete: async (id: number) => {
       return apiRequest(`/teachers/${id}`, {
         method: 'DELETE',
       });
+    },
+    restore: async (id: number): Promise<void> => {
+      await apiRequest(`/teachers/${id}/restore`, { method: 'POST' });
     },
 
     // Subject assignment management
@@ -4286,7 +4290,7 @@ export const api = {
       return apiRequest(`/teachers/schedules/unassigned${query}`);
     },
 
-    getCount: async (facultyId?: number): Promise<{ total_teachers: number }> => {
+    getCount: async (facultyId?: number): Promise<{ total_teachers: number; removed: number }> => {
       const params = facultyId ? `?faculty_id=${facultyId}` : '';
       return apiRequest(`/teachers/stats/count${params}`);
     },

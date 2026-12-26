@@ -459,7 +459,7 @@ Created by `p20261018_face_verification`; the rules are in [face-verification.md
    - ORM relationships use `passive_deletes="all"` so the ORM never NULLs these FKs (`User.student_profile`, `User.attendance_marked`, `Student.attendance_records`, `Faculty.students`, the `academic_events` backrefs).
 2. **Deleting people means deactivating them** (`users.is_active = false`).
    - Student delete deactivates by default; a permanent delete returns 409 when attendance exists.
-   - Teacher delete deactivates when the user marked attendance or is referenced elsewhere, and hard-deletes otherwise.
+   - Teacher delete deactivates by default; a permanent delete returns 409 when they marked attendance or other records refer to them.
    - Admin delete removes the admin profile and deactivates the login.
 3. **Deleting catalog rows.**
    - **Faculty:** cascades to `subjects` and `class_schedules`, but is blocked by students (*no action*), sessions and attendance (RESTRICT).

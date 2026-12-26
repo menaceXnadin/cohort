@@ -8,14 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
-from app.services import account_setup, audit_log, teacher_import
+from app.services import account_setup, audit_log, auth_sessions, teacher_import
 from app.services.domain_errors import DomainError
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
 from app.core.clock import app_today
 from app.core.database import get_db
 from app.services.class_sessions import studying_on
-from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student, AttendanceRecord
+from app.models import User, Teacher, UserRole, Faculty, ClassSchedule, Subject, Student
 from app.schemas import CsvFile, CsvImport, TeacherCreate, TeacherCreated, Teacher as TeacherSchema, TeacherPage, TeacherSelfUpdate, TeacherUpdate, TeacherAssignmentResponse, TeacherAssignmentCreate
 from app.api.dependencies import get_current_user, has_role, require_admin_role, require_permission
 from app.core import permissions
@@ -32,6 +32,13 @@ async def _timetable_term_id(db: AsyncSession, term_id: Optional[int]) -> Option
         return term_id
     term = await get_timetable_term(db)
     return term.id if term else None
+
+
+async def _teacher_or_404(db: AsyncSession, teacher_id: int) -> Teacher:
+    teacher = await db.get(Teacher, teacher_id)
+    if teacher is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found")
+    return teacher
 
 
 async def _teacher_schedule_conflict(db: AsyncSession, teacher_id: int, schedule: ClassSchedule):
@@ -225,14 +232,15 @@ async def list_teachers(
 async def list_teachers_page(
     search: str = Query("", max_length=100),
     faculty_id: Optional[int] = None,
+    removed: bool = False,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     _: User = Depends(require_admin_role),
     db: AsyncSession = Depends(get_db)
 ):
-    """One page of all teachers by name: ``{total, items}``. ``search`` looks in the name, teacher ID,
-    email and department."""
-    where = []
+    """One page of the teachers by name: ``{total, items}``. ``search`` looks in the name, teacher ID,
+    email and department. Removed teachers are listed only with ``removed=true``, which lists nobody else."""
+    where = [User.is_active.is_(False) if removed else User.is_active.isnot(False)]
     if term := search.strip():
         where.append(or_(*(c.icontains(term, autoescape=True)
                            for c in (Teacher.name, Teacher.teacher_id, User.email, Teacher.department))))
@@ -401,39 +409,22 @@ async def update_teacher(
 @router.delete("/{teacher_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_teacher(
     teacher_id: int,
+    hard: bool = False,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(permissions.MANAGE_TEACHERS))
 ):
+    """Remove a teacher: their login is deactivated and they are signed out everywhere. The profile,
+    their classes and everything they recorded stay; ``POST .../restore`` undoes it.
+    ``hard=true`` deletes the teacher and the login for good; 409 when they marked attendance or other
+    records need them.
     """
-    Delete a teacher account (Admin only).
-
-    If the teacher's user has marked any attendance (attendance_records.marked_by),
-    or is referenced by other records, the account is deactivated
-    (users.is_active = false) instead, so the record of who marked attendance is
-    never lost. Otherwise the teacher profile and user are deleted.
-    """
-    result = await db.execute(select(Teacher).where(Teacher.id == teacher_id))
-    teacher = result.scalar_one_or_none()
-    
-    if not teacher:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Teacher not found"
-        )
-
+    teacher = await _teacher_or_404(db, teacher_id)
     user_id = teacher.user_id
 
-    async def _deactivate() -> None:
-        user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
-        if user is not None:
-            user.is_active = False
+    if not hard:
+        (await db.get(User, user_id)).is_active = False
+        await auth_sessions.revoke_user_sessions(db, user_id)
         await db.commit()
-
-    marked = (await db.execute(
-        select(AttendanceRecord.id).where(AttendanceRecord.marked_by == user_id).limit(1)
-    )).scalar_one_or_none()
-    if marked is not None:
-        await _deactivate()
         return None
 
     try:
@@ -443,9 +434,22 @@ async def delete_teacher(
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        await _deactivate()
-    
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="Other records need this teacher, so they can only be removed, not deleted")
     return None
+
+
+@router.post("/{teacher_id}/restore")
+async def restore_teacher(
+    teacher_id: int,
+    _: User = Depends(require_permission(permissions.MANAGE_TEACHERS)),
+    db: AsyncSession = Depends(get_db)
+):
+    """Bring back a removed teacher. They sign in with their old password."""
+    teacher = await _teacher_or_404(db, teacher_id)
+    (await db.get(User, teacher.user_id)).is_active = True
+    await db.commit()
+    return {"id": teacher_id, "is_active": True}
 
 
 @router.get("/stats/count")
@@ -455,17 +459,17 @@ async def get_teacher_count(
     current_user: User = Depends(require_admin_role)
 ):
     """
-    Get teacher count, optionally filtered by faculty (Admin only).
+    Counts of the current and the removed teachers, optionally of one faculty (Admin only).
     """
-    query = select(func.count(Teacher.id))
+    query = (select(func.count().filter(User.is_active.isnot(False)), func.count().filter(User.is_active.is_(False)))
+             .select_from(Teacher).join(User, User.id == Teacher.user_id))
     
     if faculty_id:
         query = query.where(Teacher.faculty_id == faculty_id)
     
-    result = await db.execute(query)
-    count = result.scalar_one()
+    total, removed = (await db.execute(query)).one()
     
-    return {"total_teachers": count, "faculty_id": faculty_id}
+    return {"total_teachers": total, "removed": removed, "faculty_id": faculty_id}
 
 
 @router.get("/{teacher_id}/assignments", response_model=List[TeacherAssignmentResponse])
@@ -559,6 +563,10 @@ async def assign_teacher_to_subject(
             detail="Teacher not found"
         )
     
+    if (await db.get(User, teacher.user_id)).is_active is False:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="This teacher was removed. Restore them before giving them classes.")
+
     # Get the schedule
     schedule_result = await db.execute(
         select(ClassSchedule).options(

@@ -242,6 +242,7 @@ A timetable row `S` produces an expected session on date `D` only when all of th
   - the `student_id` and `subject_id` foreign keys use RESTRICT;
   - deleting a student, teacher or admin deactivates `users.is_active`;
   - a removed student is on no register, left out of student lists and totals, and can be restored into the class they were in;
+  - a removed teacher is left out of the teacher list and gets no new classes there; the classes they had stay assigned to them until the office unassigns them, and they can be restored;
   - deleting a faculty or subject returns 409 while anything references it;
   - deleting a schedule that has sessions deactivates it instead;
   - calendar events are soft-deleted (`is_active = false`).
